@@ -22,6 +22,8 @@ import { KoochCard } from "@/components/KoochCard";
 import { KoochDialog } from "@/components/KoochDialog";
 import { KoochField, KoochSelect, KoochTextarea } from "@/components/KoochFormControls";
 import { KoochPageHeader } from "@/components/KoochPageHeader";
+import { BookingSupportContact, useBookingSupportPhone } from "@/components/booking/BookingSupportContact";
+import { useVoucher } from "@/components/reservations/vouchers/useVoucher";
 import {
   type AccountCancellationReason,
   type AccountCancellationRequest,
@@ -38,6 +40,18 @@ import {
 } from "@/lib/account-reservations";
 import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
 import { apiRequest, ApiRequestError } from "@/lib/owner-api";
+import { getGuestVoucher } from "@/lib/guest-voucher";
+import styles from "./page.module.css";
+
+const manualPaymentMethods: Record<string, string> = {
+  CardToCard: "کارت‌به‌کارت", BankTransfer: "واریز بانکی", Paya: "پایا",
+  Satna: "ساتنا", AccountTransfer: "انتقال حساب", Other: "سایر",
+};
+const timelineLabels: Record<string, string> = {
+  Created: "ثبت رزرو", Updated: "به‌روزرسانی رزرو", Approved: "تأیید درخواست رزرو",
+  PaymentLinkCreated: "ایجاد لینک پرداخت", Paid: "ثبت پرداخت", StatusChanged: "تغییر وضعیت رزرو",
+  Cancelled: "لغو رزرو", PriceAdjusted: "اصلاح مبلغ رزرو",
+};
 
 const cancellationReasons = [
   ["GuestRequest", "درخواست مهمان"],
@@ -70,26 +84,33 @@ type DetailItemProps = {
 
 function DetailItem({ label, value }: DetailItemProps) {
   return (
-    <div className="grid gap-1 rounded-md border border-border bg-background px-3 py-2">
-      <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
-      <dd className="min-h-6 text-sm font-bold text-foreground">{value}</dd>
+    <div className={styles.fact}>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
     </div>
   );
 }
 
-function DetailSection({
-  children,
-  title,
-}: {
-  children: ReactNode;
-  title: string;
-}) {
-  return (
-    <KoochCard className="grid gap-3" padding="sm" variant="elevated">
-      <h2 className="text-sm font-bold text-foreground">{title}</h2>
-      <dl className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{children}</dl>
-    </KoochCard>
-  );
+function VoucherAction({ reservationNumber }: { reservationNumber: string }) {
+  const load = useCallback((signal: AbortSignal) => getGuestVoucher(reservationNumber, signal), [reservationNumber]);
+  const { state, retry } = useVoucher(load);
+  if (state.status === "loading") return <p className={styles.muted} role="status">در حال بررسی ووچر…</p>;
+  if (state.status === "missing") return <p className={styles.muted}>برای این رزرو هنوز ووچری صادر نشده است.</p>;
+  if (state.status === "error") return <div className={styles.message}>
+    <p>{state.message}</p>
+    <KoochButton size="sm" variant="outline" onClick={retry}>تلاش دوباره برای ووچر</KoochButton>
+  </div>;
+  if (!state.data.voucherNumber) return null;
+  return <Link className={styles.outlineLink}
+    href={`/account/reservations/${encodeURIComponent(reservationNumber)}/voucher`}>مشاهده ووچر</Link>;
+}
+
+function FinancialFollowUp() {
+  const { phone, loading } = useBookingSupportPhone();
+  return <div className={styles.message}>
+    {phone || loading ? <BookingSupportContact phone={phone} loading={loading} />
+      : <p>شماره تماس پشتیبانی کوچ فعلاً در دسترس نیست.</p>}
+  </div>;
 }
 
 type GuestCashbackSummary = {
@@ -323,336 +344,252 @@ export default function AccountReservationDetailsPage() {
   }, [loadReservation, remainingSeconds, reservation?.status]);
 
   const eligible = reservation ? isPaymentEligible(reservation) : false;
+  const financial = reservation?.guestPaymentSummary;
+  const receipts = financial?.manualReceipts ?? [];
+  const pendingReceipts = receipts.filter((receipt) => receipt.verificationStatus === "PendingVerification");
+  const historical = !!reservation && ["Cancelled", "Expired", "PaymentExpired"].includes(reservation.status);
+  const canRequestCancellation = !!reservation && !["Cancelled", "PaymentExpired"].includes(reservation.status);
+  const money = (amount: number | null | undefined, label = currencyLabel) =>
+    amount == null ? "نامشخص" : formatCurrency(amount, { currencyLabel: label });
+  const nextStepTitle = historical
+    ? pendingReceipts.length ? "پیگیری رسید پرداخت" : "وضعیت این رزرو"
+    : pendingReceipts.length ? "رسید شما در حال بررسی است"
+    : reservation?.status === "PendingApproval" ? "در انتظار تأیید اقامتگاه"
+    : reservation?.status === "ApprovedAwaitingPayment" ? "پیگیری پرداخت"
+    : reservation && ["Confirmed", "Paid", "Completed"].includes(reservation.status) ? "اقامت شما ثبت و تأیید شده است"
+    : "گام بعدی رزرو";
 
   return (
-    <main
-      className="min-h-screen bg-background px-4 py-6 text-foreground sm:px-6 lg:px-8"
-      dir="rtl"
-    >
-      <div className="mx-auto grid max-w-6xl gap-5">
-        <KoochPageHeader
-          actions={
-            <Link
-              className="inline-flex min-h-10 items-center justify-center rounded-md border border-border bg-background px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-muted"
-              href="/account/reservations"
-            >
-              بازگشت به رزروها
-            </Link>
-          }
-          description={reservation?.reservationNumber ?? reservationNumber}
-          eyebrow="حساب کاربری"
-          title="جزئیات رزرو"
-        />
+    <main className={styles.page} dir="rtl">
+      <KoochPageHeader
+        appearance="plain"
+        eyebrow={<Link className={styles.backLink} href="/account/reservations">بازگشت به رزروها</Link>}
+        title="جزئیات رزرو"
+        description={<>شماره رزرو <bdi>{reservation?.reservationNumber ?? reservationNumber}</bdi>
+          {reservation?.guestOrder?.includesAllReservations && reservation.guestOrder.reservations.length === 1 &&
+            <> · سفارش <bdi>{reservation.guestOrder.orderCode}</bdi></>}
+        </>}
+        actions={reservation && <KoochBadge className={styles.statusBadge} data-tone={statusVariant(reservation.status)} variant={statusVariant(reservation.status)}>
+          {statusLabels[reservation.status] ?? reservation.status}
+        </KoochBadge>}
+      />
 
-        {error && (
-          <KoochCard
-            className="border-destructive/30 bg-destructive/10 text-destructive"
-            padding="sm"
-          >
-            <p className="text-sm font-semibold">{error}</p>
+      {error && <KoochCard className={styles.error} padding="sm">
+        <p className="text-sm text-destructive" role="alert">{error}</p>
+        <KoochButton variant="outline" size="sm" onClick={() => void loadReservation()}>تلاش دوباره</KoochButton>
+      </KoochCard>}
+
+      {loading && !reservation ? <KoochCard padding="sm">
+        <p className={styles.muted} role="status">در حال بارگذاری جزئیات رزرو…</p>
+      </KoochCard> : reservation ? (
+        <div className={styles.layout}>
+          <KoochCard className={styles.stay} aria-label="اقامت">
+            <div>
+              <h2>{reservation.propertyName}</h2>
+              <p className={styles.room}>{reservation.roomName || reservation.roomTypeName}</p>
+            </div>
+            <dl className={styles.dates}>
+              <DetailItem label="ورود" value={<time dateTime={reservation.checkInDate}>{formatDate(reservation.checkInDate)}</time>} />
+              <DetailItem label="خروج" value={<time dateTime={reservation.checkOutDate}>{formatDate(reservation.checkOutDate)}</time>} />
+            </dl>
+            <ul className={styles.occupancy} aria-label="جزئیات اقامت">
+              <li><strong>{formatNumber(reservation.nightsCount)}</strong><span>شب</span></li>
+              <li><strong>{formatNumber(reservation.adults)}</strong><span>بزرگسال</span></li>
+              <li><strong>{formatNumber(reservation.children)}</strong><span>کودک</span></li>
+              <li><strong>{formatNumber(reservation.roomCount)}</strong><span>اتاق</span></li>
+            </ul>
           </KoochCard>
-        )}
 
-        {loading && !reservation ? (
-          <KoochCard padding="sm" variant="elevated">
-            <p className="text-sm font-semibold text-muted-foreground">
-              در حال بارگذاری...
-            </p>
-          </KoochCard>
-        ) : reservation ? (
-          <>
-            <KoochCard
-              className="grid gap-4 md:grid-cols-[1fr_auto]"
-              padding="md"
-              variant="elevated"
-            >
-              <div className="grid gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <KoochBadge variant={statusVariant(reservation.status)}>
-                    {statusLabels[reservation.status] ?? reservation.status}
-                  </KoochBadge>
-                  {reservation.status === "ApprovedAwaitingPayment" && (
-                    <KoochBadge
-                      variant={
-                        reservation.isPaymentExpired || remainingSeconds === 0
-                          ? "destructive"
-                          : "warning"
-                      }
-                    >
-                      {reservation.isPaymentExpired || remainingSeconds === 0
-                        ? "مهلت پرداخت تمام شده است."
-                        : `زمان باقی‌مانده: ${formatDuration(remainingSeconds)}`}
-                    </KoochBadge>
-                  )}
-                </div>
-                <p className="text-lg font-bold text-foreground">
-                  {reservation.propertyName}
-                </p>
-                <p className="text-sm font-semibold text-muted-foreground">
-                  {reservation.roomName || reservation.roomTypeName}
-                </p>
-                <p className="text-sm text-muted-foreground" role="status">
-                  {guestPaymentMessage(reservation)}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 md:justify-end">
-                <KoochButton variant="outline" onClick={() => router.push(`/account/reservations/${encodeURIComponent(reservation.reservationNumber)}/voucher`)}>
-                  مشاهده ووچر
-                </KoochButton>
-                {eligible ? (
-                  paymentHref ? (
-                    <Link
-                      className="inline-flex min-h-10 items-center justify-center rounded-md border border-primary bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-[var(--primary-hover)]"
-                      href={paymentHref}
-                    >
-                      ادامه پرداخت
-                    </Link>
-                  ) : (
-                    <KoochButton disabled>
-                      پرداخت با لینک ارسال‌شده انجام می‌شود
-                    </KoochButton>
-                  )
-                ) : null}
-                {reservation.guestPaymentSummary?.canPayOrder && reservation.guestOrder && (
-                  <Link className="text-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline focus-visible:outline-2"
-                    href={`/account/booking-sessions/${encodeURIComponent(reservation.guestOrder.orderCode)}`}>
-                    بررسی پرداخت سفارش
-                  </Link>
-                )}
-              </div>
-            </KoochCard>
-
-            {reservation.guestOrder && (
-              <KoochCard className="grid gap-2" padding="sm" variant="muted">
-                <h2 className="text-sm font-bold">سفارش <bdi>{reservation.guestOrder.orderCode}</bdi></h2>
-                <p className="text-sm text-muted-foreground">
-                  {reservation.guestOrder.includesAllReservations
-                    ? `${formatNumber(reservation.guestOrder.reservations.length)} رزرو مرتبط با این سفارش`
-                    : "فقط رزروهای متعلق به حساب شما نمایش داده می‌شوند؛ این فهرست تمام اعضای سفارش نیست."}
-                </p>
-                <ul className="grid gap-2 text-sm">
-                  {reservation.guestOrder.reservations.map((member) => <li key={member.reservationNumber} className="flex flex-wrap items-center gap-2">
-                    <Link className="text-primary underline underline-offset-4 focus-visible:outline focus-visible:outline-2"
-                      href={`/account/reservations/${encodeURIComponent(member.reservationNumber)}`}><bdi>{member.reservationNumber}</bdi></Link>
-                    <span>{member.roomTypeName}</span>
-                    <span className="text-muted-foreground">{statusLabels[member.status] ?? member.status}</span>
-                  </li>)}
-                </ul>
-              </KoochCard>
+          <KoochCard className={styles.next} aria-label="گام بعدی">
+            <h2>{nextStepTitle}</h2>
+            <p className={styles.message} role="status">{guestPaymentMessage(reservation)}</p>
+            {reservation.status === "ApprovedAwaitingPayment" && reservation.paymentExpiresAtUtc && (
+              <dl className={styles.deadline}>
+                <dt>مهلت اصلی پرداخت</dt>
+                <dd><time dateTime={reservation.paymentExpiresAtUtc}>{formatDateTime(reservation.paymentExpiresAtUtc)}</time></dd>
+                <dd>{reservation.isPaymentExpired || remainingSeconds === 0
+                  ? "مهلت اصلی پرداخت تمام شده است."
+                  : "زمان باقی‌مانده: " + formatDuration(remainingSeconds)}</dd>
+              </dl>
             )}
-
-            <KoochCard className="grid gap-3" padding="sm" variant="muted">
-              <h2 className="text-sm font-bold text-foreground">درخواست لغو رزرو</h2>
-              {requestLoading ? (
-                <p className="text-sm text-muted-foreground">در حال دریافت وضعیت درخواست...</p>
-              ) : requestError ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <p className="text-sm text-destructive" role="alert">{requestError}</p>
-                  <KoochButton onClick={() => void loadCancellationRequest()} size="sm" variant="outline">
-                    تلاش دوباره
-                  </KoochButton>
-                </div>
-              ) : cancellationRequest ? (
-                <div className="grid gap-3 text-sm">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <KoochBadge variant={cancellationRequest.status === "Pending" ? "warning" : "muted"}>
-                      {cancellationRequest.status === "Pending"
-                        ? "درخواست لغو در حال بررسی است"
-                        : cancellationRequest.status === "Rejected"
-                          ? "درخواست لغو رد شد"
-                          : "درخواست لغو انجام شد"}
-                    </KoochBadge>
-                    <span className="text-muted-foreground">
-                      وضعیت رزرو: {statusLabels[reservation.status] ?? reservation.status}
-                    </span>
-                  </div>
-                  {cancellationRequest.status === "Pending" && (
-                    <p className="text-muted-foreground">درخواست لغو ثبت شده است، اما رزرو هنوز لغو نشده است.</p>
-                  )}
-                  <dl className="grid gap-x-5 gap-y-2 sm:grid-cols-2">
-                    <div><dt className="text-xs text-muted-foreground">دلیل درخواست</dt>
-                      <dd className="text-foreground">{cancellationReasonLabels[cancellationRequest.reason] ?? cancellationRequest.reason}</dd></div>
-                    <div><dt className="text-xs text-muted-foreground">زمان درخواست</dt>
-                      <dd className="text-foreground">{formatDateTime(cancellationRequest.requestedAtUtc)}</dd></div>
-                    {cancellationRequest.message && (
-                      <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">پیام شما</dt>
-                        <dd className="whitespace-pre-wrap text-foreground">{cancellationRequest.message}</dd></div>
-                    )}
-                    {cancellationRequest.resolvedAtUtc && (
-                      <div><dt className="text-xs text-muted-foreground">زمان بررسی</dt>
-                        <dd className="text-foreground">{formatDateTime(cancellationRequest.resolvedAtUtc)}</dd></div>
-                    )}
-                  </dl>
-                  {cancellationRequest.status === "Rejected" && reservation.status !== "Cancelled" && (
-                    <KoochButton className="justify-self-start" onClick={openRequestDialog} size="sm" variant="outline">
-                      درخواست لغو رزرو
-                    </KoochButton>
-                  )}
-                </div>
-              ) : reservation.status !== "Cancelled" ? (
-                <KoochButton className="justify-self-start" onClick={openRequestDialog} size="sm" variant="outline">
-                  درخواست لغو رزرو
-                </KoochButton>
-              ) : (
-                <p className="text-sm text-muted-foreground">این رزرو لغو شده است.</p>
+            <div className={styles.actions}>
+              {!historical && eligible && paymentHref ? (
+                <Link className={styles.primaryLink} href={paymentHref}>ادامه پرداخت</Link>
+              ) : !historical && eligible ? (
+                <p className={styles.muted}>برای پرداخت از لینک ارسال‌شده استفاده کنید. لینک پرداخت در این صفحه موجود نیست.</p>
+              ) : !historical && financial?.canPayOrder && reservation.guestOrder ? (
+                <Link className={styles.primaryLink}
+                  href={"/account/booking-sessions/" + encodeURIComponent(reservation.guestOrder.orderCode)}>
+                  بررسی پرداخت سفارش
+                </Link>
+              ) : null}
+              {["Confirmed", "Paid", "Completed", "Cancelled"].includes(reservation.status) && (
+                <VoucherAction key={reservation.reservationNumber} reservationNumber={reservation.reservationNumber} />
               )}
-            </KoochCard>
+              {historical && pendingReceipts.length > 0 && <FinancialFollowUp />}
+            </div>
+          </KoochCard>
 
-            <DetailSection title="رزرو">
-              <DetailItem
-                label="شماره رزرو"
-                value={reservation.reservationNumber}
-              />
-              <DetailItem
-                label="وضعیت"
-                value={
-                  <KoochBadge variant={statusVariant(reservation.status)}>
-                    {statusLabels[reservation.status] ?? reservation.status}
-                  </KoochBadge>
-                }
-              />
-              <DetailItem
-                label="تاریخ ایجاد"
-                value={formatDateTime(reservation.createdAtUtc)}
-              />
-            </DetailSection>
-
-            <DetailSection title="اقامت">
-              <DetailItem label="اقامتگاه" value={reservation.propertyName} />
-              <DetailItem
-                label="اتاق"
-                value={reservation.roomName || reservation.roomTypeName}
-              />
-              <DetailItem
-                label="تاریخ ورود"
-                value={formatDate(reservation.checkInDate)}
-              />
-              <DetailItem
-                label="تاریخ خروج"
-                value={formatDate(reservation.checkOutDate)}
-              />
-              <DetailItem
-                label="تعداد شب"
-                value={formatNumber(reservation.nightsCount)}
-              />
-              <DetailItem
-                label="تعداد اتاق"
-                value={formatNumber(reservation.roomCount)}
-              />
-              <DetailItem
-                label="بزرگسال"
-                value={formatNumber(reservation.adults)}
-              />
-              <DetailItem
-                label="کودک"
-                value={formatNumber(reservation.children)}
-              />
-            </DetailSection>
-
-            <DetailSection title="مالی">
-              <DetailItem
-                label="مبلغ کل"
-                value={formatCurrency(
-                  reservation.finalAmount ?? reservation.totalPrice,
-                  { currencyLabel },
-                )}
-              />
-              <DetailItem
-                label="پرداخت تأییدشده"
-                value={formatCurrency(reservation.paidAmount, {
-                  currencyLabel,
-                })}
-              />
-              <DetailItem
-                label={reservation.status === "Cancelled" || reservation.status === "Expired" || reservation.status === "PaymentExpired"
-                  ? "مانده تاریخی (غیرقابل پرداخت)" : "مانده پرداخت‌نشده"}
-                value={formatCurrency(reservation.remainingAmount, {
-                  currencyLabel,
-                })}
-              />
-              {reservation.guestPaymentSummary && <>
-                <DetailItem label="رسید در انتظار بررسی (تأییدنشده)" value={formatCurrency(reservation.guestPaymentSummary.pendingReviewAmount, { currencyLabel })} />
-                <DetailItem label="مبلغ قابل پرداخت در حال حاضر" value={formatCurrency(reservation.guestPaymentSummary.collectibleAmount, { currencyLabel })} />
-              </>}
-              <DetailItem label="واحد پول" value={currencyLabel} />
-            </DetailSection>
-
-            {!!reservation.guestPaymentSummary?.manualReceipts.length && (
-              <KoochCard className="grid gap-3" padding="sm" variant="elevated" aria-label="رسیدهای پرداخت">
-                <h2 className="text-sm font-bold">رسیدهای پرداخت این رزرو</h2>
-                <p className="text-xs text-muted-foreground">مبالغ مربوط به همین رزرو هستند، نه مجموع سفارش. رسید تأییدنشده، پرداخت قطعی نیست.</p>
-                <ul className="grid divide-y divide-border">
-                  {reservation.guestPaymentSummary.manualReceipts.map((receipt, index) => <li key={index} className="grid gap-2 py-3 text-sm">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <strong>{formatCurrency(receipt.amount, { currencyLabel: receipt.currencyLabel || currencyLabel })}</strong>
-                      <KoochBadge variant={receipt.verificationStatus === "Approved" ? "success" : receipt.verificationStatus === "Rejected" ? "destructive" : "warning"}>
+          <KoochCard className={styles.finance} aria-label="خلاصه مالی">
+            <h2>خلاصه مالی</h2>
+            <dl className={styles.total}>
+              <div><dt>مبلغ رزرو</dt><dd>{money(reservation.finalAmount ?? reservation.totalPrice)}</dd></div>
+            </dl>
+            <dl className={styles.moneyRows}>
+              <DetailItem label="پرداخت تأییدشده" value={money(financial?.confirmedPaidAmount ?? reservation.paidAmount)} />
+              <DetailItem label="رسید در انتظار بررسی (تأییدنشده)" value={money(financial?.pendingReviewAmount)} />
+              <DetailItem label={historical ? "مانده تاریخی (غیرقابل پرداخت)" : "مانده پرداخت‌نشده"}
+                value={money(financial?.unpaidAmount ?? reservation.remainingAmount)} />
+              <DetailItem label="مبلغ قابل پرداخت در حال حاضر" value={money(financial?.collectibleAmount)} />
+            </dl>
+            {historical && <p className={styles.muted}>ماندهٔ بالا سابقهٔ این رزرو است، نه درخواست پرداخت.</p>}
+            {pendingReceipts.map((receipt, index) => <div className={styles.reviewNotice} key={index}>
+              <KoochBadge className={styles.statusBadge} data-tone="warning" variant="warning">در انتظار بررسی رسید</KoochBadge>
+              {receipt.hasActiveReviewProtection ? <p>
+                حفاظت موقت رزرو در زمان بررسی رسید تا {formatDateTime(receipt.reviewProtectionExpiresAtUtc)} فعال است؛ مهلت اصلی پرداخت تغییر نکرده است.
+              </p> : <p>این رسید حفاظت فعال برای رزرو ندارد و نیازمند پیگیری مالی است.</p>}
+            </div>)}
+            <details className={styles.disclosure}>
+              <summary>سوابق پرداخت و رسیدها</summary>
+              <div role="region" aria-label="رسیدهای پرداخت">
+                <p className={styles.muted}>مبالغ مربوط به همین رزرو هستند، نه مجموع سفارش. رسید تأییدنشده، پرداخت قطعی نیست.</p>
+                {receipts.length > 0 ? <ul className={styles.receipts}>
+                  {receipts.map((receipt, index) => <li className={styles.receipt} key={index}>
+                    <div className={styles.receiptHeading}>
+                      <strong>{money(receipt.amount, receipt.currencyLabel || currencyLabel)}</strong>
+                      <KoochBadge className={styles.statusBadge} data-tone={receipt.verificationStatus === "PendingVerification" ? "warning" : undefined}
+                        variant={receipt.verificationStatus === "Approved" ? "success" : receipt.verificationStatus === "Rejected" ? "destructive" : "warning"}>
                         {receipt.verificationStatus === "Approved" ? "رسید تأییدشده" : receipt.verificationStatus === "Rejected" ? "رسید ردشده" : "در انتظار بررسی رسید"}
                       </KoochBadge>
                     </div>
-                    <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
-                      <div><dt className="text-xs text-muted-foreground">روش پرداخت</dt><dd>{({ CardToCard: "کارت‌به‌کارت", BankTransfer: "واریز بانکی", Paya: "پایا", Satna: "ساتنا", AccountTransfer: "انتقال حساب", Other: "سایر" } as Record<string, string>)[receipt.method] ?? receipt.method}</dd></div>
-                      <div><dt className="text-xs text-muted-foreground">زمان ثبت رسید</dt><dd>{formatDateTime(receipt.registeredAtUtc)}</dd></div>
-                      {receipt.reference && <div><dt className="text-xs text-muted-foreground">بخش پایانی شماره پیگیری</dt><dd><bdi>{receipt.reference}</bdi></dd></div>}
+                    <dl className={styles.facts}>
+                      <DetailItem label="روش پرداخت" value={manualPaymentMethods[receipt.method] ?? receipt.method} />
+                      <DetailItem label="زمان ثبت رسید" value={<time dateTime={receipt.registeredAtUtc}>{formatDateTime(receipt.registeredAtUtc)}</time>} />
+                      {receipt.reference && <DetailItem label="بخش پایانی شماره پیگیری" value={<bdi>{receipt.reference}</bdi>} />}
+                      {receipt.reviewProtectionExpiresAtUtc && <DetailItem label="پایان بازهٔ حفاظت بررسی"
+                        value={formatDateTime(receipt.reviewProtectionExpiresAtUtc)} />}
                     </dl>
-                    {receipt.hasActiveReviewProtection && <p className="text-muted-foreground">
-                      حفاظت موقت رزرو در زمان بررسی رسید تا {formatDateTime(receipt.reviewProtectionExpiresAtUtc)} فعال است؛ مهلت اصلی پرداخت تغییر نکرده است.
-                    </p>}
-                    {!receipt.hasActiveReviewProtection && receipt.verificationStatus === "PendingVerification" &&
-                      <p className="text-muted-foreground">این رسید حفاظت فعال برای رزرو ندارد و نیازمند پیگیری مالی است.</p>}
                   </li>)}
-                </ul>
-              </KoochCard>
-            )}
-
-            {reservation.reservationNumber === reservationNumber &&
-              <ReservationCashbackSection key={reservationNumber} reservationNumber={reservationNumber} currencyLabel={currencyLabel} />}
-
-            <DetailSection title="پرداخت">
-              <DetailItem
-                label="مهلت پرداخت"
-                value={formatDateTime(reservation.paymentExpiresAtUtc)}
-              />
-              <DetailItem
-                label="زمان باقی‌مانده"
-                value={
-                  reservation.status === "ApprovedAwaitingPayment" ? (
-                    <KoochBadge
-                      variant={
-                        reservation.isPaymentExpired || remainingSeconds === 0
-                          ? "destructive"
-                          : "warning"
-                      }
-                    >
-                      {reservation.isPaymentExpired || remainingSeconds === 0
-                        ? "مهلت پرداخت تمام شده است."
-                        : formatDuration(remainingSeconds)}
-                    </KoochBadge>
-                  ) : (
-                    "-"
-                  )
-                }
-              />
-              <DetailItem
-                label="عملیات پرداخت"
-                value={
-                  eligible
-                    ? paymentToken
-                      ? "درگاه پرداخت هنوز فعال نشده است."
-                      : "برای پرداخت از لینک ارسال‌شده استفاده کنید."
-                    : guestPaymentMessage(reservation)
-                }
-              />
-            </DetailSection>
-          </>
-        ) : (
-          <KoochCard padding="sm" variant="elevated">
-            <p className="text-sm font-semibold text-muted-foreground">
-              رزرو پیدا نشد.
-            </p>
+                </ul> : <p className={styles.muted}>رسید دستی برای نمایش موجود نیست. پرداخت‌های تأییدشده در خلاصهٔ مالی آمده‌اند.</p>}
+                {reservation.status !== "ApprovedAwaitingPayment" && reservation.paymentExpiresAtUtc && <dl className={styles.facts}>
+                  <DetailItem label="مهلت اصلی پرداخت (سابقه)" value={formatDateTime(reservation.paymentExpiresAtUtc)} />
+                </dl>}
+              </div>
+            </details>
           </KoochCard>
-        )}
-      </div>
+
+          <KoochCard className={styles.management} aria-label="اطلاعات و مدیریت رزرو">
+            <h2>اطلاعات و مدیریت رزرو</h2>
+            <details className={styles.disclosure}>
+              <summary>مهمان و اتاق</summary>
+              <div>
+                <dl className={styles.facts}>
+                  {reservation.guestFullName && <DetailItem label="نام مهمان" value={reservation.guestFullName} />}
+                  {reservation.guestMobile && <DetailItem label="شماره تماس مهمان" value={<bdi>{reservation.guestMobile}</bdi>} />}
+                  {reservation.guestEmail && <DetailItem label="ایمیل مهمان" value={<bdi>{reservation.guestEmail}</bdi>} />}
+                  <DetailItem label="نوع اتاق" value={reservation.roomTypeName} />
+                  {reservation.roomName && <DetailItem label="اتاق" value={reservation.roomName} />}
+                  {reservation.ratePlanName && <DetailItem label="طرح اقامت" value={reservation.ratePlanName} />}
+                  {reservation.mealPlanName && <DetailItem label="وعدهٔ غذایی" value={reservation.mealPlanName} />}
+                </dl>
+                {!reservation.guestFullName && !reservation.guestMobile && !reservation.guestEmail && (
+                  <p className={styles.muted}>اطلاعات هویتی مهمان در دادهٔ قابل نمایش این رزرو موجود نیست.</p>
+                )}
+              </div>
+            </details>
+
+            <details className={styles.disclosure} open={!!cancellationRequest || !!requestError}>
+              <summary>شرایط و درخواست لغو</summary>
+              <div className={styles.cancellationContent}>
+                <p className={styles.muted}>شرایط اختصاصی لغو در اطلاعات این رزرو ارائه نشده است. ثبت درخواست به معنی لغو قطعی یا اجرای بازپرداخت نیست.</p>
+                {reservation.cancellationReason && <dl className={styles.facts}>
+                  <DetailItem label="دلیل ثبت‌شدهٔ لغو" value={cancellationReasonLabels[reservation.cancellationReason] ?? reservation.cancellationReason} />
+                  {reservation.cancelledAtUtc && <DetailItem label="زمان لغو" value={formatDateTime(reservation.cancelledAtUtc)} />}
+                </dl>}
+                {requestLoading ? <p className={styles.muted}>در حال دریافت وضعیت درخواست...</p> : requestError ? (
+                  <div className={styles.error}>
+                    <p className="text-sm text-destructive" role="alert">{requestError}</p>
+                    <KoochButton onClick={() => void loadCancellationRequest()} size="sm" variant="outline">تلاش دوباره</KoochButton>
+                  </div>
+                ) : cancellationRequest ? (
+                  <>
+                    <KoochBadge className={styles.statusBadge} data-tone={cancellationRequest.status === "Pending" ? "warning" : undefined}
+                      variant={cancellationRequest.status === "Pending" ? "warning" : "muted"}>
+                      {cancellationRequest.status === "Pending" ? "درخواست لغو در حال بررسی است"
+                        : cancellationRequest.status === "Rejected" ? "درخواست لغو رد شد" : "درخواست لغو انجام شد"}
+                    </KoochBadge>
+                    {cancellationRequest.status === "Pending" && reservation.status !== "Cancelled" && (
+                      <p className={styles.muted}>درخواست لغو ثبت شده است، اما رزرو هنوز لغو نشده است.</p>
+                    )}
+                    <dl className={styles.facts}>
+                      <DetailItem label="دلیل درخواست" value={cancellationReasonLabels[cancellationRequest.reason] ?? cancellationRequest.reason} />
+                      <DetailItem label="زمان درخواست" value={formatDateTime(cancellationRequest.requestedAtUtc)} />
+                      {cancellationRequest.message && <DetailItem label="پیام شما" value={cancellationRequest.message} />}
+                      {cancellationRequest.resolvedAtUtc && <DetailItem label="زمان بررسی" value={formatDateTime(cancellationRequest.resolvedAtUtc)} />}
+                    </dl>
+                    {cancellationRequest.status === "Rejected" && canRequestCancellation && (
+                      <KoochButton onClick={openRequestDialog} size="sm" variant="outline">درخواست لغو رزرو</KoochButton>
+                    )}
+                  </>
+                ) : canRequestCancellation ? (
+                  <KoochButton onClick={openRequestDialog} size="sm" variant="outline">درخواست لغو رزرو</KoochButton>
+                ) : <p className={styles.muted}>{reservation.status === "Cancelled"
+                  ? "این رزرو لغو شده است." : "برای رزروی که مهلت پرداخت آن گذشته است، درخواست لغو از این صفحه قابل ثبت نیست."}</p>}
+              </div>
+            </details>
+
+            <details className={styles.disclosure}>
+              <summary>فعالیت‌ها و یادداشت‌ها</summary>
+              <div>
+                <dl className={styles.facts}>
+                  <DetailItem label="تاریخ ثبت رزرو" value={formatDateTime(reservation.createdAtUtc)} />
+                </dl>
+                {reservation.notes && <p className={styles.note}>{reservation.notes}</p>}
+                {reservation.timeline?.length ? <ol className={styles.history}>
+                  {reservation.timeline.map((event, index) => <li key={index}>
+                    <div>
+                      <strong>{event.type === "StatusChanged" && event.status
+                        ? statusLabels[event.status] ?? event.status
+                        : timelineLabels[event.type] ?? "رویداد رزرو"}</strong>
+                      {event.type !== "StatusChanged" && event.status && <p>{statusLabels[event.status] ?? event.status}</p>}
+                      {event.cancellationReason && <p>{cancellationReasonLabels[event.cancellationReason] ?? event.cancellationReason}</p>}
+                      {event.oldAmount != null && <p>مبلغ پیشین: {money(event.oldAmount)}</p>}
+                      {event.newAmount != null && <p>مبلغ جدید: {money(event.newAmount)}</p>}
+                    </div>
+                    <time dateTime={event.timestampUtc}>{formatDateTime(event.timestampUtc)}</time>
+                  </li>)}
+                </ol> : <p className={styles.muted}>فعالیت دیگری برای نمایش در دادهٔ این رزرو موجود نیست.</p>}
+              </div>
+            </details>
+          </KoochCard>
+
+          {reservation.guestOrder && (reservation.guestOrder.reservations.length > 1 || !reservation.guestOrder.includesAllReservations) && (
+            <KoochCard className={styles.order} aria-label="رزروهای مرتبط">
+              <h2>سفارش <bdi>{reservation.guestOrder.orderCode}</bdi></h2>
+              <p className={styles.muted}>{reservation.guestOrder.includesAllReservations
+                ? formatNumber(reservation.guestOrder.reservations.length) + " رزرو مرتبط با این سفارش"
+                : "فقط رزروهای متعلق به حساب شما نمایش داده می‌شوند؛ این فهرست تمام اعضای سفارش نیست."}</p>
+              <ul className={styles.members}>
+                {reservation.guestOrder.reservations.map((member) => <li key={member.reservationNumber}>
+                  <div>
+                    {member.reservationNumber === reservation.reservationNumber
+                      ? <strong><bdi>{member.reservationNumber}</bdi> · این رزرو</strong>
+                      : <Link href={"/account/reservations/" + encodeURIComponent(member.reservationNumber)}><bdi>{member.reservationNumber}</bdi></Link>}
+                    <span className={styles.muted}>{member.roomTypeName}</span>
+                  </div>
+                  <KoochBadge className={styles.statusBadge} data-tone={statusVariant(member.status)} variant={statusVariant(member.status)}>{statusLabels[member.status] ?? member.status}</KoochBadge>
+                </li>)}
+              </ul>
+            </KoochCard>
+          )}
+
+          {reservation.reservationNumber === reservationNumber && <div className={styles.cashback}>
+            <ReservationCashbackSection key={reservationNumber} reservationNumber={reservationNumber} currencyLabel={currencyLabel} />
+          </div>}
+        </div>
+      ) : !error && !loading ? <KoochCard padding="sm">
+        <p className={styles.muted}>رزرو پیدا نشد.</p>
+      </KoochCard> : null}
 
       <KoochDialog
         closeDisabled={requestForm.formState.isSubmitting}

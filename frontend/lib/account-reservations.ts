@@ -37,6 +37,22 @@ export interface AccountReservation {
   currencyLabel?: string | null;
   status: AccountReservationStatus;
   createdAtUtc?: string | null;
+  guestFullName?: string | null;
+  guestMobile?: string | null;
+  guestEmail?: string | null;
+  ratePlanName?: string | null;
+  mealPlanName?: string | null;
+  notes?: string | null;
+  cancellationReason?: AccountCancellationReason | null;
+  cancelledAtUtc?: string | null;
+  timeline?: {
+    type: string;
+    timestampUtc: string;
+    status?: AccountReservationStatus | null;
+    cancellationReason?: AccountCancellationReason | null;
+    oldAmount?: number | null;
+    newAmount?: number | null;
+  }[];
   paymentExpiresAtUtc?: string | null;
   isPaymentExpired?: boolean | null;
   isPaymentEligible?: boolean | null;

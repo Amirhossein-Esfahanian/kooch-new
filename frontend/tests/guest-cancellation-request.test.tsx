@@ -51,6 +51,8 @@ let requestGetFailure: ApiRequestError | null;
 
 function setupApi() {
   mocks.apiRequest.mockImplementation((path: string, init?: RequestInit) => {
+    if (path.endsWith("/cashback")) return Promise.resolve({ cashback: null });
+    if (path.endsWith("/voucher")) return Promise.reject(new ApiRequestError("Not found", 404));
     if (path === "/account/reservations/R-123456")
       return Promise.resolve({ ...detail, status: reservationStatus });
     if (path === "/account/reservations/R-123456/cancellation-request") {
@@ -75,6 +77,8 @@ async function renderReady() {
   render(<AccountReservationDetailsPage />);
   await screen.findAllByText("اقامتگاه آزمون");
   await waitFor(() => expect(screen.queryByText("در حال دریافت وضعیت درخواست...")).toBeNull());
+  const summary = screen.getByText("شرایط و درخواست لغو");
+  if (!summary.closest("details")?.open) fireEvent.click(summary);
 }
 
 async function openForm() {
@@ -99,7 +103,7 @@ describe("Guest cancellation request in existing reservation details", () => {
     const dialog = await openForm();
     expect(within(dialog).getByText(/ثبت این درخواست به معنی لغو شدن رزرو نیست/)).toBeTruthy();
     expect(within(dialog).getByText(/توسط پشتیبانی بررسی خواهد شد/)).toBeTruthy();
-    expect(screen.getAllByText("تایید شده")).toHaveLength(2);
+    expect(screen.getAllByText("تایید شده")).toHaveLength(1);
     expect(within(dialog).queryByText(/کیف پول|سهم اقامتگاه|بازپرداخت/)).toBeNull();
   });
 
@@ -152,7 +156,7 @@ describe("Guest cancellation request in existing reservation details", () => {
     expect(screen.getByText("درخواست لغو در حال بررسی است")).toBeTruthy();
     expect(screen.getByText("برنامه سفر تغییر کرد.")).toBeTruthy();
     expect(screen.getByText("زمان درخواست")).toBeTruthy();
-    expect(screen.getByText("وضعیت رزرو: تایید شده")).toBeTruthy();
+    expect(screen.getAllByText("تایید شده")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "درخواست لغو رزرو" })).toBeNull();
     expect(screen.queryByText("رزرو لغو شده")).toBeNull();
   });
@@ -171,7 +175,7 @@ describe("Guest cancellation request in existing reservation details", () => {
     requestState = { ...pending, status: "Resolved", resolvedAtUtc: "2026-10-01T10:00:00Z" };
     await renderReady();
     expect(screen.getByText("درخواست لغو انجام شد")).toBeTruthy();
-    expect(screen.getByText("وضعیت رزرو: لغو شده")).toBeTruthy();
+    expect(screen.getAllByText("لغو شده")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "درخواست لغو رزرو" })).toBeNull();
   });
 
@@ -180,6 +184,16 @@ describe("Guest cancellation request in existing reservation details", () => {
     await renderReady();
     expect(screen.getByText("این رزرو لغو شده است.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "درخواست لغو رزرو" })).toBeNull();
+  });
+
+  it.each([null, "Rejected"] as const)("hides new cancellation requests for PaymentExpired with %s request history", async (status) => {
+    reservationStatus = "PaymentExpired";
+    requestState = status ? { ...pending, status } : null;
+    await renderReady();
+    expect(screen.queryByRole("button", { name: "درخواست لغو رزرو" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    if (status) expect(screen.getByText("درخواست لغو رد شد")).toBeTruthy();
+    expect(mocks.apiRequest.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
   });
 
   it("refetches authoritative Pending state on POST 409 rather than creating a local duplicate", async () => {

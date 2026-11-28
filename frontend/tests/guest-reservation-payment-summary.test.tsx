@@ -1,19 +1,29 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Page from "@/app/account/reservations/[reservationNumber]/page";
 import { type AccountReservation, type GuestManualReceipt, formatDateTime, guestPaymentMessage } from "@/lib/account-reservations";
 import { formatCurrency } from "@/lib/currency";
+import { ApiRequestError } from "@/lib/owner-api";
 
 const api = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/owner-api", () => ({ apiRequest: api, ApiRequestError: class extends Error {} }));
+const navigation = vi.hoisted(() => ({ search: "", router: { push: vi.fn(), replace: vi.fn() } }));
+const session = vi.hoisted(() => ({ authenticated: true, loading: false, workspaces: ["account"] }));
+const support = vi.hoisted(() => ({ phone: "02112345678" }));
+vi.mock("@/lib/owner-api", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/owner-api")>(), apiRequest: api,
+}));
+vi.mock("@/lib/site-settings", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/site-settings")>(),
+  fetchPublicSiteSettings: async () => ({ "site.bookingSupportPhone": support.phone }),
+}));
 vi.mock("next/navigation", () => ({
   useParams: () => ({ reservationNumber: "R-1" }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => navigation.router,
+  useSearchParams: () => new URLSearchParams(navigation.search),
 }));
 vi.mock("@/components/auth/AuthSessionProvider", () => ({
   resolveSessionDestination: () => "/",
-  useAuthSession: () => ({ authenticated: true, loading: false, workspaces: ["account"] }),
+  useAuthSession: () => session,
 }));
 vi.mock("@/lib/currency", async () => ({
   ...await vi.importActual<typeof import("@/lib/currency")>("@/lib/currency"),
@@ -37,10 +47,11 @@ function respond(data: AccountReservation) {
   api.mockImplementation(async (path: string) => {
     if (path.endsWith("/cashback")) return { cashback: null };
     if (path.endsWith("/cancellation-request")) return null;
+    if (path.endsWith("/voucher")) return { voucherNumber: "V-1", reservationNumber: data.reservationNumber };
     return data;
   });
 }
-beforeEach(() => { api.mockReset(); });
+beforeEach(() => { api.mockReset(); navigation.search = ""; support.phone = "02112345678"; });
 
 describe("Guest reservation financial read model presentation", () => {
   it("shows confirmed paid, pending review, unpaid and collectible as separate server values with the saved title", async () => {
@@ -53,13 +64,17 @@ describe("Guest reservation financial read model presentation", () => {
       usesOrderPayment: false, canPayOrder: false, manualReceipts: [receipt()] };
     respond(data);
     render(<Page />);
-    const financial = (await screen.findByRole("heading", { name: "مالی" })).closest("section")!;
+    const financial = await screen.findByRole("region", { name: "خلاصه مالی" });
     const paid = within(financial).getByText("پرداخت تأییدشده").parentElement!;
     expect(paid.textContent).toContain(formatCurrency(300, { currencyLabel: data.currencyLabel! }));
     for (const label of ["رسید در انتظار بررسی (تأییدنشده)", "مانده پرداخت‌نشده", "مبلغ قابل پرداخت در حال حاضر"])
       expect(within(financial).getByText(label).parentElement!.textContent).toContain(formatCurrency(700, { currencyLabel: data.currencyLabel! }));
     expect(screen.queryByText(/پرداخت لازم نیست/)).toBeNull();
     expect(screen.queryByText("عنوان فعلی")).toBeNull();
+    const history = screen.getByText("سوابق پرداخت و رسیدها");
+    expect(history.closest("details")?.open).toBe(false);
+    fireEvent.click(history);
+    expect(history.closest("details")?.open).toBe(true);
     const receipts = screen.getByRole("region", { name: "رسیدهای پرداخت" });
     expect(within(receipts).getByText("در انتظار بررسی رسید")).toBeTruthy();
     expect(within(receipts).getByText("واریز بانکی")).toBeTruthy();
@@ -71,12 +86,14 @@ describe("Guest reservation financial read model presentation", () => {
     const data = base(); data.status = "PaymentExpired"; data.paidAmount = 0; data.remainingAmount = 1000;
     data.guestPaymentSummary = { ...data.guestPaymentSummary!, confirmedPaidAmount: 0, unpaidAmount: 1000, pendingReviewAmount: 700, manualReceipts: [receipt()] };
     respond(data); render(<Page />);
-    await screen.findByRole("heading", { name: "مالی" });
+    await screen.findByRole("heading", { name: "خلاصه مالی" });
     expect(screen.getAllByText(/پیگیری مالی لازم است؛ بررسی رسید، رزرو را خودکار بازنمی‌گرداند/).length).toBeGreaterThan(0);
     expect(screen.getByText("مانده تاریخی (غیرقابل پرداخت)")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "ادامه پرداخت" })).toBeNull();
-    // Existing cancellation-request policy is deliberately not changed in Phase A.
-    expect(await screen.findByRole("button", { name: "درخواست لغو رزرو" })).toBeTruthy();
+    fireEvent.click(screen.getByText("شرایط و درخواست لغو"));
+    expect(screen.queryByRole("button", { name: "درخواست لغو رزرو" })).toBeNull();
+    expect((await screen.findByRole("link", { name: /تماس با پشتیبانی کوچ/ })).getAttribute("href"))
+      .toBe("tel:02112345678");
   });
 
   it("shows the server's active review expiry without extending the displayed payment deadline", async () => {
@@ -100,6 +117,130 @@ describe("Guest reservation financial read model presentation", () => {
     expect(screen.getByText(/این فهرست تمام اعضای سفارش نیست/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "R-2" }).getAttribute("href")).toBe("/account/reservations/R-2");
     expect(screen.queryByRole("link", { name: "بررسی پرداخت سفارش" })).toBeNull();
+  });
+
+  it("prioritizes the stay, shows one main status, and links only to a server-issued voucher", async () => {
+    const data = base(); respond(data); render(<Page />);
+    const stay = await screen.findByRole("region", { name: "اقامت" });
+    expect(within(stay).getByRole("heading", { name: data.propertyName })).toBeTruthy();
+    expect(within(stay).getByText("ورود").nextElementSibling?.querySelector("time")?.getAttribute("dateTime"))
+      .toBe(data.checkInDate);
+    expect(within(stay).getByText("خروج").nextElementSibling?.querySelector("time")?.getAttribute("dateTime"))
+      .toBe(data.checkOutDate);
+    expect(screen.getAllByText("تایید شده")).toHaveLength(1);
+    expect(within(screen.getByRole("banner")).getByText("R-1")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "بازگشت به رزروها" }).getAttribute("href")).toBe("/account/reservations");
+    expect((await screen.findByRole("link", { name: "مشاهده ووچر" })).getAttribute("href"))
+      .toBe("/account/reservations/R-1/voucher");
+    expect(screen.queryByRole("link", { name: "ادامه پرداخت" })).toBeNull();
+    expect(api.mock.calls.some(([path]) => path.endsWith("/voucher"))).toBe(true);
+    expect(screen.queryByRole("img")).toBeNull(); // The current response has no property image.
+  });
+
+  it("does not offer a voucher on an authorized 404 and can retry a failed voucher read", async () => {
+    const data = base(); let attempts = 0;
+    respond(data);
+    const fallback = api.getMockImplementation()!;
+    api.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.endsWith("/voucher")) {
+        attempts++;
+        if (attempts === 1) throw new ApiRequestError("Unavailable", 503);
+        throw new ApiRequestError("Not found", 404);
+      }
+      return fallback(path, init);
+    });
+    render(<Page />);
+    fireEvent.click(await screen.findByRole("button", { name: "تلاش دوباره برای ووچر" }));
+    await screen.findByText("برای این رزرو هنوز ووچری صادر نشده است.");
+    expect(screen.queryByRole("link", { name: "مشاهده ووچر" })).toBeNull();
+    expect(attempts).toBe(2);
+  });
+
+  it("preserves the eligible payment URL and original deadline without generating a link", async () => {
+    const data = base(); data.status = "ApprovedAwaitingPayment"; data.isPaymentEligible = true;
+    data.paymentExpiresAtUtc = "2030-10-01T12:00:00Z";
+    data.guestPaymentSummary = { ...data.guestPaymentSummary!, confirmedPaidAmount: 0, unpaidAmount: 1000, collectibleAmount: 1000 };
+    navigation.search = "token=existing-token";
+    respond(data); render(<Page />);
+    expect((await screen.findByRole("link", { name: "ادامه پرداخت" })).getAttribute("href"))
+      .toBe("/account/reservations/R-1/payment?token=existing-token");
+    expect(screen.getByText(formatDateTime(data.paymentExpiresAtUtc))).toBeTruthy();
+    expect(api.mock.calls.some(([path]) => path.endsWith("/voucher"))).toBe(false);
+    expect(api.mock.calls.some(([, init]) => init?.method && init.method !== "GET")).toBe(false);
+  });
+
+  it("keeps guest, room, note and actual timeline data in secondary disclosures", async () => {
+    const data = { ...base(), guestFullName: "مهمان آزمایشی", guestMobile: "09120000000",
+      guestEmail: "guest@example.test", ratePlanName: "طرح اقامت آزمایشی", mealPlanName: "صبحانه",
+      notes: "یادداشت مهمان", timeline: [{ type: "Created", timestampUtc: "2026-11-20T08:00:00Z" }] };
+    respond(data); render(<Page />);
+    await screen.findByRole("region", { name: "اقامت" });
+    const guests = screen.getByText("مهمان و اتاق");
+    expect(guests.closest("details")?.open).toBe(false);
+    fireEvent.click(guests);
+    expect(guests.closest("details")?.open).toBe(true);
+    const guestSection = within(guests.closest("details")!);
+    expect(guestSection.getByText(data.guestFullName)).toBeTruthy();
+    expect(guestSection.getByText(data.guestEmail)).toBeTruthy();
+    expect(guestSection.getByText(data.ratePlanName)).toBeTruthy();
+    fireEvent.click(screen.getByText("فعالیت‌ها و یادداشت‌ها"));
+    expect(screen.getByText(data.notes)).toBeTruthy();
+    expect(screen.getByText("ثبت رزرو")).toBeTruthy();
+    expect(screen.getByText(formatDateTime(data.timeline[0].timestampUtc)).getAttribute("dateTime"))
+      .toBe(data.timeline[0].timestampUtc);
+  });
+
+  it("does not present an unknown pending or collectible amount as zero", async () => {
+    const data = base(); data.guestPaymentSummary = null;
+    respond(data); render(<Page />);
+    const financial = await screen.findByRole("region", { name: "خلاصه مالی" });
+    for (const label of ["رسید در انتظار بررسی (تأییدنشده)", "مبلغ قابل پرداخت در حال حاضر"])
+      expect(within(financial).getByText(label).parentElement?.textContent).toContain("نامشخص");
+  });
+
+  it("keeps an expired reservation without unresolved receipts non-payable, without a fabricated support action", async () => {
+    const data = base(); data.status = "PaymentExpired"; data.remainingAmount = 1000; data.paidAmount = 0;
+    data.guestPaymentSummary = { ...data.guestPaymentSummary!, confirmedPaidAmount: 0, unpaidAmount: 1000 };
+    respond(data); render(<Page />);
+    await screen.findByRole("heading", { name: "خلاصه مالی" });
+    expect(screen.getByText("مانده تاریخی (غیرقابل پرداخت)")).toBeTruthy();
+    expect(screen.getByText(/رزرو منقضی شده است و امکان پرداخت برای این رزرو فعال نیست/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "ادامه پرداخت" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /تماس با پشتیبانی کوچ/ })).toBeNull();
+  });
+
+  it("shows unavailable support honestly for an expired unresolved receipt", async () => {
+    support.phone = "";
+    const data = base(); data.status = "PaymentExpired";
+    data.guestPaymentSummary!.manualReceipts = [receipt()];
+    respond(data); render(<Page />);
+    await screen.findByText("شماره تماس پشتیبانی کوچ فعلاً در دسترس نیست.");
+    expect(screen.queryByRole("link", { name: /تماس با پشتیبانی کوچ/ })).toBeNull();
+    expect(api.mock.calls.some(([, init]) => init?.method && init.method !== "GET")).toBe(false);
+  });
+
+  it("identifies a rejected receipt without counting it as paid or changing the reservation status", async () => {
+    const data = base(); data.status = "ApprovedAwaitingPayment";
+    data.guestPaymentSummary = { ...data.guestPaymentSummary!, confirmedPaidAmount: 0, unpaidAmount: 1000,
+      manualReceipts: [receipt("Rejected")] };
+    respond(data); render(<Page />);
+    const next = await screen.findByRole("region", { name: "گام بعدی" });
+    expect(within(next).getByText(/رسید پرداخت رد شده است/)).toBeTruthy();
+    expect(within(screen.getByRole("banner")).getByText("در انتظار پرداخت")).toBeTruthy();
+    fireEvent.click(screen.getByText("سوابق پرداخت و رسیدها"));
+    expect(screen.getByText("رسید ردشده")).toBeTruthy();
+    const financial = screen.getByRole("region", { name: "خلاصه مالی" });
+    expect(within(financial).getByText("پرداخت تأییدشده").parentElement?.textContent)
+      .toContain(formatCurrency(0, { currencyLabel: data.currencyLabel! }));
+  });
+
+  it("keeps a single order reference without inventing order membership from room quantity", async () => {
+    const data = base(); data.roomCount = 8;
+    data.guestOrder = { orderCode: "O-single", includesAllReservations: true,
+      reservations: [{ reservationNumber: "R-1", roomTypeName: "دبل", status: "Confirmed" }] };
+    respond(data); render(<Page />);
+    expect(await within(screen.getByRole("banner")).findByText("O-single")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "رزروهای مرتبط" })).toBeNull();
   });
 
   it.each([

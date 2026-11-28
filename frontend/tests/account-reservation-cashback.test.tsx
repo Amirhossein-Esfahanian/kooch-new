@@ -139,7 +139,7 @@ describe("Guest Reservation Cashback presentation", () => {
     render(<Page />);
     expect((await screen.findAllByText("اقامتگاه R-100001")).length).toBeGreaterThan(0);
     expect(screen.getByText("در حال دریافت وضعیت کش‌بک…")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "اقامت" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "اقامت" })).toBeTruthy();
     resolve({ cashback: pending });
     await screen.findByText("در انتظار");
   });
