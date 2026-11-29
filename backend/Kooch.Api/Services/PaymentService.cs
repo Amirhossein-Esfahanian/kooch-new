@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Data;
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Kooch.Api.Data;
 using Kooch.Api.Dtos.Payments;
@@ -21,6 +20,8 @@ public partial class PaymentService : IPaymentService
     private readonly IBookingSessionPayableScopeResolver payableScopeResolver;
     private readonly IPaymentFinancializationService paymentFinancializationService;
     private readonly IReservationVoucherService reservationVoucherService;
+    private readonly IReadOnlyList<IPaymentProvider> linkProviders = [];
+    private readonly IHostEnvironment? linkEnvironment;
 
     public PaymentService(
         KoochDbContext dbContext,
@@ -53,7 +54,9 @@ public partial class PaymentService : IPaymentService
         KoochDbContext dbContext,
         IEffectiveAvailabilityService effectiveAvailabilityService,
         IPaymentFinancializationService paymentFinancializationService,
-        IReservationVoucherService reservationVoucherService)
+        IReservationVoucherService reservationVoucherService,
+        IEnumerable<IPaymentProvider>? paymentProviders = null,
+        IHostEnvironment? environment = null)
         : this(
             dbContext,
             effectiveAvailabilityService,
@@ -61,6 +64,8 @@ public partial class PaymentService : IPaymentService
             paymentFinancializationService,
             reservationVoucherService)
     {
+        linkProviders = paymentProviders?.ToArray() ?? [];
+        linkEnvironment = environment;
     }
 
     internal PaymentService(
@@ -337,107 +342,20 @@ public partial class PaymentService : IPaymentService
         };
     }
 
-    public async Task<ReservationPaymentPreparationResponse> GetReservationPaymentPreparationAsync(
+    public Task<ReservationPaymentPreparationResponse> GetReservationPaymentPreparationAsync(
         string reservationNumber,
         string? rawToken,
         CancellationToken cancellationToken = default)
     {
-        var normalizedReservationNumber = reservationNumber.Trim();
-        if (string.IsNullOrWhiteSpace(normalizedReservationNumber) ||
-            string.IsNullOrWhiteSpace(rawToken))
-        {
-            return Invalid(normalizedReservationNumber, "لینک پرداخت معتبر نیست.");
-        }
-
-        var tokenHash = HashToken(rawToken);
-        var now = DateTime.UtcNow;
-        var token = await dbContext.ReservationPaymentLinkTokens
-            .AsNoTracking()
-            .Include(item => item.Reservation)
-                .ThenInclude(item => item.Property)
-            .Include(item => item.Reservation)
-                .ThenInclude(item => item.RoomType)
-            .Include(item => item.Reservation)
-                .ThenInclude(item => item.Payments)
-            .SingleOrDefaultAsync(item => item.TokenHash == tokenHash, cancellationToken);
-
-        if (token is null ||
-            token.Reservation.ReservationNumber != normalizedReservationNumber)
-        {
-            return Invalid(normalizedReservationNumber, "لینک پرداخت معتبر نیست.");
-        }
-
-        var reservation = token.Reservation;
-        if (ReservationPaymentFlow.RequiresSessionPayment(reservation))
-        {
-            return Invalid(
-                normalizedReservationNumber,
-                "Booking session reservations must use the session payment flow.");
-        }
-
-        var paidAmount = GetPaidAmount(reservation);
-        var remainingAmount = Math.Max(0, reservation.FinalAmount - paidAmount);
-        var response = CreateResponse(reservation, paidAmount, remainingAmount, now);
-
-        if (token.UsedAtUtc.HasValue)
-        {
-            return MarkInvalid(response, "این لینک پرداخت دیگر فعال نیست.");
-        }
-
-        if (token.ExpiresAtUtc <= now ||
-            reservation.PaymentExpiresAtUtc is null ||
-            reservation.PaymentExpiresAtUtc.Value <= now)
-        {
-            return MarkInvalid(response, "مهلت پرداخت این رزرو تمام شده است.");
-        }
-
-        if (token.ExpiresAtUtc != reservation.PaymentExpiresAtUtc.Value)
-        {
-            return MarkInvalid(response, "این لینک پرداخت با مهلت فعلی رزرو هماهنگ نیست.");
-        }
-
-        if (reservation.Status != ReservationStatus.ApprovedAwaitingPayment)
-        {
-            return MarkInvalid(response, "این رزرو در وضعیت قابل پرداخت نیست.");
-        }
-
-        if (reservation.PaidAtUtc.HasValue ||
-            reservation.Status == ReservationStatus.Paid ||
-            remainingAmount <= 0)
-        {
-            return MarkInvalid(response, "این رزرو قبلا پرداخت شده است.");
-        }
-
-        response.IsValid = true;
-        response.PlaceholderMessage = "درگاه پرداخت هنوز متصل نشده است. ادامه پرداخت فعلا فقط مرحله آماده‌سازی را نمایش می‌دهد.";
-        return response;
+        return GetLinkPreparationAsync(reservationNumber, rawToken, cancellationToken);
     }
 
-    public async Task<ReservationPaymentPlaceholderResponse> ContinueReservationPaymentAsync(
+    public Task<ReservationPaymentInitiationResponse> ContinueReservationPaymentAsync(
         string reservationNumber,
         string? rawToken,
         CancellationToken cancellationToken = default)
     {
-        var preparation = await GetReservationPaymentPreparationAsync(
-            reservationNumber,
-            rawToken,
-            cancellationToken);
-
-        if (!preparation.IsValid)
-        {
-            return new ReservationPaymentPlaceholderResponse
-            {
-                IsValid = false,
-                Message = preparation.InvalidReason ?? "لینک پرداخت معتبر نیست."
-            };
-        }
-
-        return new ReservationPaymentPlaceholderResponse
-        {
-            IsValid = true,
-            Message = "درگاه پرداخت هنوز فعال نشده است. رزرو پرداخت‌شده علامت نخورد.",
-            PlaceholderReference = $"PAYMENT-PLACEHOLDER-{preparation.ReservationNumber}"
-        };
+        return InitiateLinkPaymentAsync(reservationNumber, rawToken, cancellationToken);
     }
 
     private static ReservationPaymentPreparationResponse Invalid(
@@ -448,7 +366,7 @@ public partial class PaymentService : IPaymentService
             IsValid = false,
             ReservationNumber = reservationNumber,
             InvalidReason = reason,
-            PlaceholderMessage = reason
+            Message = reason
         };
 
     private static ReservationPaymentPreparationResponse MarkInvalid(
@@ -457,7 +375,7 @@ public partial class PaymentService : IPaymentService
     {
         response.IsValid = false;
         response.InvalidReason = reason;
-        response.PlaceholderMessage = reason;
+        response.Message = reason;
         return response;
     }
 
@@ -490,11 +408,6 @@ public partial class PaymentService : IPaymentService
                 now)
         };
     }
-
-    private static decimal GetPaidAmount(Reservation reservation) =>
-        reservation.Payments
-            .Where(payment => payment.Status == PaymentStatus.Successful)
-            .Sum(payment => payment.Amount);
 
     private static int? GetRemainingPaymentSeconds(
         ReservationStatus status,
@@ -873,12 +786,6 @@ public partial class PaymentService : IPaymentService
                 .ToArray());
         var payload = JsonSerializer.SerializeToUtf8Bytes(canonical);
         return Convert.ToHexString(SHA256.HashData(payload));
-    }
-
-    private static string HashToken(string rawToken)
-    {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(rawToken.Trim()));
-        return Convert.ToHexString(bytes);
     }
 
     internal sealed record PaymentInitiationAllocation(

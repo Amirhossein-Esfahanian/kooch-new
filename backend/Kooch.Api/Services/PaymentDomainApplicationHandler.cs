@@ -193,6 +193,20 @@ public sealed class PaymentDomainApplicationHandler : IPaymentDomainApplicationH
         var now = DateTime.UtcNow;
         ValidatePayableReservation(reservation, payment.Currency, now);
 
+        if (ReservationLinkPayment.IsAttempt(payment))
+        {
+            if (ReservationPaymentFlow.RequiresSessionPayment(reservation))
+                throw new InvalidOperationException("Online orders must use their existing session payment flow.");
+            if (await ManualPaymentReviewProtection.PendingReceipts(dbContext)
+                .AnyAsync(receipt => receipt.ReservationId == reservation.Id, cancellationToken))
+                throw new InvalidOperationException("An unresolved manual receipt requires financial follow-up before applying this payment.");
+            var paid = await ReservationPaymentBalance.PaidAsync(dbContext, reservation.Id, cancellationToken);
+            var expectedHash = PaymentService.ComputeInitiationRequestHash(0, payment.Provider!, reservation.PaymentExpiresAtUtc!.Value,
+                [new(reservation.Id, reservation.FinalAmount, reservation.Currency)]);
+            if (paid != 0 || payment.Amount != reservation.FinalAmount || payment.RequestHash != expectedHash)
+                throw new InvalidOperationException("The reservation balance or payment terms changed; financial follow-up is required.");
+        }
+
         var previouslyPaidAmount = await dbContext.Payments.AsNoTracking()
             .Where(candidate =>
                 candidate.Id != payment.Id &&
@@ -218,6 +232,12 @@ public sealed class PaymentDomainApplicationHandler : IPaymentDomainApplicationH
         }
 
         ApplySuccessfulPayment(payment, [reservation], now, capacityExists);
+        if (ReservationLinkPayment.IsAttempt(payment))
+            await ReservationGuestNotifications.SendAsync(dbContext, new NotificationService(dbContext), reservation,
+                NotificationEventType.PaymentSuccessful, capacityExists
+                    ? $"پرداخت رزرو {reservation.ReservationNumber} تأیید شد و همین رزرو قطعی است."
+                    : $"وجه رزرو {reservation.ReservationNumber} دریافت شد، اما ظرفیت از دست رفته است؛ پیگیری مالی لازم است.",
+                cancellationToken, paymentId: payment.Id);
         if (capacityExists)
         {
             await reservationVoucherService.IssueAsync(
@@ -482,6 +502,7 @@ public sealed class PaymentDomainApplicationHandler : IPaymentDomainApplicationH
                 : $"Payment {payment?.Id} was received after reservation capacity was lost.",
             OccurredAtUtc = now
         });
+        if (payment is not null && ReservationLinkPayment.IsAttempt(payment)) return;
         dbContext.NotificationLogs.Add(new NotificationLog
         {
             RecipientUserId = reservation.ClientId,

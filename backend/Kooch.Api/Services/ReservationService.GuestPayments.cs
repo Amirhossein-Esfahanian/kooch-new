@@ -27,22 +27,9 @@ public partial class ReservationService
     {
         // Allocation rows own the per-reservation external share. Never add their parent
         // order amount, or count a legacy direct reference to the same receipt again.
-        var allocated = await dbContext.PaymentItems.AsNoTracking()
-            .Where(item => item.ReservationId == reservation.Id && item.Payment.Status == PaymentStatus.Successful &&
-                (item.Payment.Channel != PaymentChannel.Manual || item.Payment.ManualDetails == null ||
-                 item.Payment.ManualDetails.VerificationStatus == ManualPaymentVerificationStatus.Approved))
-            .SumAsync(item => (decimal?)item.AllocatedAmount, ct) ?? 0;
-        var direct = await dbContext.Payments.AsNoTracking()
-            .Where(payment => payment.ReservationId == reservation.Id && !payment.BookingSessionId.HasValue && payment.Status == PaymentStatus.Successful &&
-                !payment.Items.Any(item => item.ReservationId == reservation.Id) &&
-                (payment.Channel != PaymentChannel.Manual || payment.ManualDetails == null ||
-                 payment.ManualDetails.VerificationStatus == ManualPaymentVerificationStatus.Approved))
-            .SumAsync(payment => (decimal?)payment.Amount, ct) ?? 0;
         // These immutable snapshots record consumed wallet funding, not a wallet balance
         // or an unconsumed hold. Mixed funding's external share is already counted above.
-        var wallet = await dbContext.ReservationFinancialSnapshots.AsNoTracking()
-            .Where(snapshot => snapshot.ReservationId == reservation.Id)
-            .SumAsync(snapshot => (decimal?)snapshot.WalletFundingAmount, ct) ?? 0;
+        var paid = await ReservationPaymentBalance.PaidAsync(dbContext, reservation.Id, ct);
         response.CurrencyLabel = string.IsNullOrWhiteSpace(response.CurrencyLabel)
             ? await BookingCurrencyLabel.ReadAsync(dbContext, ct) : response.CurrencyLabel;
 
@@ -68,7 +55,6 @@ public partial class ReservationService
                 ReviewProtectionExpiresAtUtc = ManualPaymentReviewProtection.GetProtectionExpiry(reservation, payment, details)
             };
         }).ToArray();
-        var paid = direct + allocated + wallet;
         var unpaid = Math.Max(0, reservation.FinalAmount - paid);
         response.PaidAmount = paid;
         response.RemainingAmount = unpaid;

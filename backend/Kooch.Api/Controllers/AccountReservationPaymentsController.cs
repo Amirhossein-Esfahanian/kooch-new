@@ -22,8 +22,8 @@ public class AccountReservationPaymentsController(IPaymentService paymentService
     }
 
     [HttpPost("continue")]
-    [ProducesResponseType<ReservationPaymentPlaceholderResponse>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<ReservationPaymentPlaceholderResponse>> Continue(
+    [ProducesResponseType<ReservationPaymentInitiationResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ReservationPaymentInitiationResponse>> Continue(
         string reservationNumber,
         [FromQuery] string? token,
         CancellationToken cancellationToken)

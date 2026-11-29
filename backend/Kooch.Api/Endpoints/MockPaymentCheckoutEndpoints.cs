@@ -22,6 +22,15 @@ internal static class MockPaymentCheckoutEndpoints
         endpoints.MapPost(Route, HandleAsync)
             .RequireAuthorization()
             .RequireRateLimiting(MockPaymentCheckoutRateLimitPolicy.Name);
+        // The existing expiring link token is the capability; no Admin identity or browser amount is accepted.
+        endpoints.MapPost("/api/dev/reservations/{reservationNumber}/mock-payment", async (
+            string reservationNumber, string? token, ReservationPaymentSimulationRequest request,
+            IMockPaymentCheckoutService service, CancellationToken ct) =>
+        {
+            try { return Results.Ok(await service.SimulateReservationAsync(reservationNumber, token, request.PaymentId, request.Succeeded, ct)); }
+            catch (KeyNotFoundException) { return Results.NotFound(new { message = "لینک یا پرداخت آزمایشی در دسترس نیست." }); }
+            catch (InvalidOperationException error) { return Results.Conflict(new { message = error.Message }); }
+        }).RequireRateLimiting(MockPaymentCheckoutRateLimitPolicy.Name);
         return endpoints;
     }
 

@@ -18,7 +18,7 @@ public interface IPaymentService
         string? rawToken,
         CancellationToken cancellationToken = default);
 
-    Task<ReservationPaymentPlaceholderResponse> ContinueReservationPaymentAsync(
+    Task<ReservationPaymentInitiationResponse> ContinueReservationPaymentAsync(
         string reservationNumber,
         string? rawToken,
         CancellationToken cancellationToken = default);

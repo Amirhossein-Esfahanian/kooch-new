@@ -13,7 +13,8 @@ internal static class MockPaymentCheckoutRateLimitPolicy
     internal static RateLimitPartition<string> CreatePartition(HttpContext context)
     {
         var userId = context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous";
-        var sessionCode = context.Request.RouteValues["sessionCode"]?.ToString()?.Trim() ?? "unknown";
+        var sessionCode = context.Request.RouteValues["sessionCode"]?.ToString()?.Trim() ??
+            context.Request.RouteValues["reservationNumber"]?.ToString()?.Trim() ?? "unknown";
         return RateLimitPartition.GetFixedWindowLimiter(
             $"{userId}:{sessionCode}",
             _ => new FixedWindowRateLimiterOptions

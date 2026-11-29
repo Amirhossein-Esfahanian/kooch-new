@@ -7,8 +7,38 @@ namespace Kooch.Api.Services;
 internal sealed class MockPaymentCheckoutService(
     KoochDbContext dbContext,
     InternalTestPaymentProvider provider,
-    IPaymentCallbackService callbackService) : IMockPaymentCheckoutService
+    IPaymentCallbackService callbackService,
+    IPaymentService? paymentService = null,
+    IHostEnvironment? environment = null) : IMockPaymentCheckoutService
 {
+    public async Task<ReservationPaymentOutcomeResponse> SimulateReservationAsync(string reservationNumber, string? token,
+        int paymentId, bool succeeded, CancellationToken cancellationToken = default)
+    {
+        if (environment is null || !InternalTestPaymentProviderOptions.IsEnabled(environment.EnvironmentName, true))
+            throw new KeyNotFoundException("Mock payment is unavailable.");
+        var link = await ReservationLinkPayment.ReadTokenAsync(dbContext, reservationNumber, token, cancellationToken)
+            ?? throw new KeyNotFoundException("Payment link not found.");
+        var payment = await dbContext.Payments.AsNoTracking().SingleOrDefaultAsync(row => row.Id == paymentId &&
+            row.ReservationId == link.ReservationId && row.Provider == provider.ProviderKey, cancellationToken);
+        if (payment is null || !ReservationLinkPayment.IsAttempt(payment)) throw new KeyNotFoundException("Payment not found.");
+        if (payment.AppliedAtUtc.HasValue) return ReservationLinkPayment.Outcome(payment, link.Reservation.Status);
+        var preparation = await (paymentService ?? throw new InvalidOperationException("Payment service unavailable."))
+            .GetReservationPaymentPreparationAsync(reservationNumber, token, cancellationToken);
+        if (payment.ProviderConfirmedAtUtc.HasValue) return ReservationLinkPayment.Outcome(payment, link.Reservation.Status);
+        if (!preparation.IsValid || !preparation.CanInitiate || payment.Status != Entities.PaymentStatus.Pending ||
+            payment.Amount != preparation.RemainingAmount || payment.Currency != preparation.Currency)
+            throw new InvalidOperationException(!preparation.IsValid || !preparation.CanInitiate
+                ? preparation.InvalidReason ?? preparation.Message
+                : "پرداخت تغییر کرده یا دیگر قابل انجام نیست؛ لینک را دوباره بررسی کنید.");
+        var callback = provider.CreateSignedCallback(payment.Id, $"mock-event-{payment.Id}-{(succeeded ? "success" : "failure")}",
+            $"mock-transaction-{payment.Id}", payment.Amount, payment.Currency, succeeded, DateTime.UtcNow);
+        await callbackService.ReceiveAsync(provider.ProviderKey, callback, cancellationToken);
+        var persisted = await dbContext.Payments.AsNoTracking().SingleAsync(row => row.Id == payment.Id, cancellationToken);
+        var status = await dbContext.Reservations.AsNoTracking().Where(row => row.Id == link.ReservationId)
+            .Select(row => row.Status).SingleAsync(cancellationToken);
+        return ReservationLinkPayment.Outcome(persisted, status);
+    }
+
     public async Task<MockPaymentSimulationResponse> SimulateAsync(
         int userId,
         string sessionCode,

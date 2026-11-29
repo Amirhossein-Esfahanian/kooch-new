@@ -86,9 +86,11 @@ public sealed class PaymentCallbackService(
         ValidatedPaymentProviderCallback callback,
         CancellationToken cancellationToken)
     {
+        var linkTarget = await ReservationLinkPayment.ReadLockTargetAsync(dbContext, callback.PaymentId, cancellationToken);
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
             IsolationLevel.Serializable,
             cancellationToken);
+        if (linkTarget is not null) await ManualPaymentReviewProtection.LockAsync(dbContext, linkTarget, cancellationToken);
         var payment = await LockPaymentAsync(callback.PaymentId, cancellationToken);
         ValidatePaymentMatch(payment, providerName, callback);
 
@@ -125,7 +127,7 @@ public sealed class PaymentCallbackService(
         {
             payment.ProviderConfirmedAtUtc ??= callback.ProviderOccurredAtUtc;
         }
-        else
+        else if (!ReservationLinkPayment.IsAttempt(payment) || !payment.AppliedAtUtc.HasValue)
         {
             payment.Status = PaymentStatus.Failed;
             payment.FailedAtUtc = callback.ProviderOccurredAtUtc;
@@ -152,9 +154,11 @@ public sealed class PaymentCallbackService(
     {
         try
         {
+            var linkTarget = await ReservationLinkPayment.ReadLockTargetAsync(dbContext, paymentId, cancellationToken);
             await using var transaction = await dbContext.Database.BeginTransactionAsync(
                 IsolationLevel.Serializable,
                 cancellationToken);
+            if (linkTarget is not null) await ManualPaymentReviewProtection.LockAsync(dbContext, linkTarget, cancellationToken);
             var payment = await LockPaymentAsync(paymentId, cancellationToken);
             if (payment.AppliedAtUtc.HasValue)
             {
@@ -231,9 +235,11 @@ public sealed class PaymentCallbackService(
         Exception exception,
         CancellationToken cancellationToken)
     {
+        var linkTarget = await ReservationLinkPayment.ReadLockTargetAsync(dbContext, paymentId, cancellationToken);
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
             IsolationLevel.Serializable,
             cancellationToken);
+        if (linkTarget is not null) await ManualPaymentReviewProtection.LockAsync(dbContext, linkTarget, cancellationToken);
         var payment = await LockPaymentAsync(paymentId, cancellationToken);
         payment.FailedAtUtc = DateTime.UtcNow;
         payment.ProcessingError = $"Domain application failed ({exception.GetType().Name}).";

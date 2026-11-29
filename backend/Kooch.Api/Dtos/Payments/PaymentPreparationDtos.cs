@@ -24,15 +24,28 @@ public class ReservationPaymentPreparationResponse
     [JsonConverter(typeof(UtcDateTimeJsonConverter))]
     public DateTime? PaymentExpiresAtUtc { get; set; }
     public int? RemainingPaymentSeconds { get; set; }
-    public string PlaceholderMessage { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+    public bool CanInitiate { get; set; }
+    public decimal PendingReviewAmount { get; set; }
+    public int? PaymentId { get; set; }
+    public string? PaymentState { get; set; }
 }
 
-public class ReservationPaymentPlaceholderResponse
+public class ReservationPaymentInitiationResponse
 {
     public bool IsValid { get; set; }
     public string Message { get; set; } = string.Empty;
-    public string? PlaceholderReference { get; set; }
+    public int? PaymentId { get; set; }
+    public bool IsReplay { get; set; }
 }
+
+public sealed class ReservationPaymentSimulationRequest
+{
+    public int PaymentId { get; set; }
+    public bool Succeeded { get; set; }
+}
+
+public sealed record ReservationPaymentOutcomeResponse(string State, string Message);
 
 public class PaymentConfirmationRequest
 {
