@@ -12,6 +12,7 @@ import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { KoochDialog } from "@/components/KoochDialog";
 import { KoochDatePicker } from "@/components/KoochDatePicker";
 import { ManualOrderSettlement, type ManualOrderBalance } from "./ManualOrderSettlement";
+import { ManualPaymentPreparation } from "./ManualPaymentPreparation";
 import { cancellationCashStatus, ReservationFinancialSummary, ReservationFinancialDetails, ReservationPricingBreakdown, ReservationPaymentRow } from "./ReservationFinancialTab";
 import { ReservationDetailsSurface, ReservationDetailsTabs, type ReservationDetailsTab } from "./ReservationDetailsSurface";
 import {
@@ -74,7 +75,7 @@ interface ReservationDetailsDialogProps {
   ) => void | Promise<void>;
   onRefresh?: (reservation: ReservationTableItem) => void | Promise<void>;
   onOrderSettled?: (reservation: ReservationTableItem) => void | Promise<void>;
-  onPrepareManualPayment?: (reservation: ReservationTableItem) => Promise<void>;
+  onPrepareManualPayment?: (reservation: ReservationTableItem, reservationIds?: number[]) => Promise<void>;
   manualPayments?: AdminManualPayment[];
   manualPaymentsLoading?: boolean;
   onCreateManualPayment?: (
@@ -1929,7 +1930,8 @@ export function ReservationDetailsDialog({
 
   const primaryStatus = !isReadOnly && onStatusChange
     ? statusActions.find(status => ["ApprovedAwaitingPayment", "Confirmed", "Completed"].includes(status)) : undefined;
-  const canPrepareManualPayment = !isReadOnly && reservation?.canPrepareManualPayment === true && Boolean(onPrepareManualPayment);
+  const canPrepareManualPayment = !isReadOnly &&
+    (reservation?.canPrepareManualPayment === true || reservation?.canPrepareManualOrderPayment === true) && Boolean(onPrepareManualPayment);
   const primaryPaymentLink = !canPrepareManualPayment && !primaryStatus && Boolean(onSendPaymentLink) && canSendPaymentLink;
   const verifiedOrder = Boolean(reservation?.bookingSessionId && reservation.bookingSessionCode &&
     Number.isSafeInteger(reservation.linkedReservationCount) && reservation.linkedReservationCount! > 0);
@@ -1988,11 +1990,15 @@ export function ReservationDetailsDialog({
                   variant="warning"
                 />
               );
-  const prepareAction = reservation && canPrepareManualPayment && onPrepareManualPayment && <KoochConfirmDialog
+  const prepareAction = reservation && canPrepareManualPayment && onPrepareManualPayment &&
+    (verifiedOrder && reservation.linkedReservationCount! > 1
+      ? <ManualPaymentPreparation key={reservation.reservationId ?? reservation.id} reservation={reservation}
+          onPrepare={onPrepareManualPayment} primary={presentation === "page"} />
+      : <KoochConfirmDialog
               title="آماده‌سازی برای پرداخت" confirmText="آماده‌سازی برای پرداخت" cancelText="انصراف" variant="question"
               description="فقط این رزرو برای پرداخت آماده می‌شود، ظرفیت نگه داشته می‌شود و مهلت پرداخت آغاز می‌شود. هیچ وجهی دریافت و رزرو نهایی تأیید نمی‌شود."
               onConfirm={() => onPrepareManualPayment(reservation)}
-              trigger={<KoochButton variant={presentation === "page" ? "primary" : "outline"}>آماده‌سازی برای پرداخت</KoochButton>} />;
+              trigger={<KoochButton variant={presentation === "page" ? "primary" : "outline"}>آماده‌سازی برای پرداخت</KoochButton>} />);
   const manualPaymentAction = canRegisterPayment && <KoochButton type="button"
     variant={presentation === "page" && primaryKind === "manual" ? "primary" : "outline"}
     onClick={() => setManualPaymentCreateOpen(true)} size="sm">{presentation !== "page" ? "ثبت پرداخت دستی" :

@@ -34,12 +34,7 @@ public partial class ReservationService
         // A retry returns the existing deadline. It never starts another payment window or hold.
         if (reservation.Status == ReservationStatus.Pending)
         {
-            await SetReadyForPaymentAsync(reservation, currentUser, null, cancellationToken);
-            auditLogService.Add(currentUser.UserId, AuditAction.BookingApproved, nameof(Reservation), reservation.Id,
-                reservation.PropertyId, reservation.ReservationNumber, "Manual reservation prepared for later payment.");
-            await new ReservationActivityService(dbContext).AppendAsync(reservation.Id, currentUser.UserId,
-                "PaymentPrepared", ReservationActivityVisibility.PropertyVisible, "رزرو دستی برای پرداخت آماده شد",
-                cancellationToken: cancellationToken);
+            await ApplyManualPreparationAsync(reservation, currentUser, null, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
         }
         else if (!reservation.PaymentExpiresAtUtc.HasValue)
@@ -55,6 +50,19 @@ public partial class ReservationService
         (int UserId, UserRole Role) currentUser, CancellationToken cancellationToken = default)
     {
         response.CanPrepareManualPayment = false;
+        response.CanPrepareManualOrderPayment = false;
+        if (response.Source == ReservationSource.AdminCreated && response.Status != ReservationStatus.Cancelled &&
+            response.BookingSessionId.HasValue && response.LinkedReservationCount > 1 &&
+            currentUser.Role is UserRole.SuperAdmin or UserRole.AdminAssistant)
+        {
+            try
+            {
+                var order = await GetManualOrderPreparationAsync(response.Id, currentUser, cancellationToken);
+                response.CanPrepareManualOrderPayment = order.CanPrepare;
+            }
+            catch (UnauthorizedAccessException) { /* Keep the order action hidden when any member is outside scope. */ }
+            catch (InvalidOperationException) { /* Not a valid manual multi-reservation order. */ }
+        }
         if (response.Source != ReservationSource.AdminCreated || response.Status != ReservationStatus.Pending) return;
         var reservation = await ReservationQuery().AsNoTracking().SingleOrDefaultAsync(row => row.Id == response.Id, cancellationToken);
         if (reservation is null) return;
@@ -94,4 +102,14 @@ public partial class ReservationService
     private static bool HasAvailablePreparationCapacity(Reservation reservation, EffectiveRoomTypeAvailability range) =>
         range.HasCapacityForFullRange(1) && range.Nights.Values.All(night => !night.IsClosed && night.EffectiveStatus == AvailabilityStatus.Available) &&
         (!reservation.RoomId.HasValue || !range.ClaimedRoomIds.Contains(reservation.RoomId.Value));
+
+    private async Task ApplyManualPreparationAsync(Reservation reservation, (int UserId, UserRole Role) actor,
+        DateTime? deadline, CancellationToken ct)
+    {
+        await SetReadyForPaymentAsync(reservation, actor, deadline, ct);
+        auditLogService.Add(actor.UserId, AuditAction.BookingApproved, nameof(Reservation), reservation.Id,
+            reservation.PropertyId, reservation.ReservationNumber, "Manual reservation prepared for later payment.");
+        await new ReservationActivityService(dbContext).AppendAsync(reservation.Id, actor.UserId,
+            "PaymentPrepared", ReservationActivityVisibility.PropertyVisible, "رزرو دستی برای پرداخت آماده شد", cancellationToken: ct);
+    }
 }

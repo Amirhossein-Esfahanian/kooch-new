@@ -115,6 +115,8 @@ public class ReservationResponse : ReservationListItemResponse
     public IReadOnlyList<ReservationStatus> AllowedStatusTransitions { get; set; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CanPrepareManualPayment { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanPrepareManualOrderPayment { get; set; }
     public IReadOnlyList<ReservationTimelineEventResponse> Timeline { get; set; } = [];
 }
 

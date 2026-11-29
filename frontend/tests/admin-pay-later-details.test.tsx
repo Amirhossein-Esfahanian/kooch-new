@@ -65,7 +65,7 @@ it("wires the real dedicated details page from Pending capability through prepar
   const confirmation = await screen.findByRole("alertdialog", { name: "آماده‌سازی برای پرداخت" });
   fireEvent.click(within(confirmation).getByRole("button", { name: "آماده‌سازی برای پرداخت" }));
   const paymentAction = await screen.findByRole("button", { name: "ثبت دریافت برای این رزرو" });
-  expect(screen.getAllByText("مهلت پرداخت", { exact: true }).length).toBeGreaterThan(0);
+  expect(screen.getByText("مهلت پرداخت:")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "آماده‌سازی برای پرداخت" })).toBeNull();
   expect(mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations/42").length).toBe(2);
   expect(mocks.api).toHaveBeenCalledWith("/admin/reservations/42/prepare-payment", { method: "PUT" });
@@ -103,4 +103,32 @@ it("keeps preparation independent of the separate ManagePayments permission", as
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(screen.queryByRole("button", { name: "ثبت پرداخت دستی" })).toBeNull();
   expect(mocks.api.mock.calls.some(([path]) => path.startsWith("/admin/manual-payments"))).toBe(false);
+});
+
+it("prepares a verified multi-reservation order through the dedicated page and refreshes details", async () => {
+  details = { ...details, bookingSessionId: 10, bookingSessionCode: "O-10", linkedReservationCount: 3 };
+  const fallback = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === "/admin/reservations/42/prepare-payment/order") {
+      if (init?.method === "PUT") {
+        expect(JSON.parse(init.body as string)).toEqual({ reservationIds: [42, 43] });
+        details = { ...details, status: "ApprovedAwaitingPayment", canPrepareManualPayment: false,
+          paymentExpiresAtUtc: new Date(Date.now() + 45 * 60_000).toISOString() };
+        return {};
+      }
+      return { bookingSessionId: 10, orderCode: "O-10", eligibleCount: 2, eligibleAmount: 400, canPrepare: true,
+        reservations: [42, 43, 44].map(id => ({ reservationId: id, reservationNumber: `R-${id}`, amount: 200,
+          eligible: id !== 44, exclusionReason: id === 44 ? "قبلاً تأیید شده است." : null })) };
+    }
+    return fallback(path, init);
+  });
+  render(<AdminReservationDetailsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "آماده‌سازی برای پرداخت" }));
+  fireEvent.click(await screen.findByRole("radio", { name: /تمام رزروهای واجد شرایط سفارش/ }));
+  fireEvent.click(screen.getByRole("button", { name: "تأیید آماده‌سازی" }));
+  await waitFor(() => expect(mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations/42")).toHaveLength(2));
+  expect(mocks.api).toHaveBeenCalledWith("/admin/reservations/42/prepare-payment/order", {
+    method: "PUT", body: JSON.stringify({ reservationIds: [42, 43] }),
+  });
+  expect(mocks.api.mock.calls.some(([path]) => path === "/admin/reservations/42/prepare-payment")).toBe(false);
 });

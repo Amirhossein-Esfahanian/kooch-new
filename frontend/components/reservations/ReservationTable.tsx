@@ -186,6 +186,7 @@ export interface ReservationTableItem {
   expiredAtUtc?: string | null;
   allowedStatusTransitions?: ReservationTableStatus[];
   canPrepareManualPayment?: boolean;
+  canPrepareManualOrderPayment?: boolean;
   baseAmount?: number | null;
   basePrice?: number | null;
   childAmount?: number | null;

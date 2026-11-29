@@ -150,6 +150,15 @@ public class AdminReservationsController(
         return Ok(await FilterStatusTransitionsAsync(response, cancellationToken));
     }
 
+    [HttpGet("{id:int}/prepare-payment/order")]
+    public async Task<ActionResult<ManualOrderPreparationResponse>> GetOrderPreparation(int id, CancellationToken cancellationToken) =>
+        Ok(await reservationService.GetManualOrderPreparationAsync(id, GetCurrentUser(), cancellationToken));
+
+    [HttpPut("{id:int}/prepare-payment/order")]
+    public async Task<ActionResult<ManualOrderPreparationResponse>> PrepareOrderPayment(int id,
+        ManualOrderPreparationRequest request, CancellationToken cancellationToken) =>
+        Ok(await reservationService.PrepareManualOrderPaymentAsync(id, request, GetCurrentUser(), cancellationToken));
+
     [HttpPut("{id:int}/cancel")]
     [PermissionAuthorize(PermissionKey.ManageReservations)]
     [ProducesResponseType<ReservationResponse>(StatusCodes.Status200OK)]

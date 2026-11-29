@@ -145,6 +145,22 @@ describe("Admin reservation details tabbed page", () => {
     expect(screen.queryByRole("button", { name: "آماده‌سازی برای پرداخت" })).toBeNull();
   });
 
+  it("offers group preparation from a verified order even when this member is already prepared", async () => {
+    request.mockImplementation(async (path: string) => path.endsWith("/prepare-payment/order") ? {
+      orderCode: "O-group", eligibleCount: 1, eligibleAmount: 1000, canPrepare: true,
+      reservations: [
+        { reservationId: 37, reservationNumber: "R-TEST-37", amount: 1000, eligible: false, exclusionReason: "قبلاً آماده شده است." },
+        { reservationId: 38, reservationNumber: "R-38", amount: 1000, eligible: true },
+      ],
+    } : []);
+    show({ onPrepareManualPayment: vi.fn(), reservation: { ...item, status: "ApprovedAwaitingPayment",
+      canPrepareManualPayment: false, canPrepareManualOrderPayment: true,
+      bookingSessionId: 9, bookingSessionCode: "O-group", linkedReservationCount: 2 } });
+    fireEvent.click(screen.getByRole("button", { name: "آماده‌سازی برای پرداخت" }));
+    await screen.findByRole("radio", { name: /تمام رزروهای واجد شرایط سفارش/ });
+    expect((screen.getByRole("radio", { name: "فقط این رزرو" }) as HTMLInputElement).disabled).toBe(true);
+  });
+
   it("does not offer payment actions for an expired reservation", () => {
     show({ onCreateManualPayment: vi.fn(), onSendPaymentLink: vi.fn(), reservation: {
       ...item, status: "ApprovedAwaitingPayment", isPaymentExpired: true,

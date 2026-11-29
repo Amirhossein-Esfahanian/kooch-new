@@ -613,17 +613,24 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
     }
   }
 
-  async function prepareManualPayment(reservation: ReservationTableItem) {
+  async function prepareManualPayment(reservation: ReservationTableItem, reservationIds?: number[]) {
     const id = reservation.reservationId ?? reservation.id;
     if (!id) return;
     setStatusChangingId(id);
     setError("");
     try {
-      const updated = await apiRequest<ReservationTableItem>(`/admin/reservations/${id}/prepare-payment`, { method: "PUT" });
-      setSelectedReservation(updated);
-      await viewReservation(updated, isDetailsPage);
+      if (reservationIds) {
+        await apiRequest(`/admin/reservations/${id}/prepare-payment/order`, {
+          method: "PUT", body: JSON.stringify({ reservationIds }),
+        });
+        await viewReservation(reservation, isDetailsPage);
+      } else {
+        const updated = await apiRequest<ReservationTableItem>(`/admin/reservations/${id}/prepare-payment`, { method: "PUT" });
+        setSelectedReservation(updated);
+        await viewReservation(updated, isDetailsPage);
+      }
       await loadReservations();
-      toast.success("رزرو برای پرداخت آماده شد؛ مهلت پرداخت در جزئیات نمایش داده می‌شود.");
+      toast.success(reservationIds ? "رزروهای انتخاب‌شده با مهلت مشترک برای پرداخت آماده شدند." : "رزرو برای پرداخت آماده شد؛ مهلت پرداخت در جزئیات نمایش داده می‌شود.");
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "آماده‌سازی رزرو برای پرداخت انجام نشد.";
       setError(message);

@@ -66,6 +66,13 @@ public interface IReservationService
     Task<ReservationResponse> PrepareManualPaymentAsync(int reservationId,
         (int UserId, UserRole Role) currentUser, CancellationToken cancellationToken = default);
 
+    Task<ManualOrderPreparationResponse> GetManualOrderPreparationAsync(int reservationId,
+        (int UserId, UserRole Role) currentUser, CancellationToken cancellationToken = default);
+
+    Task<ManualOrderPreparationResponse> PrepareManualOrderPaymentAsync(int reservationId,
+        ManualOrderPreparationRequest request, (int UserId, UserRole Role) currentUser,
+        CancellationToken cancellationToken = default);
+
     Task ApplyAdminManualPaymentActionsAsync(ReservationResponse response,
         (int UserId, UserRole Role) currentUser, CancellationToken cancellationToken = default);
 
