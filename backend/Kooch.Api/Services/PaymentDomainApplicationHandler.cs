@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kooch.Api.Services;
 
-public sealed class PaymentDomainApplicationHandler : IPaymentDomainApplicationHandler
+public sealed partial class PaymentDomainApplicationHandler : IPaymentDomainApplicationHandler
 {
     private readonly KoochDbContext dbContext;
     private readonly IEffectiveAvailabilityService effectiveAvailabilityService;
@@ -60,7 +60,11 @@ public sealed class PaymentDomainApplicationHandler : IPaymentDomainApplicationH
         Payment payment,
         CancellationToken cancellationToken = default)
     {
-        if (payment.BookingSessionId.HasValue)
+        if (ManualOrderPaymentLink.IsAttempt(payment))
+        {
+            await ApplyManualOrderLinkAsync(payment, cancellationToken);
+        }
+        else if (payment.BookingSessionId.HasValue)
         {
             await ApplySessionPaymentAsync(payment, cancellationToken);
         }
@@ -200,6 +204,8 @@ public sealed class PaymentDomainApplicationHandler : IPaymentDomainApplicationH
             if (await ManualPaymentReviewProtection.PendingReceipts(dbContext)
                 .AnyAsync(receipt => receipt.ReservationId == reservation.Id, cancellationToken))
                 throw new InvalidOperationException("An unresolved manual receipt requires financial follow-up before applying this payment.");
+            if (await ManualOrderPaymentLink.HasOverlappingAttemptAsync(dbContext, [reservation.Id], payment.Id, cancellationToken))
+                throw new InvalidOperationException("An overlapping payment requires financial follow-up.");
             var paid = await ReservationPaymentBalance.PaidAsync(dbContext, reservation.Id, cancellationToken);
             var expectedHash = PaymentService.ComputeInitiationRequestHash(0, payment.Provider!, reservation.PaymentExpiresAtUtc!.Value,
                 [new(reservation.Id, reservation.FinalAmount, reservation.Currency)]);
@@ -366,7 +372,7 @@ public sealed class PaymentDomainApplicationHandler : IPaymentDomainApplicationH
         }
     }
 
-    private async Task EnsureSessionCapacityIsStillHeldAsync(
+    internal async Task EnsureSessionCapacityIsStillHeldAsync(
         IReadOnlyList<Reservation> reservations,
         CancellationToken cancellationToken)
     {
@@ -502,7 +508,7 @@ public sealed class PaymentDomainApplicationHandler : IPaymentDomainApplicationH
                 : $"Payment {payment?.Id} was received after reservation capacity was lost.",
             OccurredAtUtc = now
         });
-        if (payment is not null && ReservationLinkPayment.IsAttempt(payment)) return;
+        if (payment is not null && (ReservationLinkPayment.IsAttempt(payment) || ManualOrderPaymentLink.IsAttempt(payment))) return;
         dbContext.NotificationLogs.Add(new NotificationLog
         {
             RecipientUserId = reservation.ClientId,

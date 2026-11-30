@@ -19,12 +19,20 @@ internal sealed class MockPaymentCheckoutService(
         var link = await ReservationLinkPayment.ReadTokenAsync(dbContext, reservationNumber, token, cancellationToken)
             ?? throw new KeyNotFoundException("Payment link not found.");
         var payment = await dbContext.Payments.AsNoTracking().SingleOrDefaultAsync(row => row.Id == paymentId &&
-            row.ReservationId == link.ReservationId && row.Provider == provider.ProviderKey, cancellationToken);
-        if (payment is null || !ReservationLinkPayment.IsAttempt(payment)) throw new KeyNotFoundException("Payment not found.");
-        if (payment.AppliedAtUtc.HasValue) return ReservationLinkPayment.Outcome(payment, link.Reservation.Status);
+            row.Provider == provider.ProviderKey, cancellationToken);
+        var aggregate = link.OrderSnapshotJson is not null;
+        if (payment is null || (aggregate
+            ? !ManualOrderPaymentLink.IsAttempt(payment) || ManualOrderPaymentLink.TokenId(payment) != link.Id ||
+                payment.BookingSessionId != ManualOrderPaymentLink.ReadSnapshot(link).BookingSessionId
+            : !ReservationLinkPayment.IsAttempt(payment) || payment.ReservationId != link.ReservationId))
+            throw new KeyNotFoundException("Payment not found.");
+        ReservationPaymentOutcomeResponse Outcome(Entities.Payment row, Entities.ReservationStatus status) =>
+            aggregate && row.AppliedAtUtc.HasValue ? new("paid", "پرداخت سفارش ثبت شد؛ وضعیت هر رزرو جداگانه نمایش داده می‌شود.")
+                : ReservationLinkPayment.Outcome(row, status);
+        if (payment.AppliedAtUtc.HasValue) return Outcome(payment, link.Reservation.Status);
         var preparation = await (paymentService ?? throw new InvalidOperationException("Payment service unavailable."))
             .GetReservationPaymentPreparationAsync(reservationNumber, token, cancellationToken);
-        if (payment.ProviderConfirmedAtUtc.HasValue) return ReservationLinkPayment.Outcome(payment, link.Reservation.Status);
+        if (payment.ProviderConfirmedAtUtc.HasValue) return Outcome(payment, link.Reservation.Status);
         if (!preparation.IsValid || !preparation.CanInitiate || payment.Status != Entities.PaymentStatus.Pending ||
             payment.Amount != preparation.RemainingAmount || payment.Currency != preparation.Currency)
             throw new InvalidOperationException(!preparation.IsValid || !preparation.CanInitiate
@@ -36,7 +44,7 @@ internal sealed class MockPaymentCheckoutService(
         var persisted = await dbContext.Payments.AsNoTracking().SingleAsync(row => row.Id == payment.Id, cancellationToken);
         var status = await dbContext.Reservations.AsNoTracking().Where(row => row.Id == link.ReservationId)
             .Select(row => row.Status).SingleAsync(cancellationToken);
-        return ReservationLinkPayment.Outcome(persisted, status);
+        return Outcome(persisted, status);
     }
 
     public async Task<MockPaymentSimulationResponse> SimulateAsync(

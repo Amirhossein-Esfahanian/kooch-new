@@ -29,6 +29,9 @@ public class ReservationPaymentPreparationResponse
     public decimal PendingReviewAmount { get; set; }
     public int? PaymentId { get; set; }
     public string? PaymentState { get; set; }
+    public bool IsAggregate { get; set; }
+    public string? OrderCode { get; set; }
+    public IReadOnlyList<OrderPaymentLinkMember> Members { get; set; } = [];
 }
 
 public class ReservationPaymentInitiationResponse

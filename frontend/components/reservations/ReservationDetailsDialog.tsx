@@ -13,6 +13,8 @@ import { KoochDialog } from "@/components/KoochDialog";
 import { KoochDatePicker } from "@/components/KoochDatePicker";
 import { ManualOrderSettlement, type ManualOrderBalance } from "./ManualOrderSettlement";
 import { ManualPaymentPreparation } from "./ManualPaymentPreparation";
+import { ReservationPaymentLinkScope } from "./ReservationPaymentLinkScope";
+import { ReservationPaymentLinkValue, validPaymentLinkUrl } from "./ReservationPaymentLinkValue";
 import { cancellationCashStatus, ReservationFinancialSummary, ReservationFinancialDetails, ReservationPricingBreakdown, ReservationPaymentRow } from "./ReservationFinancialTab";
 import { ReservationDetailsSurface, ReservationDetailsTabs, type ReservationDetailsTab } from "./ReservationDetailsSurface";
 import {
@@ -41,6 +43,7 @@ import { KoochTable, KoochTableHeader, KoochTableBody, KoochTableRow, KoochTable
 
 interface ReservationDetailsDialogProps {
   initialTab?: ReservationDetailsTab;
+  allowOrderPaymentLink?: boolean;
   paymentLink?: { reservationId: number; paymentLink: string; expiresAtUtc: string } | null;
   presentation?: "dialog" | "page";
   showAdminActivities?: boolean;
@@ -72,6 +75,7 @@ interface ReservationDetailsDialogProps {
   onViewVoucher?: (reservation: ReservationTableItem) => void;
   onSendPaymentLink?: (
     reservation: ReservationTableItem,
+    orderQuoteHash?: string,
   ) => void | Promise<void>;
   onRefresh?: (reservation: ReservationTableItem) => void | Promise<void>;
   onOrderSettled?: (reservation: ReservationTableItem) => void | Promise<void>;
@@ -1704,6 +1708,7 @@ function ReservationActionGroup({ kind, children, presentation }: {
 
 export function ReservationDetailsDialog({
   initialTab = "reservation",
+  allowOrderPaymentLink = false,
   paymentLink,
   presentation = "dialog",
   showAdminActivities = false,
@@ -1736,8 +1741,6 @@ export function ReservationDetailsDialog({
   const [activeTab, setActiveTab] = useState<ReservationDetailsTab>(initialTab);
   useEffect(() => { setActiveTab(initialTab); }, [initialTab, reservation?.id, reservation?.reservationId]);
   const tabsId = useId();
-  const [copyFeedback, setCopyFeedback] = useState<{ url: string; message: string } | null>(null);
-  const [copyingLink, setCopyingLink] = useState(false);
   const currencyLabel = reservation?.currencyLabel?.trim() || siteCurrencyLabel;
   const cancellationCurrencyLabel = currencyLabel;
   const guestName = reservation?.guestName ?? reservation?.guestFullName ?? "-";
@@ -1839,23 +1842,7 @@ export function ReservationDetailsDialog({
   if (paymentLink && reservation && isUnpaidReservation(reservation) && paymentLink.reservationId === (reservation.reservationId ?? reservation.id) &&
       !reservation?.isPaymentExpired && remainingPaymentSeconds !== null && remainingPaymentSeconds > 0 &&
       linkRemainingSeconds !== null && linkRemainingSeconds > 0) {
-    try {
-      const localPath = paymentLink.paymentLink.startsWith("/") && !paymentLink.paymentLink.startsWith("//") && !paymentLink.paymentLink.includes("\\");
-      const url = new URL(localPath ? `https://relative.invalid${paymentLink.paymentLink}` : paymentLink.paymentLink);
-      if ((url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password)
-        usablePaymentUrl = paymentLink.paymentLink;
-    } catch { /* An invalid URL is never offered for payment or copying. */ }
-  }
-  async function copyPaymentLink() {
-    if (!usablePaymentUrl || copyingLink) return;
-    const url = usablePaymentUrl;
-    setCopyingLink(true);
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopyFeedback({ url, message: "لینک کپی شد." });
-    } catch {
-      setCopyFeedback({ url, message: "کپی انجام نشد؛ لینک را دستی کپی کنید." });
-    } finally { setCopyingLink(false); }
+    usablePaymentUrl = validPaymentLinkUrl(paymentLink.paymentLink);
   }
   const canSendPaymentLink =
     reservation !== null &&
@@ -1936,6 +1923,8 @@ export function ReservationDetailsDialog({
   const verifiedOrder = Boolean(reservation?.bookingSessionId && reservation.bookingSessionCode &&
     Number.isSafeInteger(reservation.linkedReservationCount) && reservation.linkedReservationCount! > 0);
   const singleReservationOrder = verifiedOrder && reservation?.linkedReservationCount === 1;
+  const canOfferOrderLink = allowOrderPaymentLink && verifiedOrder && reservation!.linkedReservationCount! > 1 &&
+    reservation?.source === "AdminCreated" && !isReadOnly;
 
   const canRegisterPayment = !isReadOnly && reservation?.status === "ApprovedAwaitingPayment" &&
     !reservation.isPaymentExpired && Boolean(onCreateManualPayment);
@@ -1975,8 +1964,10 @@ export function ReservationDetailsDialog({
   const linkAction = reservation &&
               !isReadOnly &&
               onSendPaymentLink &&
-              canSendPaymentLink && (
-                <KoochConfirmDialog
+              (canSendPaymentLink || canOfferOrderLink) && (canOfferOrderLink
+                ? <ReservationPaymentLinkScope key={reservation.reservationId ?? reservation.id} reservation={reservation}
+                    paymentLink={paymentLink} canLinkCurrent={canSendPaymentLink} primary={presentation === "page" && primaryKind === "link"} onCreate={onSendPaymentLink} />
+                : <KoochConfirmDialog
                   cancelText="انصراف"
                   confirmText="ارسال لینک پرداخت"
                   description="لینک پرداخت جدید ساخته می‌شود، لینک‌های فعال قبلی باطل می‌شوند و اطلاع‌رسانی پیامک و ایمیل فقط در لاگ ثبت خواهد شد."
@@ -2508,11 +2499,7 @@ export function ReservationDetailsDialog({
                 <div className="flex flex-wrap gap-1"><dt className="text-muted-foreground">مهلت پرداخت:</dt><dd>{formatDateTime(reservation.paymentExpiresAtUtc)}</dd></div>
                 <div className="flex flex-wrap gap-1"><dt className="text-muted-foreground">زمان باقی‌مانده:</dt><dd>{reservation.isPaymentExpired || remainingPaymentSeconds === 0 ? "مهلت پرداخت تمام شده است." : formatDuration(remainingPaymentSeconds)}</dd></div>
               </dl>
-              {usablePaymentUrl ? <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <a className="min-w-0 flex-1 break-all text-primary underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" dir="ltr" href={usablePaymentUrl}>{usablePaymentUrl}</a>
-                <KoochButton type="button" size="sm" variant="outline" loading={copyingLink} onClick={() => void copyPaymentLink()}>کپی لینک</KoochButton>
-                {copyFeedback?.url === usablePaymentUrl && <span role="status">{copyFeedback.message}</span>}
-              </div> : <p className="text-muted-foreground">{paymentLink ? "لینک پرداخت معتبر در دسترس نیست." : reservation.timeline?.some(event => event.type === "PaymentLinkCreated") ? "لینک پرداخت قبلی در اطلاعات فعلی در دسترس نیست." : "لینک پرداخت ایجاد نشده"}</p>}
+              {usablePaymentUrl ? <ReservationPaymentLinkValue url={usablePaymentUrl} /> : <p className="text-muted-foreground">{paymentLink ? "لینک پرداخت معتبر در دسترس نیست." : reservation.timeline?.some(event => event.type === "PaymentLinkCreated") ? "لینک پرداخت قبلی در اطلاعات فعلی در دسترس نیست." : "لینک پرداخت ایجاد نشده"}</p>}
             </section>}
             {verifiedOrder && reservation.linkedReservationCount! > 1 && <p className="text-sm text-muted-foreground">
               این رزرو یکی از {toPersianDigits(reservation.linkedReservationCount!)} رزرو سفارش <bdi>{reservation.bookingSessionCode}</bdi> است

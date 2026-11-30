@@ -1770,6 +1770,7 @@ public partial class ReservationService(
         var activeTokens = await dbContext.ReservationPaymentLinkTokens
             .Where(token =>
                 token.ReservationId == reservation.Id &&
+                token.OrderSnapshotJson == null &&
                 token.UsedAtUtc == null &&
                 token.ExpiresAtUtc > now)
             .ToListAsync(cancellationToken);

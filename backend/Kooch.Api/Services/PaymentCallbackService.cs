@@ -127,7 +127,7 @@ public sealed class PaymentCallbackService(
         {
             payment.ProviderConfirmedAtUtc ??= callback.ProviderOccurredAtUtc;
         }
-        else if (!ReservationLinkPayment.IsAttempt(payment) || !payment.AppliedAtUtc.HasValue)
+        else if ((!ReservationLinkPayment.IsAttempt(payment) && !ManualOrderPaymentLink.IsAttempt(payment)) || !payment.AppliedAtUtc.HasValue)
         {
             payment.Status = PaymentStatus.Failed;
             payment.FailedAtUtc = callback.ProviderOccurredAtUtc;

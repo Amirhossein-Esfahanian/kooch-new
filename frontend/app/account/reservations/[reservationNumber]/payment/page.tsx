@@ -19,6 +19,10 @@ type Preparation = {
   totalPrice: number; paidAmount: number; pendingReviewAmount: number; remainingAmount: number;
   currencyLabel?: string | null; paymentExpiresAtUtc?: string | null; remainingPaymentSeconds?: number | null;
   paymentId?: number | null; paymentState?: string | null;
+  isAggregate?: boolean; orderCode?: string | null;
+  members?: { reservationId: number; reservationNumber: string; propertyName: string; roomTypeName: string;
+    checkInDate: string; checkOutDate: string; amount: number; currencyLabel: string; included: boolean;
+    exclusionReason: string | null; status: string }[];
 };
 const outcomeMessages: Record<string, string> = {
   confirmed: "پرداخت تأیید شد و رزرو شما قطعی است.",
@@ -98,14 +102,25 @@ export default function ReservationPaymentPage() {
         href={`/account/reservations/${encodeURIComponent(number)}`}>جزئیات رزرو</Link>} />
     {loading && !preparation && <p role="status" className="text-sm text-muted-foreground">در حال بررسی لینک پرداخت…</p>}
     {error && <KoochAlert variant="destructive" title="پرداخت انجام نشد">{error}</KoochAlert>}
-    {message && <KoochAlert variant={state === "confirmed" ? "success" : "warning"} title="نتیجهٔ پرداخت">{message}</KoochAlert>}
+    {message && <KoochAlert variant={state === "confirmed" || state === "paid" ? "success" : "warning"} title="نتیجهٔ پرداخت">{message}</KoochAlert>}
     {preparation && <KoochCard className="grid min-w-0 gap-4" padding="md">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="grid min-w-0 gap-1"><h2 className="break-words text-lg font-bold">{preparation.propertyName || "وضعیت لینک پرداخت"}</h2>
-          {preparation.roomTypeName && <p className="text-sm text-muted-foreground">{preparation.roomTypeName}</p>}</div>
-        {preparation.status && <KoochBadge variant={statusVariant(preparation.status)}>{statusLabels[preparation.status] ?? preparation.status}</KoochBadge>}
+        <div className="grid min-w-0 gap-1"><h2 className="break-words text-lg font-bold">{preparation.isAggregate ? <>پرداخت سفارش <bdi>{preparation.orderCode}</bdi></> : preparation.propertyName || "وضعیت لینک پرداخت"}</h2>
+          {!preparation.isAggregate && preparation.roomTypeName && <p className="text-sm text-muted-foreground">{preparation.roomTypeName}</p>}</div>
+        {!preparation.isAggregate && preparation.status && <KoochBadge variant={statusVariant(preparation.status)}>{statusLabels[preparation.status] ?? preparation.status}</KoochBadge>}
       </div>
-      {preparation.checkInDate && <dl className="grid grid-cols-2 gap-3 border-y border-border py-3 text-sm">
+      {preparation.isAggregate && <section aria-label="رزروهای سفارش" className="grid gap-2 text-sm">
+        <p className="text-muted-foreground">این پرداخت فقط شامل رزروهای مشخص‌شده است؛ وضعیت هر رزرو مستقل است.</p>
+        <ul className="grid gap-3">{preparation.members?.map(member => <li key={member.reservationId} className="grid min-w-0 gap-1 border-b border-border pb-3">
+          <div className="flex flex-wrap justify-between gap-2"><bdi className="font-semibold">{member.reservationNumber}</bdi>
+            <KoochBadge variant={statusVariant(member.status)}>{statusLabels[member.status] ?? member.status}</KoochBadge></div>
+          <p className="break-words">{member.propertyName} · {member.roomTypeName}</p>
+          <div className="flex flex-wrap justify-between gap-2 text-muted-foreground"><span>ورود: {formatDate(member.checkInDate)} · خروج: {formatDate(member.checkOutDate)}</span>
+            <span>{formatCurrency(member.amount, { currencyLabel: member.currencyLabel || currencyLabel })}</span></div>
+          {!member.included && <p className="text-muted-foreground">در این پرداخت نیست: {member.exclusionReason}</p>}
+        </li>)}</ul>
+      </section>}
+      {!preparation.isAggregate && preparation.checkInDate && <dl className="grid grid-cols-2 gap-3 border-y border-border py-3 text-sm">
         <div><dt className="text-xs text-muted-foreground">ورود</dt><dd className="mt-1 font-semibold">{formatDate(preparation.checkInDate)}</dd></div>
         <div><dt className="text-xs text-muted-foreground">خروج</dt><dd className="mt-1 font-semibold">{formatDate(preparation.checkOutDate)}</dd></div>
       </dl>}

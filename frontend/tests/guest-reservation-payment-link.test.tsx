@@ -113,3 +113,19 @@ it("prevents duplicate Continue requests while awaiting the server", async () =>
   release(response({ isValid: true, paymentId: 10 }));
   await waitFor(() => expect((screen.getByRole("button", { name: "ادامه پرداخت" }) as HTMLButtonElement).disabled).toBe(false));
 });
+
+it("shows the authorized order members, per-room amounts and exclusions with only one payment action", async () => {
+  preparation = { ...preparation, isAggregate: true, orderCode: "O-9", members: [1, 2, 3].map(id => ({
+    reservationId: id, reservationNumber: `R-${id}`, propertyName: "اقامتگاه سفارش", roomTypeName: `اتاق ${id}`,
+    checkInDate: "2035-04-01", checkOutDate: "2035-04-03", amount: 600, currencyLabel: "عنوان زمان رزرو",
+    included: id !== 3, exclusionReason: id === 3 ? "این رزرو قبلاً پرداخت شده است." : null,
+    status: id === 3 ? "Confirmed" : "ApprovedAwaitingPayment" })) };
+  render(<Page />);
+  await screen.findByText("O-9");
+  expect(screen.getAllByRole("button", { name: "ادامه پرداخت" })).toHaveLength(1);
+  expect(screen.getByText("R-1")).toBeTruthy(); expect(screen.getByText("R-3")).toBeTruthy();
+  expect(screen.getByText(/در این پرداخت نیست/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "ادامه پرداخت" }));
+  await screen.findByRole("button", { name: "پرداخت موفق آزمایشی" });
+  expect(fetchMock.mock.calls.find(([path]) => path.includes("/continue"))?.[1]).toEqual({ method: "POST" });
+});

@@ -216,6 +216,15 @@ public class AdminReservationsController(
         return Ok(await reservationService.GeneratePaymentLinkAsync(id, GetCurrentUser(), cancellationToken));
     }
 
+    [HttpGet("{id:int}/payment-link/order")]
+    public async Task<ActionResult<Kooch.Api.Dtos.Payments.ManualOrderPaymentLinkQuote>> GetOrderPaymentLink(int id, CancellationToken ct) =>
+        Ok(await reservationService.GetOrderPaymentLinkQuoteAsync(id, GetCurrentUser(), ct));
+
+    [HttpPost("{id:int}/payment-link/order")]
+    public async Task<ActionResult<ReservationPaymentLinkResponse>> CreateOrderPaymentLink(int id,
+        Kooch.Api.Dtos.Payments.ManualOrderPaymentLinkRequest request, CancellationToken ct) =>
+        Ok(await reservationService.GenerateOrderPaymentLinkAsync(id, request, GetCurrentUser(), ct));
+
     [HttpPost("{id:int}/payment-link/send")]
     [PermissionAuthorize(PermissionKey.ManageReservations)]
     [ProducesResponseType<ReservationPaymentLinkResponse>(StatusCodes.Status200OK)]

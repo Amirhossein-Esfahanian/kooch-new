@@ -4774,6 +4774,9 @@ namespace Kooch.Api.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
+                    b.Property<string>("OrderSnapshotJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int>("ReservationId")
                         .HasColumnType("int");
 

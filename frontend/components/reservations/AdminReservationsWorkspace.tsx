@@ -791,7 +791,7 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
     }
   }
 
-  async function sendPaymentLink(reservation: ReservationTableItem) {
+  async function sendPaymentLink(reservation: ReservationTableItem, orderQuoteHash?: string) {
     const reservationId = reservation.reservationId ?? reservation.id;
     if (!reservationId) return;
 
@@ -801,8 +801,8 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
 
     try {
       const response = await apiRequest<ReservationPaymentLinkResponse>(
-        `/admin/reservations/${reservationId}/payment-link/send`,
-        { method: "POST" },
+        `/admin/reservations/${reservationId}/payment-link/${orderQuoteHash !== undefined ? "order" : "send"}`,
+        { method: "POST", ...(orderQuoteHash !== undefined ? { body: JSON.stringify({ quoteHash: orderQuoteHash }) } : {}) },
       );
       if (response.reservationId === reservationId) setExistingPaymentLink(response);
       await loadReservations();
@@ -820,6 +820,7 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
         caught instanceof Error ? caught.message : "خطا در ارسال لینک پرداخت.";
       setError(message);
       toast.error(message);
+      if (orderQuoteHash !== undefined) throw caught;
     } finally {
       setPaymentLinkSendingId(null);
     }
@@ -1375,6 +1376,7 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
           paymentLink={existingPaymentLink}
           presentation={isDetailsPage ? "page" : "dialog"}
           showAdminActivities
+          allowOrderPaymentLink
           canAddInternalNote={canManageReservations}
           onAssignTask={canManageReservations ? (reservation) => {
             const id = reservation.reservationId ?? reservation.id;

@@ -97,6 +97,11 @@ public interface IReservationService
         (int UserId, UserRole Role) currentUser,
         CancellationToken cancellationToken = default);
 
+    Task<Kooch.Api.Dtos.Payments.ManualOrderPaymentLinkQuote> GetOrderPaymentLinkQuoteAsync(int reservationId,
+        (int UserId, UserRole Role) actor, CancellationToken ct = default);
+    Task<ReservationPaymentLinkResponse> GenerateOrderPaymentLinkAsync(int reservationId,
+        Kooch.Api.Dtos.Payments.ManualOrderPaymentLinkRequest request, (int UserId, UserRole Role) actor, CancellationToken ct = default);
+
     Task<ReservationPaymentLinkResponse> GeneratePaymentLinkAsync(
         int reservationId,
         (int UserId, UserRole Role) currentUser,
