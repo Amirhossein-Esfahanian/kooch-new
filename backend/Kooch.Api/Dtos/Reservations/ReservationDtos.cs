@@ -71,6 +71,10 @@ public class ReservationListItemResponse
 public class ReservationResponse : ReservationListItemResponse
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PropertyCoverImageUrl { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PropertySlug { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GuestReservationPaymentSummary? GuestPaymentSummary { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GuestReservationOrderSummary? GuestOrder { get; set; }

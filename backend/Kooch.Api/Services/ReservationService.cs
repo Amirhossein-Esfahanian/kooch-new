@@ -239,6 +239,7 @@ public partial class ReservationService(
         reservation = await ExpireAndReloadIfNeededAsync(reservation, cancellationToken);
         var response = ToResponse(reservation, reservation.Property, reservation.RoomType, reservation.Guest);
         RedactUnownedLegacyTraveler(response, reservation, userId);
+        await ApplyGuestPropertyImageAsync(response, reservation, cancellationToken);
         await ApplyGuestPaymentSummaryAsync(response, reservation, userId, DateTime.UtcNow, cancellationToken);
         response.Timeline = await BuildTimelineAsync(reservation, cancellationToken);
         RedactGuestInternalPaymentMetadata(response, reservation);
@@ -267,6 +268,7 @@ public partial class ReservationService(
         reservation = await ExpireAndReloadIfNeededAsync(reservation, cancellationToken);
         var response = ToResponse(reservation, reservation.Property, reservation.RoomType, reservation.Guest);
         RedactUnownedLegacyTraveler(response, reservation, userId);
+        await ApplyGuestPropertyImageAsync(response, reservation, cancellationToken);
         await ApplyGuestPaymentSummaryAsync(response, reservation, userId, DateTime.UtcNow, cancellationToken);
         response.Timeline = await BuildTimelineAsync(reservation, cancellationToken);
         RedactGuestInternalPaymentMetadata(response, reservation);

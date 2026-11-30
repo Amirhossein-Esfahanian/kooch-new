@@ -53,6 +53,45 @@ function respond(data: AccountReservation) {
 }
 beforeEach(() => { api.mockReset(); navigation.search = ""; support.phone = "02112345678"; });
 
+describe("Guest property imagery and cancellation terms", () => {
+  it("shows the real compact cover alongside the name and existing public property link", async () => {
+    const data = { ...base(), propertyCoverImageUrl: "/uploads/property-cover.jpg", propertySlug: "test-property" };
+    respond(data); render(<Page />);
+    const stay = await screen.findByRole("region", { name: "اقامت" });
+    const photo = within(stay).getByRole("img", { name: data.propertyName });
+    expect(photo.tagName).toBe("IMG");
+    expect(decodeURIComponent(photo.getAttribute("src")!)).toContain(data.propertyCoverImageUrl);
+    expect(photo.getAttribute("sizes")).toBe("80px");
+    expect(within(stay).getByRole("link", { name: data.propertyName }).getAttribute("href")).toBe("/properties/test-property");
+  });
+
+  it.each([undefined, null, ""])("uses the shared neutral fallback for unavailable image %s", async image => {
+    respond({ ...base(), propertyCoverImageUrl: image }); render(<Page />);
+    const stay = await screen.findByRole("region", { name: "اقامت" });
+    expect(within(stay).getByText("تصویر در دسترس نیست")).toBeTruthy();
+    expect(within(stay).getByRole("img", { name: base().propertyName }).tagName).toBe("DIV");
+    expect(within(stay).queryByRole("link", { name: base().propertyName })).toBeNull();
+  });
+
+  it("uses the existing fallback when loading the saved cover URL fails", async () => {
+    respond({ ...base(), propertyCoverImageUrl: "/uploads/broken.jpg" }); render(<Page />);
+    const stay = await screen.findByRole("region", { name: "اقامت" });
+    fireEvent.error(within(stay).getByRole("img", { name: base().propertyName }));
+    expect(within(stay).getByText("تصویر در دسترس نیست")).toBeTruthy();
+  });
+
+  it("keeps cancellation secondary and explicitly unavailable instead of substituting current property terms", async () => {
+    respond(base()); render(<Page />);
+    await screen.findByRole("region", { name: "اقامت" });
+    const disclosure = screen.getByText("شرایط و درخواست لغو").closest("details")!;
+    expect(disclosure.open).toBe(false);
+    fireEvent.click(within(disclosure).getByText("شرایط و درخواست لغو"));
+    expect(disclosure.open).toBe(true);
+    expect(within(disclosure).getByText(/شرایط اختصاصی لغو در اطلاعات این رزرو ارائه نشده است/)).toBeTruthy();
+    expect(api.mock.calls.some(([path]) => String(path).startsWith("/properties/"))).toBe(false);
+  });
+});
+
 describe("Guest reservation financial read model presentation", () => {
   it("uses the same factual timeline labels as Admin, including neutral legacy approval", async () => {
     const data = base();

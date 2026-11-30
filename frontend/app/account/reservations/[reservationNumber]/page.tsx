@@ -23,6 +23,7 @@ import { KoochDialog } from "@/components/KoochDialog";
 import { KoochField, KoochSelect, KoochTextarea } from "@/components/KoochFormControls";
 import { KoochPageHeader } from "@/components/KoochPageHeader";
 import { BookingSupportContact, useBookingSupportPhone } from "@/components/booking/BookingSupportContact";
+import { PropertyPhoto } from "@/components/booking/PropertyPhoto";
 import { useVoucher } from "@/components/reservations/vouchers/useVoucher";
 import {
   type AccountCancellationReason,
@@ -379,9 +380,17 @@ export default function AccountReservationDetailsPage() {
       </KoochCard> : reservation ? (
         <div className={styles.layout}>
           <KoochCard className={styles.stay} aria-label="اقامت">
-            <div>
-              <h2>{reservation.propertyName}</h2>
-              <p className={styles.room}>{reservation.roomName || reservation.roomTypeName}</p>
+            <div className={styles.propertyHeading}>
+              <div className={styles.propertyThumbnail}>
+                <PropertyPhoto alt={reservation.propertyName} fill sizes="80px"
+                  className={styles.propertyPhoto} sources={[reservation.propertyCoverImageUrl]} />
+              </div>
+              <div>
+                <h2>{reservation.propertySlug
+                  ? <Link href={`/properties/${encodeURIComponent(reservation.propertySlug)}`}>{reservation.propertyName}</Link>
+                  : reservation.propertyName}</h2>
+                <p className={styles.room}>{reservation.roomName || reservation.roomTypeName}</p>
+              </div>
             </div>
             <dl className={styles.dates}>
               <DetailItem label="ورود" value={<time dateTime={reservation.checkInDate}>{formatDate(reservation.checkInDate)}</time>} />

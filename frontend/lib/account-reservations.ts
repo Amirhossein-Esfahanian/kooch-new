@@ -21,6 +21,8 @@ export interface AccountReservation {
   reservationId: number;
   reservationNumber: string;
   propertyName: string;
+  propertyCoverImageUrl?: string | null;
+  propertySlug?: string | null;
   roomName?: string | null;
   roomTypeName: string;
   checkInDate: string;
