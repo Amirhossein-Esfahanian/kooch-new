@@ -34,6 +34,7 @@ import type {
 } from "@/components/reservations/ReservationTable";
 import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
 import { bookedRatePlanLabel } from "@/lib/booked-rate-plan";
+import { reservationTimelineLabel } from "@/lib/reservation-timeline";
 import { toPersianDigits } from "@/lib/persian-digits";
 import { useReservationPaymentCountdown } from "@/lib/reservation-countdown";
 import { apiRequest, ApiRequestError } from "@/lib/owner-api";
@@ -316,17 +317,6 @@ function SupportCancellationRequestDialog({
   );
 }
 
-const timelineLabels: Record<ReservationTimelineEvent["type"], string> = {
-  Created: "ایجاد رزرو",
-  Updated: "ویرایش رزرو",
-  Approved: "تایید درخواست",
-  PaymentLinkCreated: "ایجاد لینک پرداخت",
-  Paid: "پرداخت",
-  StatusChanged: "تغییر وضعیت",
-  Cancelled: "لغو رزرو",
-  PriceAdjusted: "اصلاح دستی قیمت",
-};
-
 const statusActionText: Record<
   string,
   {
@@ -526,7 +516,7 @@ function TimelineSection({ events, journey = false, currencyLabel }: { events: R
                 {journey && index < displayedEvents.length - 1 && <span aria-hidden="true" className={detailsStyles.journeyConnector} data-journey-connector />}
                 <div className={journey ? detailsStyles.eventHeading : "flex flex-wrap items-center justify-between gap-2"}>
                   <span className="text-sm font-bold text-foreground">
-                    {timelineLabels[event.type]}
+                    {reservationTimelineLabel(event.type)}
                   </span>
                   <time dateTime={event.timestampUtc} className="text-xs font-semibold text-muted-foreground">
                     {formatDateTime(event.timestampUtc)}

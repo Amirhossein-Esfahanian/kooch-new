@@ -54,6 +54,28 @@ function respond(data: AccountReservation) {
 beforeEach(() => { api.mockReset(); navigation.search = ""; support.phone = "02112345678"; });
 
 describe("Guest reservation financial read model presentation", () => {
+  it("uses the same factual timeline labels as Admin, including neutral legacy approval", async () => {
+    const data = base();
+    data.timeline = [
+      { type: "GuestRequested", timestampUtc: "2030-01-01T08:00:00Z" },
+      { type: "AdminCreated", timestampUtc: "2030-01-01T08:30:00Z" },
+      { type: "PaymentPrepared", timestampUtc: "2030-01-01T09:00:00Z" },
+      { type: "RequestApproved", timestampUtc: "2030-01-01T09:00:00Z" },
+      { type: "ManualReceiptSubmitted", timestampUtc: "2030-01-01T10:00:00Z" },
+      { type: "PaymentRejected", timestampUtc: "2030-01-01T11:00:00Z" },
+      { type: "PaymentApproved", timestampUtc: "2030-01-01T12:00:00Z" },
+      { type: "Confirmed", timestampUtc: "2030-01-01T12:00:00Z" },
+      { type: "PaymentExpired", timestampUtc: "2030-01-01T13:00:00Z" },
+      { type: "Approved", timestampUtc: "2030-01-01T14:00:00Z" },
+    ];
+    respond(data); render(<Page />);
+    await screen.findByRole("heading", { name: "خلاصه مالی" });
+    fireEvent.click(screen.getByText("فعالیت‌ها و یادداشت‌ها"));
+    for (const label of ["ثبت درخواست رزرو مهمان", "ثبت رزرو توسط مدیر", "آماده‌سازی برای پرداخت", "تأیید درخواست رزرو",
+      "ثبت رسید پرداخت", "رد رسید پرداخت", "تأیید رسید پرداخت", "تأیید نهایی رزرو", "پایان مهلت پرداخت", "ثبت مرحلهٔ پیش از پرداخت"])
+      expect(screen.getByText(label)).toBeTruthy();
+  });
+
   it("shows confirmed paid, pending review, unpaid and collectible as separate server values with the saved title", async () => {
     const data = base();
     data.status = "ApprovedAwaitingPayment";

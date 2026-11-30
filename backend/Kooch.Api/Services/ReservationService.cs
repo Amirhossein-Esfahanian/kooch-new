@@ -2124,6 +2124,27 @@ public partial class ReservationService(
         Reservation reservation,
         CancellationToken cancellationToken)
     {
+        var approvalActivities = await dbContext.ReservationActivities.AsNoTracking()
+            .Where(activity => activity.ReservationId == reservation.Id &&
+                activity.Visibility == ReservationActivityVisibility.PropertyVisible &&
+                (activity.ActivityType == "PaymentPrepared" || activity.ActivityType == "Approved"))
+            .OrderBy(activity => activity.OccurredAtUtc).ThenBy(activity => activity.Id)
+            .ToListAsync(cancellationToken);
+        var manualReceipts = await dbContext.Payments.AsNoTracking()
+            .Include(payment => payment.ManualDetails)
+            .Where(payment => payment.Channel == PaymentChannel.Manual && payment.ManualDetails != null &&
+                !payment.ManualDetails.IsDeleted &&
+                (payment.ReservationId == reservation.Id && payment.BookingSessionId == null ||
+                    payment.Items.Any(item => item.ReservationId == reservation.Id)))
+            .OrderBy(payment => payment.Id).ToListAsync(cancellationToken);
+        var recordedPayments = await dbContext.Payments.AsNoTracking()
+            .Where(payment => payment.Status == PaymentStatus.Successful && payment.PaidAtUtc != null &&
+                (payment.ReservationId == reservation.Id && payment.BookingSessionId == null ||
+                    payment.Items.Any(item => item.ReservationId == reservation.Id)) &&
+                (payment.Channel != PaymentChannel.Manual || payment.ManualDetails == null ||
+                    !payment.ManualDetails.VerifiedAtUtc.HasValue))
+            .Select(payment => new { payment.PaidAtUtc, payment.CreatedByUserId })
+            .ToListAsync(cancellationToken);
         var paymentLinks = await dbContext.ReservationPaymentLinkTokens.AsNoTracking()
             .Where(token => token.ReservationId == reservation.Id)
             .Select(token => new
@@ -2132,24 +2153,13 @@ public partial class ReservationService(
                 token.CreatedByUserId
             })
             .ToListAsync(cancellationToken);
-        var successfulPayments = await dbContext.Payments.AsNoTracking()
-            .Where(payment =>
-                payment.ReservationId == reservation.Id &&
-                payment.Status == PaymentStatus.Successful)
-            .Select(payment => new
-            {
-                TimestampUtc = payment.PaidAtUtc ?? payment.CreatedAtUtc,
-                payment.CreatedByUserId
-            })
-            .OrderBy(payment => payment.TimestampUtc)
-            .ToListAsync(cancellationToken);
         var auditLogs = await dbContext.AuditLogs.AsNoTracking()
             .Where(log =>
                 log.EntityType == nameof(Reservation) &&
                 log.EntityId == reservation.Id &&
                 (log.Action == AuditAction.BookingConfirmed ||
                  log.Action == AuditAction.BookingCancelled ||
-                 log.Action == AuditAction.PriceChanged))
+                 log.Action == AuditAction.PriceChanged || log.Action == AuditAction.BookingExpired))
             .Select(log => new
             {
                 log.Action,
@@ -2161,8 +2171,11 @@ public partial class ReservationService(
 
         var userIds = paymentLinks
             .Select(item => item.CreatedByUserId)
-            .Concat(successfulPayments.Select(item => item.CreatedByUserId))
+            .Concat(recordedPayments.Select(item => item.CreatedByUserId))
             .Concat(auditLogs.Select(item => (int?)item.UserId))
+            .Concat(approvalActivities.Select(item => item.ActorUserId))
+            .Concat(manualReceipts.SelectMany(payment => new[] { payment.ManualDetails!.SubmittedByUserId,
+                payment.ManualDetails.VerifiedByUserId, payment.ManualDetails.RejectedByUserId }))
             .Append(reservation.CreatedByUserId ?? reservation.ClientId)
             .Append(reservation.UpdatedByUserId)
             .Append(reservation.ChangedByUserId)
@@ -2197,7 +2210,12 @@ public partial class ReservationService(
         var createdByUserId = reservation.CreatedByUserId ?? reservation.ClientId;
         events.Add(new ReservationTimelineEventResponse
         {
-            Type = ReservationTimelineEventType.Created,
+            Type = reservation.Source switch
+            {
+                ReservationSource.AdminCreated => ReservationTimelineEventType.AdminCreated,
+                ReservationSource.Website => ReservationTimelineEventType.GuestRequested,
+                _ => ReservationTimelineEventType.Created
+            },
             TimestampUtc = reservation.CreatedAtUtc,
             ActorUserId = createdByUserId,
             Actor = ActorName(createdByUserId) ?? FormatUserName(reservation.Client)
@@ -2220,7 +2238,17 @@ public partial class ReservationService(
             });
         }
 
-        if (reservation.ApprovedAtUtc.HasValue)
+        // Both preparation paths and genuine request approval write ApprovedAtUtc.
+        // Their persisted activity type identifies the operation; time/status cannot.
+        events.AddRange(approvalActivities.Select(activity => new ReservationTimelineEventResponse
+        {
+            Type = activity.ActivityType == "PaymentPrepared"
+                ? ReservationTimelineEventType.PaymentPrepared : ReservationTimelineEventType.RequestApproved,
+            TimestampUtc = activity.OccurredAtUtc,
+            ActorUserId = activity.ActorUserId,
+            Actor = activity.ActorDisplayName
+        }));
+        if (reservation.ApprovedAtUtc.HasValue && approvalActivities.Count == 0)
         {
             events.Add(new ReservationTimelineEventResponse
             {
@@ -2240,22 +2268,49 @@ public partial class ReservationService(
             Actor = ActorName(link.CreatedByUserId)
         }));
 
-        if (reservation.PaidAtUtc.HasValue)
+        foreach (var receipt in manualReceipts)
         {
-            var payment = successfulPayments
-                .OrderBy(item => Math.Abs((item.TimestampUtc - reservation.PaidAtUtc.Value).Ticks))
-                .FirstOrDefault();
+            var details = receipt.ManualDetails!;
+            events.Add(new ReservationTimelineEventResponse
+            {
+                Type = ReservationTimelineEventType.ManualReceiptSubmitted,
+                TimestampUtc = receipt.CreatedAtUtc,
+                ActorUserId = details.SubmittedByUserId,
+                Actor = ActorName(details.SubmittedByUserId)
+            });
+            if (details.VerifiedAtUtc is { } verifiedAt)
+                events.Add(new ReservationTimelineEventResponse
+                {
+                    Type = ReservationTimelineEventType.PaymentApproved, TimestampUtc = verifiedAt,
+                    ActorUserId = details.VerifiedByUserId, Actor = ActorName(details.VerifiedByUserId)
+                });
+            if (details.RejectedAtUtc is { } rejectedAt)
+                events.Add(new ReservationTimelineEventResponse
+                {
+                    Type = ReservationTimelineEventType.PaymentRejected, TimestampUtc = rejectedAt,
+                    ActorUserId = details.RejectedByUserId, Actor = ActorName(details.RejectedByUserId)
+                });
+        }
+
+        // A payment row is projected once, even if it has both a direct reference and
+        // an allocation. Its manual verification is canonical for that same receipt.
+        events.AddRange(recordedPayments.Select(payment => new ReservationTimelineEventResponse
+        {
+            Type = ReservationTimelineEventType.Paid, TimestampUtc = payment.PaidAtUtc!.Value,
+            ActorUserId = payment.CreatedByUserId, Actor = ActorName(payment.CreatedByUserId)
+        }));
+        // Only use the denormalized snapshot when no explicit payment history exists.
+        if (reservation.PaidAtUtc.HasValue && recordedPayments.Count == 0 &&
+            !manualReceipts.Any(payment => payment.ManualDetails!.VerifiedAtUtc.HasValue))
+        {
             events.Add(new ReservationTimelineEventResponse
             {
                 Type = ReservationTimelineEventType.Paid,
-                TimestampUtc = reservation.PaidAtUtc.Value,
-                ActorUserId = payment?.CreatedByUserId,
-                Actor = ActorName(payment?.CreatedByUserId)
+                TimestampUtc = reservation.PaidAtUtc.Value
             });
         }
 
-        if (reservation.ConfirmedAtUtc.HasValue &&
-            !SameTimestamp(reservation.ConfirmedAtUtc.Value, reservation.PaidAtUtc))
+        if (reservation.ConfirmedAtUtc.HasValue && !auditLogs.Any(log => log.Action == AuditAction.BookingConfirmed))
         {
             var changedByUserId = SameTimestamp(
                 reservation.ConfirmedAtUtc.Value,
@@ -2264,7 +2319,7 @@ public partial class ReservationService(
                 : null;
             events.Add(new ReservationTimelineEventResponse
             {
-                Type = ReservationTimelineEventType.StatusChanged,
+                Type = ReservationTimelineEventType.Confirmed,
                 TimestampUtc = reservation.ConfirmedAtUtc.Value,
                 ActorUserId = changedByUserId,
                 Actor = ActorName(changedByUserId),
@@ -2272,10 +2327,17 @@ public partial class ReservationService(
             });
         }
 
+        if (reservation.ExpiredAtUtc.HasValue && !auditLogs.Any(log => log.Action == AuditAction.BookingExpired))
+            events.Add(new ReservationTimelineEventResponse
+            {
+                Type = ReservationTimelineEventType.ExpirationRecorded, TimestampUtc = reservation.ExpiredAtUtc.Value
+            });
+
         if (reservation.ChangedAtUtc.HasValue &&
             !SameTimestamp(reservation.ChangedAtUtc.Value, reservation.ApprovedAtUtc) &&
             !SameTimestamp(reservation.ChangedAtUtc.Value, reservation.PaidAtUtc) &&
             !SameTimestamp(reservation.ChangedAtUtc.Value, reservation.ConfirmedAtUtc) &&
+            !SameTimestamp(reservation.ChangedAtUtc.Value, reservation.ExpiredAtUtc) &&
             !SameTimestamp(reservation.ChangedAtUtc.Value, reservation.CancelledAtUtc))
         {
             events.Add(new ReservationTimelineEventResponse
@@ -2283,24 +2345,21 @@ public partial class ReservationService(
                 Type = ReservationTimelineEventType.StatusChanged,
                 TimestampUtc = reservation.ChangedAtUtc.Value,
                 ActorUserId = reservation.ChangedByUserId,
-                Actor = ActorName(reservation.ChangedByUserId),
-                Status = ReservationStatusNormalizer.Normalize(reservation.Status)
+                Actor = ActorName(reservation.ChangedByUserId)
             });
         }
 
         foreach (var auditLog in auditLogs.Where(log =>
-                     log.Action == AuditAction.BookingConfirmed &&
-                     !events.Any(item =>
-                         item.Type == ReservationTimelineEventType.StatusChanged &&
-                         SameTimestamp(item.TimestampUtc, log.OccurredAtUtc))))
+                     log.Action == AuditAction.BookingConfirmed || log.Action == AuditAction.BookingExpired))
         {
             events.Add(new ReservationTimelineEventResponse
             {
-                Type = ReservationTimelineEventType.StatusChanged,
+                Type = auditLog.Action == AuditAction.BookingConfirmed
+                    ? ReservationTimelineEventType.Confirmed : ExpirationEventType(auditLog.Description),
                 TimestampUtc = auditLog.OccurredAtUtc,
                 ActorUserId = auditLog.UserId,
                 Actor = ActorName(auditLog.UserId),
-                Status = ReservationStatus.Confirmed,
+                Status = auditLog.Action == AuditAction.BookingConfirmed ? ReservationStatus.Confirmed : null,
                 Note = auditLog.Description
             });
         }
@@ -2355,11 +2414,21 @@ public partial class ReservationService(
         SameTimestamp(timestamp, reservation.ApprovedAtUtc) ||
         SameTimestamp(timestamp, reservation.PaidAtUtc) ||
         SameTimestamp(timestamp, reservation.ConfirmedAtUtc) ||
+        SameTimestamp(timestamp, reservation.ExpiredAtUtc) ||
         SameTimestamp(timestamp, reservation.CancelledAtUtc) ||
         SameTimestamp(timestamp, reservation.ChangedAtUtc);
 
+    private static ReservationTimelineEventType ExpirationEventType(string? description) => description switch
+    {
+        "System marked the unpaid reservation as payment expired." or "Reservation payment window expired."
+            => ReservationTimelineEventType.PaymentExpired,
+        { } value when value.StartsWith($"{ReservationRejectionReasons.OwnerApprovalTimeout}:", StringComparison.Ordinal)
+            => ReservationTimelineEventType.ApprovalExpired,
+        _ => ReservationTimelineEventType.ExpirationRecorded
+    };
+
     private static bool SameTimestamp(DateTime timestamp, DateTime? other) =>
-        other.HasValue && Math.Abs((timestamp - other.Value).TotalSeconds) < 1;
+        other.HasValue && timestamp == other.Value;
 
     private static ManualAdjustmentAuditEntry? ParseManualAdjustmentAuditEntry(string? description)
     {

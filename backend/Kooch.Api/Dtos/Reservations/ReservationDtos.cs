@@ -165,7 +165,18 @@ public enum ReservationTimelineEventType
     Paid,
     StatusChanged,
     Cancelled,
-    PriceAdjusted
+    PriceAdjusted,
+    GuestRequested,
+    AdminCreated,
+    RequestApproved,
+    PaymentPrepared,
+    ManualReceiptSubmitted,
+    PaymentApproved,
+    PaymentRejected,
+    Confirmed,
+    PaymentExpired,
+    ApprovalExpired,
+    ExpirationRecorded
 }
 
 public class ReservationTimelineEventResponse

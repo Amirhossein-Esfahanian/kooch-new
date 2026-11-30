@@ -127,8 +127,29 @@ describe("Admin reservation details tabbed page", () => {
     expect(within(history).getByText("سیستم")).toBeTruthy();
     expect(history.querySelector('[aria-hidden="true"]')).toBeNull();
     const journey = screen.getByRole("list", { name: "مسیر رزرو" });
-    expect(within(journey).getByText("تایید درخواست")).toBeTruthy();
+    expect(within(journey).getByText("ثبت مرحلهٔ پیش از پرداخت")).toBeTruthy();
     expect(within(journey).queryByText("آماده‌سازی برای پرداخت")).toBeNull();
+  });
+
+  it("renders the projected event meaning, not the reservation's current status", () => {
+    const timeline: NonNullable<ReservationTableItem["timeline"]> = [
+      { type: "AdminCreated", timestampUtc: "2030-01-01T08:00:00Z" },
+      { type: "PaymentPrepared", timestampUtc: "2030-01-01T09:00:00Z" },
+      { type: "RequestApproved", timestampUtc: "2030-01-01T09:00:00Z" },
+      { type: "ManualReceiptSubmitted", timestampUtc: "2030-01-01T10:00:00Z" },
+      { type: "PaymentRejected", timestampUtc: "2030-01-01T11:00:00Z" },
+      { type: "PaymentApproved", timestampUtc: "2030-01-01T12:00:00Z" },
+      { type: "Confirmed", timestampUtc: "2030-01-01T12:00:00Z" },
+      { type: "PaymentExpired", timestampUtc: "2030-01-01T13:00:00Z" },
+      { type: "Approved", timestampUtc: "2030-01-01T14:00:00Z" },
+    ];
+    show({ reservation: { ...item, status: "Cancelled", timeline } });
+    tab("فعالیت‌ها و یادداشت‌ها");
+    const journey = screen.getByRole("list", { name: "مسیر رزرو" });
+    for (const label of ["ثبت رزرو توسط مدیر", "آماده‌سازی برای پرداخت", "تأیید درخواست رزرو",
+      "ثبت رسید پرداخت", "رد رسید پرداخت", "تأیید رسید پرداخت", "تأیید نهایی رزرو", "پایان مهلت پرداخت", "ثبت مرحلهٔ پیش از پرداخت"])
+      expect(within(journey).getByText(label)).toBeTruthy();
+    expect(within(journey).getAllByRole("listitem")).toHaveLength(timeline.length);
   });
 
   it.each([true, false, undefined])("uses server preparation capability %s, without a global status transition", capability => {

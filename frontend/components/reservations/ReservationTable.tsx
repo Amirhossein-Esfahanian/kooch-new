@@ -5,6 +5,8 @@ import { KoochBadge } from "@/components/KoochBadge";
 import { KoochButton } from "@/components/KoochButton";
 import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
 import { toPersianDigits } from "@/lib/persian-digits";
+export type { ReservationTimelineEventType } from "@/lib/reservation-timeline";
+import type { ReservationTimelineEventType } from "@/lib/reservation-timeline";
 import {
   KoochTable,
   KoochTableBody,
@@ -105,16 +107,6 @@ export interface ReservationCancellationOutcome {
   alreadyHandledByLegacyRefundV1: boolean;
   idempotentReplay: boolean;
 }
-
-export type ReservationTimelineEventType =
-  | "Created"
-  | "Updated"
-  | "Approved"
-  | "PaymentLinkCreated"
-  | "Paid"
-  | "StatusChanged"
-  | "Cancelled"
-  | "PriceAdjusted";
 
 export interface ReservationTimelineEvent {
   type: ReservationTimelineEventType;

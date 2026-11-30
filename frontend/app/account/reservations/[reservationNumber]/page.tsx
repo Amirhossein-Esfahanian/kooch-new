@@ -39,6 +39,7 @@ import {
   usePaymentCountdown,
 } from "@/lib/account-reservations";
 import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
+import { reservationTimelineLabel } from "@/lib/reservation-timeline";
 import { apiRequest, ApiRequestError } from "@/lib/owner-api";
 import { getGuestVoucher } from "@/lib/guest-voucher";
 import styles from "./page.module.css";
@@ -47,12 +48,6 @@ const manualPaymentMethods: Record<string, string> = {
   CardToCard: "کارت‌به‌کارت", BankTransfer: "واریز بانکی", Paya: "پایا",
   Satna: "ساتنا", AccountTransfer: "انتقال حساب", Other: "سایر",
 };
-const timelineLabels: Record<string, string> = {
-  Created: "ثبت رزرو", Updated: "به‌روزرسانی رزرو", Approved: "تأیید درخواست رزرو",
-  PaymentLinkCreated: "ایجاد لینک پرداخت", Paid: "ثبت پرداخت", StatusChanged: "تغییر وضعیت رزرو",
-  Cancelled: "لغو رزرو", PriceAdjusted: "اصلاح مبلغ رزرو",
-};
-
 const cancellationReasons = [
   ["GuestRequest", "درخواست مهمان"],
   ["NonPayment", "عدم پرداخت"],
@@ -550,7 +545,7 @@ export default function AccountReservationDetailsPage() {
                     <div>
                       <strong>{event.type === "StatusChanged" && event.status
                         ? statusLabels[event.status] ?? event.status
-                        : timelineLabels[event.type] ?? "رویداد رزرو"}</strong>
+                        : reservationTimelineLabel(event.type)}</strong>
                       {event.type !== "StatusChanged" && event.status && <p>{statusLabels[event.status] ?? event.status}</p>}
                       {event.cancellationReason && <p>{cancellationReasonLabels[event.cancellationReason] ?? event.cancellationReason}</p>}
                       {event.oldAmount != null && <p>مبلغ پیشین: {money(event.oldAmount)}</p>}
