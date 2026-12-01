@@ -815,6 +815,25 @@ describe("multi-step booking checkout skeleton", () => {
     expect(checkout.create).toHaveBeenCalledWith(updated, "checkout-stable-key", expect.anything());
   });
 
+  it("requires a fresh explicit review when cancellation terms change before submission", async () => {
+    const items = bookingItems();
+    const updated = items.map(item => ({ ...item, ratePlanId: 12, cancellationPolicyReviewHash: "updated-terms",
+      cancellationPolicy: { name: "شرایط به‌روز", description: "متن جدید", freeCancellationDays: 0, penaltyPercentage: null } }));
+    checkout.revalidate.mockResolvedValueOnce({ items: updated, priceChanged: false, policyChanged: true });
+    persistCart(items); signIn(); navigation.step = "review";
+    render(<BookingCheckoutFlow />);
+    const submit = await screen.findByRole("button", { name: "ثبت رزرو و ادامه به پرداخت" });
+    fireEvent.click(submit);
+    expect(await screen.findByText(/شرایط لغو به‌روز شده است/)).toBeTruthy();
+    expect(checkout.create).not.toHaveBeenCalled();
+    const terms = screen.getAllByText("شرایط لغو")[0];
+    fireEvent.click(terms);
+    expect(screen.getAllByText("متن جدید").length).toBeGreaterThan(0);
+    fireEvent.click(submit);
+    await waitFor(() => expect(checkout.create).toHaveBeenCalledOnce());
+    expect(checkout.create).toHaveBeenCalledWith(updated, "checkout-stable-key", expect.anything());
+  });
+
   it("creates an OnRequest session and routes to canonical detail without initiating payment", async () => {
     const items = onRequestBookingItems();
     persistCart(items);

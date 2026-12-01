@@ -18,6 +18,11 @@ public class AdminReservationsController(
     ReservationCancellationRequestService cancellationRequestService,
     ManualBookingAvailabilityService? manualBookingAvailability = null) : AuthenticatedControllerBase
 {
+    [HttpGet("cancellation-policies")]
+    public async Task<ActionResult<IReadOnlyList<CancellationPolicyOption>>> GetCancellationPolicies(
+        [FromQuery] int propertyId, CancellationToken ct) =>
+        Ok(await reservationService.GetManualCancellationPoliciesAsync(propertyId, GetCurrentUser(), ct));
+
     [HttpGet("effective-rules")]
     [ProducesResponseType<EffectiveReservationRules>(StatusCodes.Status200OK)]
     public async Task<ActionResult<EffectiveReservationRules>> GetEffectiveRules(

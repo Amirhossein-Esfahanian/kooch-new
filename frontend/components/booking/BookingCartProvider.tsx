@@ -1,4 +1,5 @@
 "use client";
+import { isCancellationPolicyTerms } from "@/lib/cancellation-policy";
 
 import {
   createContext,
@@ -24,6 +25,8 @@ export interface BookingCartItem {
   roomTypeId: number;
   ratePlanId: number | null;
   ratePlanName?: string | null;
+  cancellationPolicy?: import("@/lib/cancellation-policy").CancellationPolicyTerms | null;
+  cancellationPolicyReviewHash?: string | null;
   mealPlanName?: string | null;
   roomTypeName: string;
   roomId: number | null;
@@ -380,6 +383,8 @@ function isBookingCartItem(value: unknown): value is BookingCartItem {
     (item.ratePlanId === undefined || item.ratePlanId === null ||
       (Number.isInteger(item.ratePlanId) && item.ratePlanId > 0)) &&
     (item.ratePlanName === undefined || item.ratePlanName === null || typeof item.ratePlanName === "string") &&
+    (item.cancellationPolicy == null || isCancellationPolicyTerms(item.cancellationPolicy)) &&
+    (item.cancellationPolicyReviewHash == null || typeof item.cancellationPolicyReviewHash === "string") &&
     (item.mealPlanName === undefined || item.mealPlanName === null || typeof item.mealPlanName === "string") &&
     typeof item.roomTypeName === "string" &&
     (item.roomId === null || typeof item.roomId === "number") &&

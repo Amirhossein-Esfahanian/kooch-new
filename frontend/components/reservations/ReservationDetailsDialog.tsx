@@ -39,6 +39,7 @@ import { toPersianDigits } from "@/lib/persian-digits";
 import { useReservationPaymentCountdown } from "@/lib/reservation-countdown";
 import { apiRequest, ApiRequestError } from "@/lib/owner-api";
 import cancellationStyles from "./ReservationCancellationDialog.module.css";
+import { ReservationCancellationTerms } from "./ReservationCancellationTerms";
 import detailsStyles from "./ReservationDetailsSurface.module.css";
 import { KoochTable, KoochTableHeader, KoochTableBody, KoochTableRow, KoochTableHead, KoochTableCell } from "@/components/KoochTable";
 
@@ -1104,6 +1105,11 @@ function ReservationCancellationDialog({
     ]).map(([label, value]) => <dl key={label} className={cancellationStyles.summaryItem}>
       <dt>{label}</dt><dd className={value === "نامشخص" ? cancellationStyles.unknown : undefined}>{value}</dd>
     </dl>)}
+    <details className="col-span-full text-sm">
+      <summary className="cursor-pointer font-semibold">شرایط لغو زمان ثبت</summary>
+      <div className="pt-2"><ReservationCancellationTerms policy={reservation.cancellationPolicySnapshot?.policy}
+        captured={!!reservation.cancellationPolicySnapshot?.capturedAtUtc} /></div>
+    </details>
   </section>;
 
   const financialEditor = <section className={cancellationStyles.body} aria-label="تسویه مالی لغو رزرو">
@@ -2575,6 +2581,11 @@ export function ReservationDetailsDialog({
                 aria-labelledby={`${tabsId}-reservation-tab`} hidden={activeTab !== "reservation"} tabIndex={0}>
                 <div className={detailsStyles.sectionActions}>{editAction}{voucherAction}</div>
                 {sections?.request}{sections?.info}
+                <details className="text-sm">
+                  <summary className="cursor-pointer py-2 font-semibold">شرایط لغو زمان ثبت</summary>
+                  <ReservationCancellationTerms policy={reservation.cancellationPolicySnapshot?.policy}
+                    captured={!!reservation.cancellationPolicySnapshot?.capturedAtUtc} />
+                </details>
               </section>
               <section className={detailsStyles.panel} data-reservation-financial role="tabpanel" id={`${tabsId}-financial-panel`}
                 aria-labelledby={`${tabsId}-financial-tab`} hidden={activeTab !== "financial"} tabIndex={0}>

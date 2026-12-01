@@ -17,6 +17,7 @@ export type AccountReservationStatus =
   | string;
 
 export interface AccountReservation {
+  cancellationPolicySnapshot?: import("@/lib/cancellation-policy").CancellationPolicySnapshot | null;
   id?: number;
   reservationId: number;
   reservationNumber: string;

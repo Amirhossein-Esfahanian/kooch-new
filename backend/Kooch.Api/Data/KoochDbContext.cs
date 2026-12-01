@@ -460,6 +460,12 @@ public class KoochDbContext(DbContextOptions<KoochDbContext> options) : DbContex
             if (entry.State != EntityState.Modified) continue;
             if (entry.Property(reservation => reservation.CurrencyLabel).IsModified)
                 throw new InvalidOperationException("Reservation currency display titles are immutable after creation.");
+            if (entry.Property(r => r.CancellationPolicyNameSnapshot).IsModified ||
+                entry.Property(r => r.CancellationPolicyDescriptionSnapshot).IsModified ||
+                entry.Property(r => r.CancellationFreeDaysSnapshot).IsModified ||
+                entry.Property(r => r.CancellationPenaltyPercentageSnapshot).IsModified ||
+                entry.Property(r => r.CancellationPolicyCapturedAtUtc).IsModified)
+                throw new InvalidOperationException("Reservation cancellation policy snapshots are immutable after creation.");
             if (entry.Property(reservation => reservation.RatePlanNameSnapshot).IsModified ||
                 entry.Property(reservation => reservation.MealPlanNameSnapshot).IsModified ||
                 entry.Property(reservation => reservation.MealPlanSlugSnapshot).IsModified ||
@@ -1699,6 +1705,9 @@ public class KoochDbContext(DbContextOptions<KoochDbContext> options) : DbContex
                 "CK_Reservations_TravelerSnapshot",
                 "([TravelerSnapshotKind] IS NULL AND [TravelerFirstNameSnapshot] IS NULL AND [TravelerLastNameSnapshot] IS NULL AND [TravelerMobileSnapshot] IS NULL AND [TravelerEmailSnapshot] IS NULL AND [TravelerNationalCodeSnapshot] IS NULL AND [TravelerSnapshotCapturedAtUtc] IS NULL) OR ([TravelerSnapshotKind] IS NOT NULL AND [TravelerSnapshotKind] IN (1, 2) AND [TravelerSnapshotCapturedAtUtc] IS NOT NULL AND [TravelerFirstNameSnapshot] IS NOT NULL AND LEN(LTRIM(RTRIM([TravelerFirstNameSnapshot]))) > 0 AND [TravelerLastNameSnapshot] IS NOT NULL AND LEN(LTRIM(RTRIM([TravelerLastNameSnapshot]))) > 0)"));
             entity.Property(reservation => reservation.RatePlanNameSnapshot).HasMaxLength(150);
+            entity.Property(r => r.CancellationPolicyNameSnapshot).HasMaxLength(150);
+            entity.Property(r => r.CancellationPolicyDescriptionSnapshot).HasMaxLength(3000);
+            entity.Property(r => r.CancellationPenaltyPercentageSnapshot).HasPrecision(5, 2);
             entity.Property(reservation => reservation.MealPlanNameSnapshot).HasMaxLength(150);
             entity.Property(reservation => reservation.MealPlanSlugSnapshot).HasMaxLength(170);
             entity.Property(reservation => reservation.RatePlanPriceModifierValueSnapshot).HasPrecision(18, 2);

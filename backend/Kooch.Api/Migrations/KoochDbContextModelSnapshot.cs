@@ -4092,6 +4092,9 @@ namespace Kooch.Api.Migrations
                     b.Property<int?>("BookingSessionId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("CancellationFreeDaysSnapshot")
+                        .HasColumnType("int");
+
                     b.Property<string>("CancellationIdempotencyKey")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
@@ -4099,6 +4102,21 @@ namespace Kooch.Api.Migrations
                     b.Property<string>("CancellationNote")
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
+
+                    b.Property<decimal?>("CancellationPenaltyPercentageSnapshot")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<DateTime?>("CancellationPolicyCapturedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CancellationPolicyDescriptionSnapshot")
+                        .HasMaxLength(3000)
+                        .HasColumnType("nvarchar(3000)");
+
+                    b.Property<string>("CancellationPolicyNameSnapshot")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
 
                     b.Property<int?>("CancellationReason")
                         .HasColumnType("int");

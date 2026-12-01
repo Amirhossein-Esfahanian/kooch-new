@@ -5,6 +5,7 @@ import {
   type AccountBookingSessionCreateResponse,
 } from "@/lib/booking-sessions";
 import { ApiRequestError } from "@/lib/owner-api";
+import { cancellationPolicyChangedMessage } from "@/lib/cancellation-policy";
 
 const missingCreationToken = "A matching Property Direct booking context token is required for creation.";
 const invalidContext = "Property Direct booking context is invalid or expired.";
@@ -19,6 +20,10 @@ export class DirectBookingCheckoutError extends Error {
 function safeFailure(error: unknown): DirectBookingCheckoutError {
   if (error instanceof DirectBookingCheckoutError) return error;
   const status = error instanceof ApiRequestError ? error.status : undefined;
+  if (error instanceof ApiRequestError && error.message === cancellationPolicyChangedMessage) {
+    // A stale policy requires a fresh review, not recovery of an existing order.
+    return new DirectBookingCheckoutError(cancellationPolicyChangedMessage);
+  }
   const messages: Record<number, string> = {
     400: "اعتبار درخواست رزرو مستقیم تأیید نشد. انتخاب‌های شما حفظ شده‌اند؛ دوباره تلاش کنید.",
     401: "نشست شما معتبر نیست. سبد رزرو حفظ شده؛ دوباره وارد حساب شوید.",

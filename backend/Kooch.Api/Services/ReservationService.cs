@@ -361,6 +361,12 @@ public partial class ReservationService(
         }
         var property = await PropertyApprovalWriteScope.LockApprovedForNewBookingAsync(
             dbContext, request.PropertyId, cancellationToken);
+        var cancellationPolicy = request.CancellationPolicyId is { } policyId
+            ? await dbContext.CancellationPolicies.AsNoTracking().SingleOrDefaultAsync(
+                policy => policy.Id == policyId && policy.PropertyId == property.Id, cancellationToken)
+                ?? throw new ArgumentException("شرایط لغو انتخاب‌شده متعلق به این اقامتگاه نیست یا در دسترس نیست.")
+            : null;
+        ReservationCancellationPolicy.ValidateReview(cancellationPolicy, request.CancellationPolicyReviewHash);
         var orderedRooms = await ResolveManualUnitsAsync(request, property.Id, cancellationToken);
         var identities = orderedRooms.Select(unit => (unit.RoomTypeId, unit.Id)).ToArray();
         foreach (var roomTypeId in orderedRooms.Select(room => room.RoomTypeId).Distinct().Order())
@@ -447,6 +453,7 @@ public partial class ReservationService(
                 Source = ReservationSource.AdminCreated, GuestNote = request.Notes,
                 CreatedByUserId = currentUser.UserId
             };
+            ReservationCancellationPolicy.Capture(reservation, cancellationPolicy, now);
             session.Reservations.Add(reservation);
             var response = ToResponse(reservation, property, room.RoomType, guest, request, price);
             response.RoomName = room.Room?.Name;
@@ -2949,6 +2956,7 @@ public partial class ReservationService(
             RoomTypeName = roomType.Name,
             RatePlanId = reservation.RatePlanId,
             RatePlanName = reservation.RatePlanNameSnapshot,
+            CancellationPolicySnapshot = ReservationCancellationPolicy.Read(reservation),
             MealPlanName = reservation.MealPlanNameSnapshot,
             RoomId = reservation.RoomId,
             RoomName = reservation.Room?.Name,
@@ -3189,6 +3197,7 @@ public partial class ReservationService(
             RoomTypeName = roomType.Name,
             RatePlanId = reservation.RatePlanId,
             RatePlanName = reservation.RatePlanNameSnapshot,
+            CancellationPolicySnapshot = ReservationCancellationPolicy.Read(reservation),
             MealPlanName = reservation.MealPlanNameSnapshot,
             RoomId = reservation.RoomId,
             RoomName = reservation.Room?.Name,

@@ -54,6 +54,17 @@ function respond(data: AccountReservation) {
 beforeEach(() => { api.mockReset(); navigation.search = ""; support.phone = "02112345678"; });
 
 describe("Guest property imagery and cancellation terms", () => {
+  it.each([false, true])("displays saved cancellation terms or explicit no policy without fetching current terms: %s", async selected => {
+    const data = base();
+    data.cancellationPolicySnapshot = { capturedAtUtc: "2030-01-01T10:00:00Z", policy: selected ? {
+      name: "شرایط زمان رزرو", description: "توافق ثبت‌شده", freeCancellationDays: 0, penaltyPercentage: null,
+    } : null };
+    respond(data); render(<Page />);
+    await screen.findByRole("region", { name: "اقامت" });
+    fireEvent.click(screen.getByText("شرایط و درخواست لغو"));
+    expect(screen.getByText(selected ? "توافق ثبت‌شده" : "برای این رزرو شرایط لغو اختصاصی تعیین نشده است.")).toBeTruthy();
+    expect(api.mock.calls.some(([path]) => String(path).includes("cancellation-policies"))).toBe(false);
+  });
   it("shows the real compact cover alongside the name and existing public property link", async () => {
     const data = { ...base(), propertyCoverImageUrl: "/uploads/property-cover.jpg", propertySlug: "test-property" };
     respond(data); render(<Page />);
@@ -87,7 +98,7 @@ describe("Guest property imagery and cancellation terms", () => {
     expect(disclosure.open).toBe(false);
     fireEvent.click(within(disclosure).getByText("شرایط و درخواست لغو"));
     expect(disclosure.open).toBe(true);
-    expect(within(disclosure).getByText(/شرایط اختصاصی لغو در اطلاعات این رزرو ارائه نشده است/)).toBeTruthy();
+    expect(within(disclosure).getByText("شرایط لغو زمان ثبت این رزرو در دسترس نیست.")).toBeTruthy();
     expect(api.mock.calls.some(([path]) => String(path).startsWith("/properties/"))).toBe(false);
   });
 });
@@ -195,7 +206,8 @@ describe("Guest reservation financial read model presentation", () => {
       .toBe("/account/reservations/R-1/voucher");
     expect(screen.queryByRole("link", { name: "ادامه پرداخت" })).toBeNull();
     expect(api.mock.calls.some(([path]) => path.endsWith("/voucher"))).toBe(true);
-    expect(screen.queryByRole("img")).toBeNull(); // The current response has no property image.
+    expect(screen.getByRole("img", { name: data.propertyName }).tagName).toBe("DIV");
+    expect(screen.getByText("تصویر در دسترس نیست")).toBeTruthy();
   });
 
   it("does not offer a voucher on an authorized 404 and can retry a failed voucher read", async () => {

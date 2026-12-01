@@ -1,4 +1,5 @@
 "use client";
+import { ReservationCancellationTerms } from "@/components/reservations/ReservationCancellationTerms";
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -505,7 +506,9 @@ export default function AccountReservationDetailsPage() {
             <details className={styles.disclosure} open={!!cancellationRequest || !!requestError}>
               <summary>شرایط و درخواست لغو</summary>
               <div className={styles.cancellationContent}>
-                <p className={styles.muted}>شرایط اختصاصی لغو در اطلاعات این رزرو ارائه نشده است. ثبت درخواست به معنی لغو قطعی یا اجرای بازپرداخت نیست.</p>
+                <ReservationCancellationTerms policy={reservation.cancellationPolicySnapshot?.policy}
+                  captured={!!reservation.cancellationPolicySnapshot?.capturedAtUtc} />
+                <p className={styles.muted}>ثبت درخواست به معنی لغو قطعی یا اجرای بازپرداخت نیست.</p>
                 {reservation.cancellationReason && <dl className={styles.facts}>
                   <DetailItem label="دلیل ثبت‌شدهٔ لغو" value={cancellationReasonLabels[reservation.cancellationReason] ?? reservation.cancellationReason} />
                   {reservation.cancelledAtUtc && <DetailItem label="زمان لغو" value={formatDateTime(reservation.cancelledAtUtc)} />}

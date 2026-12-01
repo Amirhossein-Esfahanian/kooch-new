@@ -63,6 +63,8 @@ public sealed class PublicBookingRoomTypeOption
 
 public sealed class PublicBookingRatePlanOption
 {
+    public CancellationPolicyTerms? CancellationPolicy { get; set; }
+    public string? CancellationPolicyReviewHash { get; set; }
     public int RatePlanId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? MealPlanName { get; set; }

@@ -25,6 +25,7 @@ type BookingQuoteFetcher = (slug: string, request: PublicBookingQuoteRequest) =>
 export interface RevalidatedBookingCart {
   items: BookingCartItem[];
   priceChanged: boolean;
+  policyChanged: boolean;
 }
 
 export interface BookingCheckoutStayDetails {
@@ -76,10 +77,14 @@ export async function revalidateBookingCart(
         throw new Error("شرایط رزرو این اتاق تغییر کرده است؛ اتاق‌ها را دوباره انتخاب کنید.");
       }
       return { ...item, displayAmount: room.finalAmount, currency: room.currency,
+        cancellationPolicy: room.cancellationPolicy ?? null,
+        cancellationPolicyReviewHash: room.cancellationPolicyReviewHash,
         allocatedAdults: room.adults, allocatedChildAges: [...room.childAges] };
     });
     return { items: refreshedItems, priceChanged: refreshedItems.some((item, index) =>
-      item.displayAmount !== items[index].displayAmount || item.currency !== items[index].currency) };
+      item.displayAmount !== items[index].displayAmount || item.currency !== items[index].currency),
+      policyChanged: refreshedItems.some((item, index) =>
+        (item.cancellationPolicyReviewHash ?? null) !== (items[index].cancellationPolicyReviewHash ?? null)) };
   }
   if (items.some((item) => item.stayRooms && item.stayRooms > 1)) {
     throw new Error("ترکیب اتاق‌های سبد یکسان نیست.");
@@ -155,6 +160,8 @@ export async function revalidateBookingCart(
       ...item,
       ratePlanId: item.ratePlanId ?? null,
       ratePlanName: selectedPlan?.name ?? null,
+      cancellationPolicy: selectedPlan?.cancellationPolicy ?? null,
+      cancellationPolicyReviewHash: selectedPlan?.cancellationPolicyReviewHash,
       mealPlanName: item.ratePlanId == null
         ? option.defaultMealPlanName ?? null
         : selectedPlan?.mealPlanName ?? null,
@@ -164,7 +171,9 @@ export async function revalidateBookingCart(
     };
   });
 
-  return { items: refreshedItems, priceChanged };
+  return { items: refreshedItems, priceChanged,
+    policyChanged: refreshedItems.some((item, index) =>
+      (item.cancellationPolicyReviewHash ?? null) !== (items[index].cancellationPolicyReviewHash ?? null)) };
 }
 
 export function createBookingSessionFromCart(
@@ -202,6 +211,7 @@ export function buildBookingSessionRequestFromCart(
     items: items.map((item) => ({
       roomTypeId: item.roomTypeId,
       ratePlanId: item.ratePlanId ?? null,
+      ...(item.cancellationPolicyReviewHash ? { cancellationPolicyReviewHash: item.cancellationPolicyReviewHash } : {}),
       checkInDate: item.checkIn,
       checkOutDate: item.checkOut,
       adults: multiRoom ? 1 : item.adults,

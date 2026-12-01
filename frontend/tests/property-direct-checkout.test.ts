@@ -31,6 +31,20 @@ function context() { return { propertyId: 10, token: "opaque-protected-token", e
 beforeEach(() => { vi.clearAllMocks(); });
 
 describe("trusted Property Direct checkout", () => {
+  it("requires fresh policy review rather than treating a stale-policy conflict as an existing order", async () => {
+    const message = "شرایط لغو تغییر کرده است؛ شرایط به‌روز را بررسی و دوباره ثبت کنید.";
+    const issue = vi.fn().mockResolvedValue(context());
+    const create = vi.fn().mockRejectedValue(new ApiRequestError(message, 409));
+    try {
+      await createPropertyDirectBookingSession(request(), property, vi.fn(), () => true, issue, create);
+      throw new Error("Expected stale policy failure");
+    } catch (error) {
+      expect(error).toBeInstanceOf(DirectBookingCheckoutError);
+      expect((error as DirectBookingCheckoutError).message).toBe(message);
+      expect((error as DirectBookingCheckoutError).status).toBeUndefined();
+    }
+    expect(create).toHaveBeenCalledOnce();
+  });
   it("issues using the canonical slug and finalized key, then adds only the backend context object", async () => {
     const body = request();
     const issue = vi.fn().mockResolvedValue(context());

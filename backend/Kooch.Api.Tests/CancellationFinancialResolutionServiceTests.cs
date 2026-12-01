@@ -420,6 +420,9 @@ public sealed class CancellationFinancialResolutionServiceTests
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
+            foreach (var property in builder.Model.GetEntityTypes().SelectMany(type => type.GetProperties())
+                         .Where(property => property.GetColumnType() == "nvarchar(max)"))
+                property.SetColumnType("TEXT");
             builder.Entity<Reservation>().Property(r => r.RowVersion).ValueGeneratedNever();
             builder.Entity<Payment>().Property(p => p.RowVersion).ValueGeneratedNever();
             builder.Entity<BookingSession>().Property(s => s.RowVersion).ValueGeneratedNever();
@@ -428,7 +431,8 @@ public sealed class CancellationFinancialResolutionServiceTests
     private sealed class Store(string path) : IAsyncDisposable
     {
         public KoochDbContext Open() => new TestContext(new DbContextOptionsBuilder<KoochDbContext>()
-            .UseSqlite($"Data Source={path};Foreign Keys=False;Pooling=False;Default Timeout=15").Options);
+            .UseSqlite($"Data Source={path};Foreign Keys=False;Pooling=False;Default Timeout=15")
+            .AddInterceptors(SqliteTestFunctions.LenInterceptor).Options);
         public static async Task<Store> CreateAsync(bool session = false, bool noPayable = false)
         {
             var store = new Store(Path.Combine(Path.GetTempPath(), $"kooch-resolution-{Guid.NewGuid():N}.db"));

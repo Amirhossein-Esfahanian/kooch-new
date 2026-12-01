@@ -23,6 +23,7 @@ beforeEach(() => {
   installNativePopoverStub();
   vi.clearAllMocks();
   mocks.api.mockImplementation(async (path: string) => {
+    if (path.startsWith("/admin/reservations/cancellation-policies?")) return [];
     if (path === "/admin/properties") return [{ id: 10, name: "اقامتگاه آزمون" }, { id: 11, name: "اقامتگاه دوم" }];
     if (path.startsWith("/admin/guests")) return [{ id: 40, firstName: "مهمان", lastName: "آزمون", mobile: "09123456789" }];
     if (path.startsWith("/admin/reservations/available-rooms")) return { options: [{
@@ -133,6 +134,34 @@ async function selectRooms() {
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
 }
 
+async function openReview() {
+  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await waitFor(() => expect(screen.queryByText("در حال دریافت شرایط لغو...")).toBeNull());
+}
+
+it("defaults to no cancellation policy and submits only a reviewed property-scoped selection", async () => {
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation((path: string, ...args: unknown[]) => path.startsWith("/admin/reservations/cancellation-policies?")
+    ? Promise.resolve([{ id: 7, reviewHash: "reviewed-terms", policy: {
+      name: "شرایط توافق‌شده", description: "متن زمان ثبت", freeCancellationDays: 0, penaltyPercentage: null,
+    } }]) : original(path, ...args));
+  await openStay();
+  await selectRooms();
+  await openReview();
+  const select = await screen.findByRole("combobox", { name: "شرایط لغو" }) as HTMLSelectElement;
+  await screen.findByRole("option", { name: "شرایط توافق‌شده" });
+  expect(select.value).toBe("");
+  expect(screen.getByText("برای این رزرو شرایط لغو اختصاصی تعیین نشده است.")).toBeTruthy();
+  fireEvent.change(select, { target: { value: "7" } });
+  expect(screen.getByText("متن زمان ثبت")).toBeTruthy();
+  expect(screen.getByText(/مهلت ثبت‌شدهٔ لغو رایگان: ۰ روز/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }));
+  await screen.findByRole("dialog", { name: "سفارش دستی ثبت شد" });
+  const create = mocks.api.mock.calls.find(([path, options]) => path === "/admin/reservations" && options?.method === "POST")!;
+  expect(JSON.parse(create[1].body)).toMatchObject({ cancellationPolicyId: 7, cancellationPolicyReviewHash: "reviewed-terms" });
+  expect(mocks.api.mock.calls.some(([path]) => path === "/admin/reservations/cancellation-policies?propertyId=10")).toBe(true);
+});
+
 async function selectType(name: string) {
   const picker = await screen.findByRole("button", { name: "نوع اتاق" });
   if (picker.getAttribute("aria-expanded") !== "true") fireEvent.click(picker);
@@ -209,7 +238,7 @@ it("allocates the requested total across named and TypeBased rooms with one auth
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
   const preview = mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations/price-preview").at(-1)!;
   expect(JSON.parse(preview[1].body)).toMatchObject({ roomCount: 3, roomIds: [30], roomTypeSelections: [{ roomTypeId: 21, quantity: 2 }] });
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   expect(within(screen.getByRole("list", { name: "قیمت اتاق‌های انتخاب‌شده" })).getAllByRole("listitem")).toHaveLength(3);
   expect(screen.queryByLabelText("ثبت دریافت کامل و تأیید رزرو")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }));
@@ -249,7 +278,7 @@ it("keeps numeric amounts and internal codes unchanged while using the configure
   expect(screen.getByText(/مبلغ کل:/).textContent).toContain("۵٬۰۰۰٬۰۰۰ تومان");
   expect(screen.getByText(/قیمت پایه:/).textContent).toContain("۵٬۰۰۰٬۰۰۰ تومان");
   expect(screen.queryByText(/IRR/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   expect(screen.getByText("۵٬۰۰۰٬۰۰۰ تومان")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }));
   const result = await screen.findByRole("dialog", { name: "سفارش دستی ثبت شد" });
@@ -266,7 +295,7 @@ it("keeps numeric amounts and internal codes unchanged while using the configure
 
 it("reviews localized dates with click-only mode information instead of a read-only status card", async () => {
   await openStay(vi.fn(), 10, undefined, undefined, true); await selectRooms();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   const review = screen.getByRole("region", { name: "خلاصه سفارش دستی" });
   for (const [label, iso, localized] of [["ورود", "2035-02-01", "۱۲ بهمن ۱۴۱۳"], ["خروج", "2035-02-03", "۱۴ بهمن ۱۴۱۳"]]) {
     const date = within(review).getByText(label).parentElement!.querySelector("time")!;
@@ -310,7 +339,7 @@ it("reviews localized dates with click-only mode information instead of a read-o
 
 it("defaults to unchanged unpaid creation even for an authorized receipt actor", async () => {
   await openStay(vi.fn(), 10, undefined, undefined, true); await selectRooms();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   expect((screen.getByRole("radio", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLInputElement).checked).toBe(true);
   expect((screen.getByRole("radio", { name: "ثبت دریافت کامل و تأیید رزرو" }) as HTMLInputElement).checked).toBe(false);
   expect(screen.queryByLabelText("روش دریافت وجه")).toBeNull();
@@ -330,7 +359,7 @@ it("records a full received receipt only on final submit and shows all confirmed
       reservations: result.reservations.map((room: object) => ({ ...room, status: "Confirmed" })) } : result;
   });
   await openStay(vi.fn(), 10, undefined, undefined, true); await selectRooms();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   fireEvent.click(screen.getByRole("radio", { name: "ثبت دریافت کامل و تأیید رزرو" }));
   fireEvent.click(screen.getByRole("button", { name: "توضیح نحوه ثبت رزرو" }));
   expect(screen.getByText(/از مهمان وجهی برداشت نمی‌شود/)).toBeTruthy();
@@ -353,7 +382,7 @@ it("records a full received receipt only on final submit and shows all confirmed
 
 it("does not offer received payment without permission", async () => {
   await openStay(); await selectRooms();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   expect(screen.queryByRole("radio", { name: "ثبت دریافت کامل و تأیید رزرو" })).toBeNull();
 });
 
@@ -366,7 +395,7 @@ it("keeps OnRequest on its current unpaid flow even with receipt permission", as
         rooms: option.rooms.map(room => ({ ...room, bookingMode: "OnRequest" })) })) } : result;
   });
   await openStay(vi.fn(), 10, undefined, undefined, true); await selectRooms();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   expect(screen.queryByRole("radio", { name: "ثبت دریافت کامل و تأیید رزرو" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }));
   await screen.findByRole("dialog", { name: "سفارش دستی ثبت شد" });
@@ -383,7 +412,7 @@ it("retains the same receipt submission key on a failed request retry", async ()
     return original(path, ...args);
   });
   await openStay(vi.fn(), 10, undefined, undefined, true); await selectRooms();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   fireEvent.click(screen.getByRole("radio", { name: "ثبت دریافت کامل و تأیید رزرو" }));
   fireEvent.click(screen.getByRole("button", { name: "ثبت دریافت کامل و تأیید رزرو" }));
   await screen.findByText("response interrupted");
@@ -407,12 +436,12 @@ it("requires a new review after a stale price or currency response without recor
       ? { ...result, finalAmount: 660, roomPrices: result.roomPrices.map((room: object) => ({ ...room, finalAmount: 220 })) } : result;
   });
   await openStay(vi.fn(), 10, undefined, undefined, true); await selectRooms();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   fireEvent.click(screen.getByRole("radio", { name: "ثبت دریافت کامل و تأیید رزرو" }));
   fireEvent.click(screen.getByRole("button", { name: "ثبت دریافت کامل و تأیید رزرو" }));
   expect(await screen.findByRole("heading", { name: "اتاق‌های قابل رزرو" })).toBeTruthy();
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   expect(screen.getByText("۶۶۰ تومان")).toBeTruthy();
   expect((screen.getByRole("radio", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLInputElement).checked).toBe(true);
   expect(mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations")).toHaveLength(1);
@@ -439,7 +468,7 @@ it("creates all selected rooms and shows every reservation and the authoritative
   await selectRooms();
   fireEvent.submit(document.getElementById("manual-reservation-form")!);
   expect(mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations")).toHaveLength(0);
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   expect(screen.getByRole("region", { name: "خلاصه سفارش دستی" })).toBeTruthy();
   expect(within(screen.getByRole("list", { name: "قیمت اتاق‌های انتخاب‌شده" })).getAllByRole("listitem")).toHaveLength(3);
   const finalSubmit = await screen.findByRole("button", { name: "ثبت رزرو بدون دریافت وجه" });
@@ -526,7 +555,7 @@ it("revalidates occupancy/pricing after guest details change without discarding 
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
   const previews = mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations/price-preview");
   expect(JSON.parse(previews.at(-1)![1].body)).toMatchObject({ adults: 4, children: 1, childAges: [8], roomCount: 3 });
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   expect(within(screen.getByRole("list", { name: "قیمت اتاق‌های انتخاب‌شده" })).getAllByRole("listitem")).toHaveLength(3);
 });
 
@@ -539,7 +568,7 @@ it("uses the OnRequest status and never offers confirmed creation", async () => 
     })) } : response;
   });
   await openStay(); await selectRooms();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   expect(screen.queryByText("در انتظار تایید")).toBeNull();
   expect(screen.queryByRole("button", { name: "در انتظار تایید" })).toBeNull();
   expect(screen.queryByRole("button", { name: "تایید شده" })).toBeNull();
@@ -552,7 +581,7 @@ it("uses the OnRequest status and never offers confirmed creation", async () => 
 it("preserves guests and eligible selections on Back and fresh date checks", async () => {
   await openStay();
   await selectRooms();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
   expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
@@ -562,7 +591,7 @@ it("preserves guests and eligible selections on Back and fresh date checks", asy
   fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
   await waitFor(() => expect(mocks.api.mock.calls.some(([path]) => path.includes("checkInDate=2035-02-05") && path.includes("checkOutDate=2035-02-07"))).toBe(true));
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   expect(within(screen.getByRole("list", { name: "قیمت اتاق‌های انتخاب‌شده" })).getAllByRole("listitem")).toHaveLength(3);
   expect(mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations")).toHaveLength(0);
 });
@@ -573,7 +602,7 @@ it("keeps the selected rooms on unchanged Back/Forward while checking current av
   fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
   expect(mocks.api.mock.calls.filter(([path]) => path.includes("available-rooms"))).toHaveLength(2);
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   expect(within(screen.getByRole("list", { name: "قیمت اتاق‌های انتخاب‌شده" })).getAllByRole("listitem")).toHaveLength(3);
   expect(mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations")).toHaveLength(0);
 });
@@ -583,7 +612,7 @@ it("preserves all input after final submission fails", async () => {
   mocks.api.mockImplementation((path: string, ...args: unknown[]) => path === "/admin/reservations"
     ? Promise.reject(new Error("Synthetic save failure")) : original(path, ...args));
   await openStay(); await selectRooms();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   fireEvent.click(screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }));
   expect(await screen.findByText("Synthetic save failure")).toBeTruthy();
   expect(screen.getByRole("region", { name: "خلاصه سفارش دستی" })).toBeTruthy();
@@ -603,7 +632,7 @@ it("shows each server-provided room amount instead of dividing the order total",
     } : result;
   });
   await openStay(); await selectRooms();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   const rows = within(screen.getByRole("list", { name: "قیمت اتاق‌های انتخاب‌شده" })).getAllByRole("listitem");
   expect(rows.map(row => row.textContent)).toEqual([
     expect.stringContaining("۲۰۰"), expect.stringContaining("۳۰۰"), expect.stringContaining("۲۰۰"),
@@ -759,7 +788,7 @@ it("selects a single type without auto-selection, removes it with trash and pres
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "نوع اتاق" })));
   await selectType("دبل");
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
   expect(screen.getByRole("status", { name: "تعداد دبل" }).textContent).toBe("۱");
   fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
@@ -838,7 +867,7 @@ it("books TypeBased quantities without physical room IDs and keeps mixed missing
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
   const preview = mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations/price-preview").at(-1)!;
   expect(JSON.parse(preview[1].body)).toMatchObject({ forManualCreation: true, roomTypeId: 20, roomCount: 3 });
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   expect(within(screen.getByRole("list", { name: "قیمت اتاق‌های انتخاب‌شده" })).getAllByRole("listitem")).toHaveLength(3);
   fireEvent.click(screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }));
   await screen.findByRole("dialog", { name: "سفارش دستی ثبت شد" });
@@ -920,7 +949,7 @@ it.each([true, false, undefined])("shows per-reservation next steps only with ex
     return result;
   });
   await openStay(); await selectRooms();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   fireEvent.click(screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }));
   const result = await screen.findByRole("dialog", { name: "سفارش دستی ثبت شد" });
   expect(within(result).getAllByRole("heading", { name: "سفارش دستی ثبت شد" })).toHaveLength(1);
@@ -953,7 +982,7 @@ it("finishes in the same dialog and offers only the server-authorized per-reserv
   const reviewAction = vi.fn();
   await openStay(vi.fn(), 10, reviewAction); await selectRooms();
   const originalDialog = screen.getByRole("dialog", { name: "افزودن رزرو" });
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   fireEvent.click(screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }));
   const result = await screen.findByRole("dialog", { name: "سفارش دستی ثبت شد" });
   expect(result).toBe(originalDialog);
@@ -986,7 +1015,7 @@ it("preserves success after a list-refresh failure, without resubmit or fallback
     })) } : result;
   });
   await openStay(vi.fn().mockRejectedValue(new Error("refresh failed")), 10, vi.fn()); await selectRooms();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   fireEvent.click(screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }));
   const result = await screen.findByRole("dialog", { name: "سفارش دستی ثبت شد" });
   await waitFor(() => expect(mocks.warning).toHaveBeenCalledOnce());
@@ -1014,7 +1043,7 @@ it("does not offer approval review without property permission even when the sta
   const canReview = vi.fn(() => false);
   const reviewAction = vi.fn();
   await openStay(vi.fn(), 10, reviewAction, canReview); await selectRooms();
-  fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
+  await openReview();
   fireEvent.click(screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }));
   const result = await screen.findByRole("dialog", { name: "سفارش دستی ثبت شد" });
   expect(canReview).toHaveBeenCalledWith(10);

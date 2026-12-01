@@ -121,6 +121,7 @@ export interface ReservationTimelineEvent {
 }
 
 export interface ReservationTableItem {
+  cancellationPolicySnapshot?: import("@/lib/cancellation-policy").CancellationPolicySnapshot | null;
   bookingSessionId?: number | null;
   bookingSessionCode?: string | null;
   linkedReservationCount?: number | null;

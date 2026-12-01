@@ -185,6 +185,13 @@ public sealed class BookingSessionService(
             request = await AllocateStayGuestsAsync(
                 request, property, roomTypes, stayGuests, cancellationToken);
         var ratePlans = await LoadSelectedRatePlansAsync(request.Items, cancellationToken);
+        foreach (var item in request.Items)
+        {
+            var policy = item.RatePlanId is { } planId ? ratePlans[planId].CancellationPolicy : null;
+            if (policy is not null && policy.PropertyId != property.Id)
+                throw new ArgumentException("Cancellation policy does not belong to this property.");
+            ReservationCancellationPolicy.ValidateReview(policy, item.CancellationPolicyReviewHash);
+        }
 
         var preparedItems = await PrepareItemsAsync(
             request,
@@ -250,7 +257,7 @@ public sealed class BookingSessionService(
             var mealPlan = ratePlan is null
                 ? StandardMealPlanResolver.Resolve(roomTypes[prepared.Item.RoomTypeId], property)
                 : ratePlan.MealPlan;
-            session.Reservations.Add(new Reservation
+            var reservation = new Reservation
             {
                 ReservationNumber = reservationNumbers[index],
                 ClientId = request.ClientId,
@@ -294,7 +301,9 @@ public sealed class BookingSessionService(
                 ConfirmedAtUtc = prepared.Status == ReservationStatus.Confirmed ? now : null,
                 Source = ReservationSource.Website,
                 GuestNote = NormalizeOptionalText(prepared.Item.Notes)
-            });
+            };
+            ReservationCancellationPolicy.Capture(reservation, ratePlan?.CancellationPolicy, now);
+            session.Reservations.Add(reservation);
         }
 
         dbContext.BookingSessions.Add(session);
@@ -353,6 +362,7 @@ public sealed class BookingSessionService(
         {
             RoomTypeId = item.RoomTypeId,
             RatePlanId = item.RatePlanId,
+            CancellationPolicyReviewHash = item.CancellationPolicyReviewHash,
             RoomId = item.RoomId,
             CheckInDate = item.CheckInDate,
             CheckOutDate = item.CheckOutDate,
@@ -939,6 +949,7 @@ public sealed class BookingSessionService(
         {
             RoomTypeId = item.RoomTypeId,
             RatePlanId = item.RatePlanId,
+            CancellationPolicyReviewHash = item.CancellationPolicyReviewHash,
             RoomId = item.RoomId,
             CheckInDate = item.CheckInDate,
             CheckOutDate = item.CheckOutDate,
@@ -963,6 +974,7 @@ public sealed class BookingSessionService(
 
         var plans = await dbContext.RatePlans.AsNoTracking()
             .Include(plan => plan.MealPlan)
+            .Include(plan => plan.CancellationPolicy)
             .Where(plan => ids.Contains(plan.Id))
             .ToDictionaryAsync(plan => plan.Id, cancellationToken);
         foreach (var item in items.Where(item => item.RatePlanId.HasValue))
@@ -971,7 +983,8 @@ public sealed class BookingSessionService(
                 throw new KeyNotFoundException("Rate plan not found.");
             if (!plan.IsActive || plan.RoomTypeId != item.RoomTypeId ||
                 plan.PriceModifierType != PriceModifierType.FixedAmount ||
-                (plan.MealPlanId.HasValue && plan.MealPlan is null))
+                (plan.MealPlanId.HasValue && plan.MealPlan is null) ||
+                (plan.CancellationPolicyId.HasValue && plan.CancellationPolicy is null))
                 throw new ArgumentException("Rate plan is not available for this room type.");
         }
         return plans;

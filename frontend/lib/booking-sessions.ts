@@ -1,5 +1,6 @@
 import { apiRequest, type RoomKind } from "@/lib/owner-api";
 import { fetchPublicApi } from "@/lib/public-properties";
+import type { CancellationPolicyTerms } from "@/lib/cancellation-policy";
 
 export type BookingMode = "Instant" | "OnRequest";
 export type BookingInventoryMode = "NamedRooms" | "TypeBasedInventory";
@@ -18,6 +19,8 @@ export interface PublicBookingRoom {
 }
 
 export interface PublicBookingRatePlanOption {
+  cancellationPolicy?: CancellationPolicyTerms | null;
+  cancellationPolicyReviewHash?: string | null;
   ratePlanId: number;
   name: string;
   mealPlanName: string | null;
@@ -123,6 +126,8 @@ export interface PublicBookingQuote {
   adults: number;
   childAges: number[];
   rooms: Array<{
+    cancellationPolicy?: CancellationPolicyTerms | null;
+    cancellationPolicyReviewHash?: string | null;
     selectedRoomIndex: number;
     roomTypeId: number;
     ratePlanId: number | null;
@@ -137,6 +142,7 @@ export interface PublicBookingQuote {
 }
 
 export interface AccountBookingSessionItemRequest {
+  cancellationPolicyReviewHash?: string | null;
   roomTypeId: number;
   ratePlanId: number | null;
   checkInDate: string;

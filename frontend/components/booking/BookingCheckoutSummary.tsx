@@ -8,6 +8,7 @@ import {
   formatBookingDate,
 } from "@/components/booking/booking-display";
 import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
+import { ReservationCancellationTerms } from "@/components/reservations/ReservationCancellationTerms";
 
 export function BookingCheckoutSummary({
   items,
@@ -84,6 +85,14 @@ export function BookingCheckoutSummary({
                         : ""}
                     </span>
                   )}
+                <details className="mt-1 text-sm" open={!!line.item.cancellationPolicy}>
+                  <summary className="cursor-pointer font-bold">شرایط لغو</summary>
+                  <div className="pt-2">
+                    {line.item.ratePlanId && !line.item.cancellationPolicyReviewHash
+                      ? <p className="text-muted-foreground">شرایط به‌روز پیش از ثبت نهایی دریافت می‌شود.</p>
+                      : <ReservationCancellationTerms policy={line.item.cancellationPolicy} captured />}
+                  </div>
+                </details>
               </li>
             );
           })}

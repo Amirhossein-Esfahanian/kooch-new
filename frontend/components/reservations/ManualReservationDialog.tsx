@@ -32,6 +32,8 @@ import {
   type PropertyResponse,
 } from "@/lib/owner-api";
 import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
+import { cancellationPolicyChangedMessage, type CancellationPolicyOption } from "@/lib/cancellation-policy";
+import { ReservationCancellationTerms } from "./ReservationCancellationTerms";
 import { toPersianDigits } from "@/lib/persian-digits";
 import { KoochDatePicker } from "../KoochDatePicker";
 import { displayDateParts } from "../SharedDateRangePicker";
@@ -83,6 +85,8 @@ type ReservationDraft = {
 };
 
 export type ReservationMutationPayload = {
+  cancellationPolicyId?: number;
+  cancellationPolicyReviewHash?: string;
   receivedPayment?: {
     idempotencyKey: string; confirmedAmount: number; currency: string;
     method: string; referenceNumber: string | null; paymentDate: string;
@@ -549,6 +553,11 @@ export function ManualReservationDialog({
   const [receiptReference, setReceiptReference] = useState("");
   const receivedSubmission = useRef<{ fingerprint: string; key: string; date: string } | null>(null);
   const [priceReviewVersion, setPriceReviewVersion] = useState(0);
+  const [cancellationPolicies, setCancellationPolicies] = useState<CancellationPolicyOption[]>([]);
+  const [cancellationPolicyId, setCancellationPolicyId] = useState("");
+  const [policiesLoading, setPoliciesLoading] = useState(false);
+  const [policiesError, setPoliciesError] = useState("");
+  const [policiesReload, setPoliciesReload] = useState(0);
   const canReviewCreated = (item: ManualBookingCreateResponse["reservations"][number]) => Boolean(
     onReviewCreatedReservation && item.propertyId && canReviewCreatedReservation?.(item.propertyId) &&
     item.status === "PendingApproval" && item.allowedStatusTransitions?.includes("ApprovedAwaitingPayment"));
@@ -622,6 +631,25 @@ export function ManualReservationDialog({
   }
 
   const selectedPropertyId = Number(draft.propertyId);
+  const selectedCancellationPolicy = cancellationPolicies.find(policy => String(policy.id) === cancellationPolicyId);
+  useEffect(() => { setCancellationPolicyId(""); }, [selectedPropertyId, dialogOpen]);
+  useEffect(() => {
+    if (!dialogOpen || !isWizard || wizardStep !== 3 || !selectedPropertyId) return;
+    const controller = new AbortController();
+    setPoliciesLoading(true);
+    setPoliciesError("");
+    apiRequest<CancellationPolicyOption[]>(`/admin/reservations/cancellation-policies?propertyId=${selectedPropertyId}`, { signal: controller.signal })
+      .then(items => {
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(items)) throw new Error("پاسخ شرایط لغو معتبر نیست.");
+        setCancellationPolicies(items);
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setPoliciesError(error instanceof Error ? error.message : "دریافت شرایط لغو انجام نشد.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setPoliciesLoading(false); });
+    return () => controller.abort();
+  }, [dialogOpen, isWizard, wizardStep, selectedPropertyId, policiesReload]);
   const selectedGuest = guests.find(
     (guest) => guest.id.toString() === draft.guestId,
   );
@@ -1629,6 +1657,7 @@ export function ManualReservationDialog({
 
   async function createReservation() {
     if (isWizard && (wizardStep !== 3 || !stayInputsValid || !roomsReady)) return;
+    if (isWizard && (policiesLoading || policiesError || (cancellationPolicyId && !selectedCancellationPolicy))) return;
     if (createdOrder || submissionInFlightRef.current || submitting || pricePreviewLoading)
       return;
     submissionInFlightRef.current = true;
@@ -1649,6 +1678,10 @@ export function ManualReservationDialog({
       }
 
       const payload = buildReservationMutationPayload({
+            ...(isWizard && selectedCancellationPolicy ? {
+              cancellationPolicyId: selectedCancellationPolicy.id,
+              cancellationPolicyReviewHash: selectedCancellationPolicy.reviewHash,
+            } : {}),
             ...(isWizard && hasOnRequest && hasInstant ? {} : { status: selectedStatus }),
             propertyId: selectedPropertyId,
             roomTypeId: Number(draft.roomTypeId),
@@ -1696,6 +1729,11 @@ export function ManualReservationDialog({
         await onCreated();
       }
     } catch (caught) {
+      if (isWizard && caught instanceof Error && caught.message === cancellationPolicyChangedMessage) {
+        setPoliciesReload(version => version + 1);
+        setSubmissionError(caught.message);
+        return;
+      }
       if (willRecordReceived && caught instanceof ApiRequestError && caught.status === 409 &&
           typeof caught.body === "object" && caught.body !== null && "code" in caught.body &&
           caught.body.code === "ManualBookingReviewChanged") {
@@ -1780,7 +1818,7 @@ export function ManualReservationDialog({
               onClick={() => wizardStep === 1 ? void checkWizardAvailability() : goToStep(3)}>
               {wizardStep === 1 ? "انتخاب اتاق‌ها" : "بررسی نهایی"}
             </KoochButton> : <KoochButton type="button" loading={submitting}
-              disabled={!stayInputsValid || !roomsReady || submitting}
+              disabled={!stayInputsValid || !roomsReady || submitting || policiesLoading || !!policiesError || !!cancellationPolicyId && !selectedCancellationPolicy}
               onClick={async () => {
                 if (wizardStep !== 3 || !stayInputsValid || !roomsReady) return;
                 try { await createReservation(); }
@@ -2547,6 +2585,20 @@ export function ManualReservationDialog({
               </li>)}
             </ul>
             <p className="flex flex-wrap justify-between gap-2 border-t border-border pt-3 font-bold"><span>مبلغ کل سفارش</span><span>{pricePreview ? formatCurrency(pricePreview.finalAmount, { currencyLabel: currencyLabel }) : "قیمت آماده نیست"}</span></p>
+            <div className="grid gap-2">
+              <KoochField label="شرایط لغو" error={policiesError || undefined}>
+                <KoochSelect value={cancellationPolicyId} disabled={policiesLoading || submitting}
+                  onChange={event => setCancellationPolicyId(event.target.value)}>
+                  <option value="">بدون شرایط لغو اختصاصی</option>
+                  {cancellationPolicies.map(option => <option key={option.id} value={option.id}>{option.policy.name}</option>)}
+                </KoochSelect>
+              </KoochField>
+              {policiesLoading ? <p role="status" className="text-sm text-muted-foreground">در حال دریافت شرایط لغو...</p>
+                : policiesError ? <KoochButton type="button" size="sm" variant="outline" className="justify-self-start"
+                  onClick={() => setPoliciesReload(version => version + 1)}>تلاش دوباره</KoochButton>
+                : cancellationPolicyId && !selectedCancellationPolicy ? <p role="alert" className="text-sm text-destructive">شرایط انتخاب‌شده دیگر در دسترس نیست؛ انتخاب را بررسی کنید.</p>
+                : <ReservationCancellationTerms policy={selectedCancellationPolicy?.policy} captured />}
+            </div>
             <fieldset className="grid gap-2" disabled={submitting} aria-labelledby="manual-mode-label">
               <div className="flex items-center gap-2 text-sm font-semibold"><span id="manual-mode-label">نحوه ثبت رزرو</span>
                 <KoochInfoHint ariaLabel="توضیح نحوه ثبت رزرو" floating content={<div className="grid gap-2">

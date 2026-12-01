@@ -131,6 +131,8 @@ public sealed class AccountBookingSessionPrimaryGuestRequest
 
 public sealed class AccountBookingSessionReservationCreateItem
 {
+    [MaxLength(64)]
+    public string? CancellationPolicyReviewHash { get; set; }
     public int RoomTypeId { get; set; }
     public int? RatePlanId { get; set; }
     public int? RoomId { get; set; }
@@ -144,6 +146,8 @@ public sealed class AccountBookingSessionReservationCreateItem
 
 public sealed class BookingSessionReservationCreateItem
 {
+    [MaxLength(64)]
+    public string? CancellationPolicyReviewHash { get; set; }
     public int RoomTypeId { get; set; }
     public int? RatePlanId { get; set; }
     public int? RoomId { get; set; }

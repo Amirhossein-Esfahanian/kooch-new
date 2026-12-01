@@ -537,6 +537,25 @@ describe("public booking cart", () => {
     expect(result.items[0].displayAmount).toBe(2_500_000);
   });
 
+  it("requires review of changed cancellation terms and carries the authoritative hash into creation", async () => {
+    const policy = { name: "شرایط ثبت", description: "متن توافق", freeCancellationDays: 0, penaltyPercentage: null };
+    const fetcher = vi.fn().mockResolvedValue({ propertyId: 1, roomTypes: [{
+      roomTypeId: 10, name: "اتاق", availableCount: 1, bookingMode: "Instant", rooms: [],
+      finalAmount: 2_000_000, currency: "IRR", ratePlans: [{ ratePlanId: 12, name: "نرخ",
+        finalAmount: 2_000_000, currency: "IRR", cancellationPolicy: policy, cancellationPolicyReviewHash: "new-terms" }],
+    }] });
+    const refreshed = await revalidateBookingCart([item({ ratePlanId: 12, cancellationPolicyReviewHash: "old-terms" })], fetcher);
+    expect(refreshed.policyChanged).toBe(true);
+    expect(refreshed.priceChanged).toBe(false);
+    expect(refreshed.items[0].cancellationPolicy).toEqual(policy);
+    expect((await revalidateBookingCart(refreshed.items, fetcher)).policyChanged).toBe(false);
+    const create = vi.fn().mockResolvedValue({});
+    await createBookingSessionFromCart(refreshed.items, "policy-key", {
+      bookingForSelf: true, primaryGuest: null, expectedArrivalTime: null, expectedArrivalDayOffset: null, specialRequest: null,
+    }, create);
+    expect(create.mock.calls[0][0].items[0].cancellationPolicyReviewHash).toBe("new-terms");
+  });
+
   it("revalidates the selected RatePlan quote while enforcing shared RoomType inventory", async () => {
     const items = [item({ id: "base", ratePlanId: null }), item({ id: "plan", ratePlanId: 12, displayAmount: 1_700_000 })];
     const fetcher = vi.fn().mockResolvedValue({

@@ -25,6 +25,19 @@ function show(props: Partial<ComponentProps<typeof ReservationDetailsDialog>> = 
 function tab(name: string) { fireEvent.click(screen.getByRole("tab", { name })); }
 
 describe("Admin reservation details tabbed page", () => {
+  it("shows immutable cancellation terms in details and the existing cancellation dialog", async () => {
+    show({ reservation: { ...item, cancellationPolicySnapshot: { capturedAtUtc: "2030-01-01T10:00:00Z", policy: {
+      name: "شرایط زمان رزرو", description: "توافق ثبت‌شده", freeCancellationDays: 0, penaltyPercentage: null,
+    } } }, onCancel: vi.fn() });
+    fireEvent.click(screen.getByText("شرایط لغو زمان ثبت"));
+    expect(screen.getByText("توافق ثبت‌شده")).toBeTruthy();
+    fireEvent.click(screen.getByText("اقدامات بیشتر"));
+    fireEvent.click(screen.getByRole("button", { name: "لغو رزرو" }));
+    const dialog = await screen.findByRole("dialog", { name: /لغو رزرو/ });
+    fireEvent.click(within(dialog).getByText("شرایط لغو زمان ثبت"));
+    expect(within(dialog).getByText("توافق ثبت‌شده")).toBeTruthy();
+    expect(within(dialog).getByText(/لغو رایگان: ۰ روز/)).toBeTruthy();
+  });
   beforeEach(() => {
     request.mockReset();
     request.mockResolvedValue([]);

@@ -70,6 +70,7 @@ public class ReservationListItemResponse
 
 public class ReservationResponse : ReservationListItemResponse
 {
+    public CancellationPolicySnapshotResponse? CancellationPolicySnapshot { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PropertyCoverImageUrl { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -288,6 +289,10 @@ public class PagedResult<T>
 
 public class ReservationCreateRequest : IValidatableObject
 {
+    [Range(1, int.MaxValue)]
+    public int? CancellationPolicyId { get; set; }
+    [MaxLength(64)]
+    public string? CancellationPolicyReviewHash { get; set; }
     public Kooch.Api.Dtos.Payments.ManualOrderSettlementRequest? ReceivedPayment { get; set; }
     public IReadOnlyList<decimal>? ReviewedRoomAmounts { get; set; }
 

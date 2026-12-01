@@ -138,11 +138,19 @@ public sealed class PublicBookingOptionsService(
             .SelectMany(selection => Enumerable.Repeat(selection.RatePlanId, selection.Quantity))
             .ToArray();
         var rooms = new List<PublicBookingQuotedRoom>(allocation.Rooms.Count);
+        var planIds = selectedRatePlans.OfType<int>().Distinct().ToArray();
+        var plans = await dbContext.RatePlans.AsNoTracking().Include(plan => plan.CancellationPolicy)
+            .Where(plan => planIds.Contains(plan.Id)).ToDictionaryAsync(plan => plan.Id, cancellationToken);
         string? currency = null;
         decimal total = 0;
         foreach (var room in allocation.Rooms)
         {
             var ratePlanId = selectedRatePlans[room.SelectedRoomIndex];
+            var plan = ratePlanId is { } id && plans.TryGetValue(id, out var selectedPlan) ? selectedPlan : null;
+            if (ratePlanId.HasValue && (plan is null || plan.RoomTypeId != room.RoomTypeId ||
+                (plan.CancellationPolicyId.HasValue && (plan.CancellationPolicy is null ||
+                    plan.CancellationPolicy.PropertyId != property.Id))))
+                throw new ArgumentException("Cancellation policy is not available for this rate plan.");
             var price = await pricingService.PreviewPublicBookingPriceAsync(
                 new ReservationPricePreviewRequest
                 {
@@ -171,6 +179,8 @@ public sealed class PublicBookingOptionsService(
                 SelectedRoomIndex = room.SelectedRoomIndex,
                 RoomTypeId = room.RoomTypeId,
                 RatePlanId = ratePlanId,
+                CancellationPolicy = ReservationCancellationPolicy.Terms(plan?.CancellationPolicy),
+                CancellationPolicyReviewHash = ReservationCancellationPolicy.Hash(plan?.CancellationPolicy),
                 Adults = room.Adults,
                 ChildAges = room.ChildAges,
                 BookingMode = modes[room.RoomTypeId],
@@ -222,12 +232,15 @@ public sealed class PublicBookingOptionsService(
         var roomTypeIds = roomTypes.Select(roomType => roomType.Id).ToArray();
         var ratePlansByRoomType = await dbContext.RatePlans.AsNoTracking()
             .Include(plan => plan.MealPlan)
+            .Include(plan => plan.CancellationPolicy)
             .Where(plan => roomTypeIds.Contains(plan.RoomTypeId) && plan.IsActive &&
                 plan.PriceModifierType == PriceModifierType.FixedAmount)
             .OrderBy(plan => plan.Name).ThenBy(plan => plan.Id)
             .ToListAsync(cancellationToken);
         var eligiblePlans = ratePlansByRoomType
             .Where(plan => !plan.MealPlanId.HasValue || plan.MealPlan is not null)
+            .Where(plan => !plan.CancellationPolicyId.HasValue ||
+                plan.CancellationPolicy is not null && plan.CancellationPolicy.PropertyId == property.Id)
             .Where(plan => !plan.MinimumNights.HasValue ||
                 plan.MinimumNights.Value > 0 &&
                 checkOutDate.DayNumber - checkInDate.DayNumber >= plan.MinimumNights.Value)
@@ -467,6 +480,8 @@ public sealed class PublicBookingOptionsService(
             {
                 RatePlanId = plan.Id,
                 Name = plan.Name,
+                CancellationPolicy = ReservationCancellationPolicy.Terms(plan.CancellationPolicy),
+                CancellationPolicyReviewHash = ReservationCancellationPolicy.Hash(plan.CancellationPolicy),
                 MealPlanName = plan.MealPlan?.Name,
                 MealPlanSlug = plan.MealPlan?.Slug,
                 MinimumNights = plan.MinimumNights,

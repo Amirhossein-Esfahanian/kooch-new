@@ -5,6 +5,8 @@ namespace Kooch.Api.Services;
 
 public interface IReservationService
 {
+    Task<IReadOnlyList<CancellationPolicyOption>> GetManualCancellationPoliciesAsync(int propertyId,
+        (int UserId, UserRole Role) actor, CancellationToken ct = default) => throw new NotSupportedException();
     Task<ReservationPricePreviewResponse> PreviewManualBookingPriceAsync(ReservationPricePreviewRequest request,
         CancellationToken cancellationToken = default);
 

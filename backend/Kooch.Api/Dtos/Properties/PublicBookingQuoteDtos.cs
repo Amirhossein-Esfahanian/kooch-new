@@ -32,6 +32,8 @@ public sealed class PublicBookingQuoteResponse
 
 public sealed class PublicBookingQuotedRoom
 {
+    public CancellationPolicyTerms? CancellationPolicy { get; set; }
+    public string? CancellationPolicyReviewHash { get; set; }
     public int SelectedRoomIndex { get; set; }
     public int RoomTypeId { get; set; }
     public int? RatePlanId { get; set; }

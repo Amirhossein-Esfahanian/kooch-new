@@ -302,11 +302,13 @@ export function BookingCheckoutContent({
       const refreshed = await revalidateBookingCart(cart.items);
       if (!isCurrent()) throw new DirectBookingCheckoutError("اطلاعات حساب یا رزرو تغییر کرده است. انتخاب فعلی را دوباره بررسی کنید.");
       cart.replaceItems(refreshed.items);
-      if (refreshed.priceChanged) {
+      if (refreshed.priceChanged || refreshed.policyChanged) {
         if (!isDialog) cart.setCheckoutRequested(false);
         setFinalizationMessage({
           tone: "info",
-          text: "قیمت به‌روز شده است. مبلغ جدید را بررسی و دوباره ثبت نهایی را انتخاب کنید.",
+          text: refreshed.policyChanged
+            ? "شرایط لغو به‌روز شده است. شرایط هر اتاق را بررسی و دوباره ثبت نهایی را انتخاب کنید."
+            : "قیمت به‌روز شده است. مبلغ جدید را بررسی و دوباره ثبت نهایی را انتخاب کنید.",
         });
         return;
       }

@@ -23,6 +23,11 @@ public class Reservation : BaseEntity
     public string? MealPlanSlugSnapshot { get; set; }
     public PriceModifierType? RatePlanPriceModifierTypeSnapshot { get; set; }
     public decimal? RatePlanPriceModifierValueSnapshot { get; set; }
+    public string? CancellationPolicyNameSnapshot { get; set; }
+    public string? CancellationPolicyDescriptionSnapshot { get; set; }
+    public int? CancellationFreeDaysSnapshot { get; set; }
+    public decimal? CancellationPenaltyPercentageSnapshot { get; set; }
+    public DateTime? CancellationPolicyCapturedAtUtc { get; set; }
     public DateOnly CheckInDate { get; set; }
     public DateOnly CheckOutDate { get; set; }
     public int AdultCount { get; set; }
