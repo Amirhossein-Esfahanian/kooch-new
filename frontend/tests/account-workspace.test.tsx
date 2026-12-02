@@ -16,14 +16,17 @@ vi.mock("@/components/Footer", () => ({ Footer: () => <footer>پاورقی عم�
 vi.mock("@/components/reviews/GuestReviewInvitation", () => ({ GuestReviewInvitation: () => null }));
 beforeEach(() => { navigation.pathname = "/account"; });
 
-it("provides the guest destinations and supplied gift SVG next to Wallet without inventing a profile route", () => {
+it("groups every existing destination, prioritizes reservations and keeps the supplied icons", () => {
   render(<AccountLayout><p>محتوای حساب</p></AccountLayout>);
   const nav = screen.getByRole("navigation", { name: "ناوبری محیط مهمان" });
   const links = within(nav).getAllByRole("link");
-  expect(links.map(link => link.textContent)).toEqual(["نمای کلی", "رزروهای من", "نظرات من", "کیف پول", "هدایای من", "پروفایل من"]);
-  expect(links.map(link => link.getAttribute("href"))).toEqual(["/account", "/account/reservations", "/account/reviews", "/account/wallet", "/account/welcome-gifts", "/account/profile"]);
+  expect(links.map(link => link.textContent)).toEqual(["رزروهای من", "نظرات من", "کیف پول", "هدایای من", "نمای کلی", "پروفایل من"]);
+  expect(links.map(link => link.getAttribute("href"))).toEqual(["/account/reservations", "/account/reviews", "/account/wallet", "/account/welcome-gifts", "/account", "/account/profile"]);
+  expect(links[0].getAttribute("data-priority")).toBe("true");
+  expect(within(nav).getAllByRole("region").map(group => group.getAttribute("aria-label")))
+    .toEqual(["سفر و رزروها", "خدمات مالی", "حساب کاربری"]);
   expect(screen.queryByRole("link", { name: "تنظیمات" })).toBeNull();
-  const paths = ["account.svg", "dashboard.svg", "reservations.svg", "reviews.svg", "wallet.svg", "gift.svg", "account.svg"];
+  const paths = ["account.svg", "reservations.svg", "reviews.svg", "wallet.svg", "gift.svg", "dashboard.svg", "account.svg"];
   expect(Array.from(screen.getByRole("complementary").querySelectorAll("img")).map(image => image.getAttribute("src")))
     .toEqual(paths.map(path => `/svgs/account/${path}`));
   paths.forEach(path => expect(existsSync(resolve("public/svgs/account", path))).toBe(true));
@@ -94,7 +97,7 @@ it("allows skeleton composition without timers, duplicate status announcements o
   expect(view.container.textContent).toBe("");
 });
 
-it("uses a right-side desktop grid, mobile navigation above content and scoped theme/focus/reduced-motion styles", () => {
+it("uses a right-side desktop sidebar and grouped mobile rows instead of a compressed sidebar grid", () => {
   render(<AccountLayout><p>محتوا</p></AccountLayout>);
   const sidebar = screen.getByRole("complementary");
   expect(sidebar.parentElement?.getAttribute("dir")).toBe("rtl");
@@ -103,10 +106,27 @@ it("uses a right-side desktop grid, mobile navigation above content and scoped t
   expect(css).toContain("grid-template-columns: 14.5rem minmax(0, 1fr)");
   expect(css).toContain("@media (min-width: 1024px)");
   expect(css).toContain("position: sticky"); expect(css).toContain("var(--header-height, 5rem)");
-  expect(css).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
+  expect(css).not.toContain("grid-template-columns: repeat(2");
+  expect(css).toContain('.navigation[data-account-home="false"] .groups { display: none; }');
+  expect(css).toContain('.navigation[data-account-home="false"] .groups { display: grid; }');
   expect(css).toContain("min-height: 2.75rem"); expect(css).toContain(":focus-visible");
   expect(css).toContain("var(--card)"); expect(css).not.toContain("100vw");
   const skeletonCss = readFileSync(resolve("components/account/AccountSkeleton.module.css"), "utf8");
   expect(skeletonCss).toContain("prefers-reduced-motion: reduce");
   expect(skeletonCss).toContain("animation: none");
 });
+
+it.each(["/account/profile", "/account/reservations/R-37", "/account/booking-sessions/O-37"])(
+  "provides a reload-safe mobile return path without repeating the full menu above %s", pathname => {
+    navigation.pathname = pathname;
+    const view = render(<AccountLayout><p>محتوای فعلی</p></AccountLayout>);
+    const nav = screen.getByRole("navigation");
+    expect(nav.getAttribute("data-account-home")).toBe("false");
+    expect(within(nav).getByRole("link", { name: "بازگشت به حساب کاربری" }).getAttribute("href")).toBe("/account");
+    navigation.pathname = "/account";
+    view.rerender(<AccountLayout><p>محتوای فعلی</p></AccountLayout>);
+    expect(nav.getAttribute("data-account-home")).toBe("true");
+    expect(within(nav).queryByRole("link", { name: "بازگشت به حساب کاربری" })).toBeNull();
+    expect(within(nav).getAllByRole("link")).toHaveLength(6);
+    expect(screen.getByText("محتوای فعلی")).toBeTruthy();
+  });
