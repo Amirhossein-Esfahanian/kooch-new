@@ -112,8 +112,9 @@ try {
 
 $dotnet = (Get-Command dotnet -CommandType Application -ErrorAction Stop).Source
 $project = Join-Path $repoRoot 'backend\Kooch.Api\Kooch.Api.csproj'
+$configuration = 'Debug'
 $runArguments = @(
-    'run', '--project', $project, '-c', 'Release', '--no-build', '--no-launch-profile', '--',
+    'run', '--project', $project, '-c', $configuration, '--no-build', '--no-launch-profile', '--',
     '--urls', 'http://localhost:5081', '--environment', 'Development',
     '--AutomaticDatabaseMutations:Enabled=false',
     "--PropertyDirectBookingContexts:KeyRingPath=$ringPath",
@@ -131,15 +132,15 @@ if ($ValidateOnly) {
 $previousEnvironment = @{}
 Push-Location -LiteralPath $repoRoot
 try {
-    Write-Host 'Building current Backend source in Release (incremental; no package restore)...'
-    & $dotnet build $project -c Release --no-restore
-    if ($LASTEXITCODE -ne 0) { throw 'Release build failed. The API was not started.' }
+    Write-Host "Building current Backend source in $configuration (incremental; no package restore)..."
+    & $dotnet build $project -c $configuration --no-restore
+    if ($LASTEXITCODE -ne 0) { throw "$configuration build failed. The API was not started." }
     Assert-BackendPortFree
     foreach ($name in $expectedKeys) {
         $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
         [Environment]::SetEnvironmentVariable($name, [string]$settings[$name], 'Process')
     }
-    Write-Host 'Starting Release API at http://localhost:5081. Use Ctrl+C for graceful shutdown.'
+    Write-Host "Starting $configuration API at http://localhost:5081. Use Ctrl+C for graceful shutdown."
     Write-Host 'Confirm Startup reports: Automatic database migrations, seed operations, and background database writers are disabled.'
     & $dotnet @runArguments
     if ($LASTEXITCODE -notin @(0, 130, -1073741510)) {

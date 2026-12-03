@@ -13,6 +13,25 @@ public sealed class GuestNationalityIdentityTests
 {
     private const string ValidNationalCode = "1234567891";
 
+    [Theory]
+    [InlineData("0012345679")]
+    [InlineData("۰۰۱۲۳۴۵۶۷۹")]
+    [InlineData("٠٠١٢٣٤٥٦٧٩")]
+    [InlineData(" ۰۰۱-۲۳۴ ۵۶۷۹ ")]
+    public void IranianNationalCode_PreservesLeadingZeroes(string value)
+    {
+        Assert.Equal("0012345679", GuestNormalization.NormalizeNationalCode(value));
+        Assert.True(GuestNormalization.IsValidIranianNationalCode(value));
+    }
+
+    [Fact]
+    public void IranianNationalCode_RejectsInvalidLengthsCharactersAndAllRepeatedDigits()
+    {
+        foreach (var value in new[] { "", "001234567", "00123456790", "0012345678", "A0012345679" }
+                     .Concat(Enumerable.Range(0, 10).Select(digit => new string((char)('0' + digit), 10))))
+            Assert.False(GuestNormalization.IsValidIranianNationalCode(value));
+    }
+
     [Fact]
     public void IranianNationalCode_NormalizesDigitsAndChecksChecksum()
     {

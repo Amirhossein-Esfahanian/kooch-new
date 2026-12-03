@@ -53,16 +53,16 @@ describe("AuthPage registration NationalId", () => {
     expect(JSON.parse((authApi.request.mock.calls[0][1] as RequestInit).body as string)).not.toHaveProperty("nationalCode");
   });
 
-  it("sends the normalized backend nationalCode only for new registration", async () => {
+  it.each(["۱۲۳۴۵۶۷۸۹۱", "۰۰۱۲۳۴۵۶۷۹", "٠٠١٢٣٤٥٦٧٩", "0012345679"])("sends the normalized backend nationalCode only for new registration: %s", async (nationalCode) => {
     authApi.request.mockResolvedValueOnce({ sent: true, expiresAtUtc: "2026-10-26T10:00:00Z" });
     openRegistration();
-    fillRegistration("۱۲۳۴۵۶۷۸۹۱");
+    fillRegistration(nationalCode);
     submitRegistration();
 
     await waitFor(() => expect(authApi.request).toHaveBeenCalledTimes(1));
     expect(authApi.request.mock.calls[0][0]).toBe("/auth/register");
     expect(JSON.parse((authApi.request.mock.calls[0][1] as RequestInit).body as string)).toMatchObject({
-      nationalCode: "1234567891",
+      nationalCode: nationalCode === "۱۲۳۴۵۶۷۸۹۱" ? "1234567891" : "0012345679",
       mobile: "09121234567",
     });
   });
