@@ -645,6 +645,7 @@ public sealed class SiteSettingUploadTests
             var temp = new TemporaryDirectory();
             var connection = new SqliteConnection("Data Source=:memory:");
             await connection.OpenAsync();
+            SqliteTestFunctions.RegisterLen(connection);
             var options = new DbContextOptionsBuilder<KoochDbContext>()
                 .UseSqlite(connection)
                 .Options;
@@ -757,6 +758,14 @@ public sealed class SiteSettingUploadTests
         : KoochDbContext(options)
     {
         private bool failNextSave;
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+            foreach (var property in modelBuilder.Model.GetEntityTypes().SelectMany(type => type.GetProperties())
+                         .Where(property => property.GetColumnType() == "nvarchar(max)"))
+                property.SetColumnType("TEXT");
+        }
 
         public void FailNextSave() => failNextSave = true;
 
