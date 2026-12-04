@@ -111,7 +111,6 @@ public sealed partial class AdminManualPaymentService(
         await EnsurePaymentCoversBalanceAsync(
             reservation,
             normalized.Amount,
-            excludedPaymentId: null,
             cancellationToken);
 
         var now = DateTime.UtcNow;
@@ -176,7 +175,6 @@ public sealed partial class AdminManualPaymentService(
         await EnsurePaymentCoversBalanceAsync(
             reservation,
             payment.Amount,
-            payment.Id,
             cancellationToken);
 
         var effectiveAvailability = await effectiveAvailabilityService.GetRangeAsync(
@@ -366,15 +364,10 @@ public sealed partial class AdminManualPaymentService(
     private async Task EnsurePaymentCoversBalanceAsync(
         Reservation reservation,
         decimal amount,
-        int? excludedPaymentId,
         CancellationToken cancellationToken)
     {
-        var previouslyPaidAmount = await dbContext.Payments.AsNoTracking()
-            .Where(payment =>
-                payment.ReservationId == reservation.Id &&
-                payment.Status == PaymentStatus.Successful &&
-                (!excludedPaymentId.HasValue || payment.Id != excludedPaymentId.Value))
-            .SumAsync(payment => (decimal?)payment.Amount, cancellationToken) ?? 0;
+        // The receipt being reviewed is still pending and is not part of confirmed funding.
+        var previouslyPaidAmount = await ReservationPaymentBalance.PaidAsync(dbContext, reservation.Id, cancellationToken);
         if (previouslyPaidAmount >= reservation.FinalAmount)
         {
             throw new InvalidOperationException("Reservation already has sufficient successful payment.");
@@ -382,7 +375,7 @@ public sealed partial class AdminManualPaymentService(
 
         if (previouslyPaidAmount + amount < reservation.FinalAmount)
         {
-            throw new InvalidOperationException("Manual payment does not cover the reservation balance.");
+            throw new InvalidOperationException("مبلغ پرداخت دستی باید تمام ماندهٔ رزرو را پوشش دهد؛ مبلغ واردشده کمتر از مانده است.");
         }
     }
 

@@ -20,10 +20,11 @@ export type ManualOrderBalance = {
 };
 
 export function ManualOrderSettlement({ bookingSessionId, onSettled, actionLabel = "ثبت تسویهٔ کل سفارش",
-  open: controlledOpen, onOpenChange, hideTrigger = false, onBalance }: {
+  open: controlledOpen, onOpenChange, hideTrigger = false, onBalance, refreshKey }: {
   bookingSessionId: number; onSettled: () => void | Promise<void>;
   actionLabel?: string; open?: boolean; onOpenChange?: (open: boolean) => void; hideTrigger?: boolean;
   onBalance?: (balance: ManualOrderBalance | null) => void;
+  refreshKey?: unknown;
 }) {
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;
@@ -51,11 +52,15 @@ export function ManualOrderSettlement({ bookingSessionId, onSettled, actionLabel
     paymentDate.current = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit",
     }).format(new Date());
+  }, [open, bookingSessionId]);
+
+  useEffect(() => {
+    if (!open && refreshKey === undefined) return;
     void load();
     return () => { readId.current++; };
   // load is scoped to the order; callbacks are read through a ref without refetching.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, bookingSessionId]);
+  }, [open, bookingSessionId, refreshKey]);
 
   async function load() {
     const requestId = ++readId.current;
@@ -96,7 +101,7 @@ export function ManualOrderSettlement({ bookingSessionId, onSettled, actionLabel
   }
 
   return <>
-    {!hideTrigger && <KoochButton type="button" variant="outline" onClick={() => setOpen(true)}>{actionLabel}</KoochButton>}
+    {!hideTrigger && !completed.current && balance?.remainingAmount !== 0 && <KoochButton type="button" variant="outline" onClick={() => setOpen(true)}>{actionLabel}</KoochButton>}
     <KoochDialog open={open} onOpenChange={value => { if (!inFlight.current) setOpen(value); }}
       title={actionLabel} size="sm" closeDisabled={submitting} footer={<>
         <KoochButton type="button" variant="outline" disabled={submitting} onClick={() => setOpen(false)}>انصراف</KoochButton>

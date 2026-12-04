@@ -1508,6 +1508,8 @@ function ManualPaymentCreateDialog({
     const nextErrors: Record<string, string> = {};
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       nextErrors.amount = "مبلغ پرداخت باید بیشتر از صفر باشد.";
+    } else if (typeof reservation.remainingAmount === "number" && numericAmount < reservation.remainingAmount) {
+      nextErrors.amount = "مبلغ پرداخت دستی باید تمام ماندهٔ رزرو را پوشش دهد؛ مبلغ واردشده کمتر از مانده است.";
     }
     if (!currency) nextErrors.currency = "واحد پول رزرو در دسترس نیست.";
     if (!paymentDate) nextErrors.paymentDate = "تاریخ پرداخت را انتخاب کنید.";
@@ -1556,7 +1558,7 @@ function ManualPaymentCreateDialog({
         <p>ماندهٔ این رزرو: {typeof reservation.remainingAmount === "number" ? formatCurrency(reservation.remainingAmount, {
           currencyLabel,
         }) : "نامشخص"}</p>
-        <p className="text-muted-foreground">این رسید برای بررسی ثبت می‌شود؛ ثبت آن به‌تنهایی تأیید پرداخت یا رزرو نیست. این اقدام از مهمان وجه برداشت نمی‌کند.</p>
+        <p className="text-muted-foreground">این مسیر برای تسویهٔ کامل ماندهٔ این رزرو است؛ مبلغ کمتر از مانده پذیرفته نمی‌شود. این رسید برای بررسی ثبت می‌شود؛ ثبت آن به‌تنهایی تأیید پرداخت یا رزرو نیست. این اقدام از مهمان وجه برداشت نمی‌کند.</p>
         {orderReceiptAction && <div className="grid justify-items-start gap-2 border-b border-border pb-3">
           <p className="text-muted-foreground">مسیر جداگانهٔ کل سفارش، رسید را طبق قواعد موجود به‌صورت تأییدشده ثبت می‌کند.</p>
           {orderReceiptAction}
@@ -1763,7 +1765,8 @@ export function ReservationDetailsDialog({
     typeof reservation?.remainingAmount === "number"
       ? Math.max(totalAmount - reservation.remainingAmount, 0)
       : null);
-  const statusActions = reservation?.allowedStatusTransitions ?? [];
+  const statusActions = (reservation?.allowedStatusTransitions ?? []).filter(status =>
+    status !== "Completed" || reservation?.cancellationRequest?.status !== "Pending");
   const isReadOnly =
     reservation !== null &&
     [
@@ -1846,6 +1849,7 @@ export function ReservationDetailsDialog({
     !isReadOnly &&
     reservation.status === "ApprovedAwaitingPayment" &&
     !reservation.isPaymentExpired &&
+    reservation.isPaymentEligible !== false &&
     isUnpaidReservation(reservation);
 
   function closeCancellation() {
@@ -1921,10 +1925,11 @@ export function ReservationDetailsDialog({
     Number.isSafeInteger(reservation.linkedReservationCount) && reservation.linkedReservationCount! > 0);
   const singleReservationOrder = verifiedOrder && reservation?.linkedReservationCount === 1;
   const canOfferOrderLink = allowOrderPaymentLink && verifiedOrder && reservation!.linkedReservationCount! > 1 &&
-    reservation?.source === "AdminCreated" && !isReadOnly;
+    reservation?.source === "AdminCreated" && !isReadOnly && orderBalance?.remainingAmount !== 0;
 
   const canRegisterPayment = !isReadOnly && reservation?.status === "ApprovedAwaitingPayment" &&
-    !reservation.isPaymentExpired && Boolean(onCreateManualPayment);
+    !reservation.isPaymentExpired && reservation.isPaymentEligible !== false && isUnpaidReservation(reservation) &&
+    !manualPayments.some(payment => payment.verificationStatus === "PendingVerification") && Boolean(onCreateManualPayment);
   const primaryKind = canPrepareManualPayment ? "prepare" : canRegisterPayment ? "manual" :
     primaryStatus ? "status" : primaryPaymentLink ? "link" : null;
   const taskAction = reservation && onAssignTask && (
@@ -1952,7 +1957,7 @@ export function ReservationDetailsDialog({
               </KoochButton>
             );
   const orderAction = reservation?.bookingSessionId && reservation.source === "AdminCreated" && reservation.status !== "Cancelled" && onOrderSettled && (
-              <ManualOrderSettlement key={reservation.bookingSessionId} bookingSessionId={reservation.bookingSessionId}
+              <ManualOrderSettlement key={reservation.bookingSessionId} bookingSessionId={reservation.bookingSessionId} refreshKey={reservation}
                 actionLabel={presentation === "page" ? "ثبت دریافت کل ماندهٔ سفارش" : undefined}
                 open={orderSettlementOpen} onOpenChange={setOrderSettlementOpen} onBalance={setOrderBalance}
                 hideTrigger={presentation === "page" && singleReservationOrder && canRegisterPayment}
@@ -2543,6 +2548,9 @@ export function ReservationDetailsDialog({
           </p>
         ) : reservation ? (
           <div className="grid gap-4">
+            {pendingCancellationRequest && reservation.status === "Confirmed" && (
+              <p role="status" className="text-sm text-muted-foreground">تا تعیین تکلیف درخواست لغو مهمان، تکمیل رزرو مجاز نیست.</p>
+            )}
             {loading && (
               <p className="text-xs font-semibold text-muted-foreground">
                 در حال به‌روزرسانی جزئیات...

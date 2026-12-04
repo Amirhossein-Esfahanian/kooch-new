@@ -136,6 +136,18 @@ describe("Admin manual payment reservation UI", () => {
     expect(onCreate.mock.calls[0][1]).not.toHaveProperty("evidenceFilePath");
   });
 
+  it("explains full settlement and blocks an amount below the required balance", async () => {
+    const onCreate = vi.fn();
+    renderDialog({ onCreateManualPayment: onCreate });
+    fireEvent.click(await screen.findByRole("button", { name: "ثبت پرداخت دستی" }));
+    const dialog = await screen.findByRole("dialog", { name: "ثبت پرداخت دستی" });
+    expect(within(dialog).getByText(/این مسیر برای تسویهٔ کامل/)).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText(/^مبلغ/), { target: { value: "100000" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "ثبت پرداخت" }));
+    expect(await screen.findByText(/مبلغ واردشده کمتر از مانده است/)).toBeTruthy();
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
   it("blocks an invalid amount", async () => {
     const onCreate = vi.fn();
     renderDialog({ onCreateManualPayment: onCreate });

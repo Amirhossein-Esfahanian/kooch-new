@@ -40,7 +40,7 @@ it("defaults a verified single-reservation order to the review receipt and prese
   await waitFor(() => expect(payment).toHaveBeenCalledOnce());
   expect(payment.mock.calls[0][0]).toBe(reservation);
   expect(payment.mock.calls[0][1]).toMatchObject({ amount: 1000, currency: "IRR", destinationBank: "بانک آزمون" });
-  expect(api).not.toHaveBeenCalled();
+  expect(api.mock.calls.every(([, options]) => !options?.method)).toBe(true);
 });
 
 it("offers full-order confirmed recording only as an explicit alternative, with its existing separate handler", async () => {
@@ -101,4 +101,43 @@ it("does not offer either receipt without the existing authorized handlers", () 
   render(<ReservationDetailsDialog presentation="page" open onOpenChange={vi.fn()} reservation={reservation} />);
   fireEvent.click(screen.getByRole("tab", { name: "پرداخت و بازپرداخت" }));
   expect(screen.queryByRole("button", { name: /ثبت دریافت/ })).toBeNull();
+});
+
+it.each(["manual approval", "verified link payment"])("removes collection actions after %s refresh", async () => {
+  const payment = vi.fn();
+  const settled = vi.fn();
+  const view = render(<ReservationDetailsDialog presentation="page" open onOpenChange={vi.fn()} reservation={reservation}
+    onCreateManualPayment={payment} onOrderSettled={settled} />);
+  expect(screen.getByRole("button", { name: "ثبت دریافت وجه" })).toBeTruthy();
+  api.mockResolvedValue({ ...balance, canSettle: false, remainingAmount: 0 });
+  view.rerender(<ReservationDetailsDialog presentation="page" open onOpenChange={vi.fn()}
+    reservation={{ ...reservation, status: "Confirmed", remainingAmount: 0, paidAmount: 1000, isPaymentEligible: false }}
+    onCreateManualPayment={payment} onOrderSettled={settled} />);
+  fireEvent.click(screen.getByRole("tab", { name: "پرداخت و بازپرداخت" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /ثبت دریافت/ })).toBeNull());
+});
+
+it("keeps sibling order collection separate from a fully paid current reservation", async () => {
+  api.mockResolvedValue({ ...balance, remainingAmount: 500 });
+  show({ ...reservation, linkedReservationCount: 2, status: "Confirmed", remainingAmount: 0 });
+  fireEvent.click(screen.getByRole("tab", { name: "پرداخت و بازپرداخت" }));
+  expect(screen.queryByRole("button", { name: "ثبت دریافت برای این رزرو" })).toBeNull();
+  expect(await screen.findByRole("button", { name: "ثبت دریافت کل ماندهٔ سفارش" })).toBeTruthy();
+});
+
+it("does not offer a new receipt when the authoritative capability blocks collection", () => {
+  show({ ...reservation, isPaymentEligible: false });
+  expect(screen.queryByRole("button", { name: "ثبت دریافت وجه" })).toBeNull();
+});
+
+it.each(["Pending", "Resolved", "Rejected"] as const)("completion reflects cancellation request status %s", status => {
+  render(<ReservationDetailsDialog presentation="page" open onOpenChange={vi.fn()} onStatusChange={vi.fn()}
+    reservation={{ ...reservation, status: "Confirmed", allowedStatusTransitions: ["Completed"], cancellationRequest: {
+      status, reason: "GuestRequest", guestMessage: null, requestedAtUtc: "2030-01-01T10:00:00Z",
+      resolvedAtUtc: null, resolutionNote: null,
+    } }} />);
+  if (status === "Pending") {
+    expect(screen.queryByRole("button", { name: "تکمیل / خروج" })).toBeNull();
+    expect(screen.getByText(/تا تعیین تکلیف درخواست لغو مهمان/)).toBeTruthy();
+  } else expect(screen.getByRole("button", { name: "تکمیل / خروج" })).toBeTruthy();
 });

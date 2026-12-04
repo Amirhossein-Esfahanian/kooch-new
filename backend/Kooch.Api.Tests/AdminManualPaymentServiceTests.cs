@@ -69,7 +69,7 @@ public sealed class AdminManualPaymentServiceTests
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             harness.CreateManualPaymentAsync(amount: 99m, reservationAmount: 100m));
 
-        Assert.Contains("does not cover", error.Message);
+        Assert.Contains("تمام ماندهٔ رزرو", error.Message);
         Assert.Empty(await harness.Context.Payments.ToListAsync());
     }
 
@@ -92,6 +92,30 @@ public sealed class AdminManualPaymentServiceTests
             harness.CreateManualPaymentAsync());
 
         Assert.Contains("already has sufficient successful payment", error.Message);
+    }
+
+    [Fact]
+    public async Task AllocatedOrderPayment_PreventsDuplicateCreateAndApproval()
+    {
+        await using var harness = await ManualPaymentHarness.CreateAsync();
+        var pending = await harness.CreateManualPaymentAsync();
+        var reservation = await harness.Context.Reservations.SingleAsync();
+        reservation.Source = ReservationSource.AdminCreated;
+        var order = new BookingSession { SessionCode = "O-DUPLICATE", PropertyId = reservation.PropertyId, Currency = "IRR" };
+        order.Reservations.Add(reservation);
+        harness.Context.BookingSessions.Add(order);
+        await harness.Context.SaveChangesAsync();
+        var paid = new Payment { BookingSessionId = order.Id, Amount = 100, Currency = "IRR", Status = PaymentStatus.Successful };
+        paid.Items.Add(new PaymentItem { ReservationId = reservation.Id, AllocatedAmount = 100 });
+        harness.Context.Payments.Add(paid);
+        await harness.Context.SaveChangesAsync();
+        var create = await Assert.ThrowsAsync<InvalidOperationException>(() => harness.CreateManualPaymentAsync());
+        var approve = await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Service.ApproveAsync(pending.PaymentId, ManualPaymentHarness.AdminUserId));
+        Assert.Contains("already has sufficient successful payment", create.Message);
+        Assert.Contains("already has sufficient successful payment", approve.Message);
+        Assert.Equal(2, await harness.Context.Payments.CountAsync());
+        Assert.Equal(ManualPaymentVerificationStatus.PendingVerification,
+            (await harness.Context.ManualPaymentDetails.SingleAsync()).VerificationStatus);
     }
 
     [Fact]

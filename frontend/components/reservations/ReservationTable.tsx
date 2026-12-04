@@ -198,6 +198,7 @@ export interface ReservationTableItem {
   paidAmount?: number | null;
   payableAmount?: number | null;
   remainingAmount?: number | null;
+  isPaymentEligible?: boolean;
   currency?: string | null;
   currencyLabel?: string | null;
   paymentExpiresAtUtc?: string | null;

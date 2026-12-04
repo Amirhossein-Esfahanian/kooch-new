@@ -132,6 +132,17 @@ public partial class ReservationService(
             .Where(usage => usage.ReservationId == reservationId)
             .SumAsync(usage => (decimal?)usage.DiscountAmount, cancellationToken) ?? 0;
 
+        response.PaidAmount = await ReservationPaymentBalance.PaidAsync(dbContext, reservation.Id, cancellationToken);
+        response.RemainingAmount = Math.Max(0, reservation.FinalAmount - response.PaidAmount);
+        response.IsPaymentEligible = !ReservationPaymentFlow.RequiresSessionPayment(reservation) &&
+            IsPaymentEligible(reservation.Status, reservation.PaymentExpiresAtUtc, response.RemainingAmount, DateTime.UtcNow) &&
+            !await ManualPaymentReviewProtection.PendingReceipts(dbContext)
+                .AnyAsync(payment => payment.ReservationId == reservation.Id, cancellationToken) &&
+            !await ManualOrderPaymentLink.HasOverlappingAttemptAsync(dbContext, [reservation.Id], null, cancellationToken);
+        response.PayableAmount = response.IsPaymentEligible ? response.RemainingAmount : 0;
+        if (await HasPendingCancellationRequestAsync(reservation.Id, cancellationToken))
+            response.AllowedStatusTransitions = response.AllowedStatusTransitions.Where(status => status != ReservationStatus.Completed).ToArray();
+
         return response;
     }
 
@@ -1540,6 +1551,10 @@ public partial class ReservationService(
 
         statusWorkflow.ValidateTransition(reservation.Status, targetStatus);
 
+        if (targetStatus == ReservationStatus.Completed &&
+            await HasPendingCancellationRequestAsync(reservation.Id, cancellationToken))
+            throw new InvalidOperationException("تا تعیین تکلیف درخواست لغو مهمان، تکمیل رزرو مجاز نیست.");
+
         if (targetStatus == ReservationStatus.Confirmed)
         {
             var hasSuccessfulPayment = await dbContext.Payments.AsNoTracking()
@@ -1704,7 +1719,14 @@ public partial class ReservationService(
             return await ApproveAsync(reservationId, currentUser, cancellationToken);
         }
 
-        var reservation = await dbContext.Reservations
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        if (targetStatus == ReservationStatus.Completed)
+            await BookingFundingLock.ForReservationAsync(dbContext, reservationId, cancellationToken);
+        var reservationQuery = targetStatus == ReservationStatus.Completed && dbContext.Database.IsSqlServer()
+            ? dbContext.Reservations.FromSqlInterpolated(
+                $"SELECT * FROM Reservations WITH (UPDLOCK, HOLDLOCK) WHERE Id = {reservationId}")
+            : dbContext.Reservations.AsQueryable();
+        var reservation = await reservationQuery
             .Include(item => item.Property)
             .Include(item => item.RoomType)
             .Include(item => item.Guest)
@@ -1719,7 +1741,6 @@ public partial class ReservationService(
             currentUser,
             cancellationToken);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
         if (reservation.Status == ReservationStatus.Rejected)
         {
@@ -1732,6 +1753,10 @@ public partial class ReservationService(
         response.Timeline = await BuildTimelineAsync(reservation, cancellationToken);
         return response;
     }
+
+    private Task<bool> HasPendingCancellationRequestAsync(int reservationId, CancellationToken ct) =>
+        dbContext.ReservationCancellationRequests.AnyAsync(request => request.ReservationId == reservationId &&
+            request.Status == ReservationCancellationRequestStatus.Pending, ct);
 
     public async Task<ReservationPaymentLinkResponse> GeneratePaymentLinkAsync(
         int reservationId,

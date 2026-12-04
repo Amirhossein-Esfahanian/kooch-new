@@ -25,6 +25,47 @@ const item = { id: 37, reservationNumber: "R-855759", source: "AdminCreated", pr
   allowedStatusTransitions: ["Cancelled"], currency: "IRR", finalAmount: 5_000_000, remainingAmount: 5_000_000 };
 
 describe("dedicated Admin reservation details", () => {
+  it("refreshes the order settlement action after manual receipt approval", async () => {
+    let approved = false;
+    mocks.query = "tab=financial";
+    mocks.request.mockImplementation(async (path: string) => {
+      if (path === "/admin/reservations/37") return { ...item, bookingSessionId: 9, bookingSessionCode: "O-9",
+        linkedReservationCount: 2, status: approved ? "Confirmed" : "ApprovedAwaitingPayment",
+        remainingAmount: approved ? 0 : 5_000_000, paidAmount: approved ? 5_000_000 : 0, isPaymentEligible: false };
+      if (path === "/admin/manual-payments/orders/9") return { sessionCode: "O-9", currency: "IRR",
+        totalAmount: 10_000_000, remainingAmount: approved ? 0 : 5_000_000,
+        canSettle: false, unavailableReason: approved ? "سفارش تسویه شده است." : "رسید در انتظار بررسی است." };
+      if (path === "/admin/manual-payments/reservation/37") return [{ paymentId: 41, reservationId: 37,
+        amount: 5_000_000, currency: "IRR", status: approved ? "Successful" : "Pending",
+        verificationStatus: approved ? "Approved" : "PendingVerification", method: "BankTransfer",
+        paymentDate: "2030-01-01", submittedAtUtc: "2030-01-01T12:00:00Z" }];
+      if (path === "/admin/manual-payments/41/approve") { approved = true; return { reservationStatus: "Confirmed" }; }
+      return [];
+    });
+    render(<DetailsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "تأیید پرداخت" }));
+    const confirmation = await screen.findByRole("alertdialog", { name: "تأیید پرداخت دستی" });
+    fireEvent.click(within(confirmation).getByRole("button", { name: "تأیید پرداخت" }));
+    await screen.findByText("سفارش تسویه شده است.");
+    expect(screen.queryByRole("button", { name: "ثبت دریافت کل ماندهٔ سفارش" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "ثبت دریافت برای این رزرو" })).toBeNull();
+  });
+
+  it("refreshes a verified external payment on window focus without a page reload", async () => {
+    let paid = false;
+    mocks.request.mockImplementation(async (path: string) => {
+      if (path === "/admin/reservations/37") return { ...item, status: paid ? "Confirmed" : "ApprovedAwaitingPayment",
+        paidAmount: paid ? 5_000_000 : 0, remainingAmount: paid ? 0 : 5_000_000, isPaymentEligible: !paid };
+      return [];
+    });
+    render(<DetailsPage />);
+    await screen.findByRole("button", { name: "ثبت دریافت برای این رزرو" });
+    paid = true;
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "ثبت دریافت برای این رزرو" })).toBeNull());
+    expect(mocks.router.push).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.id = "37"; mocks.query = "";

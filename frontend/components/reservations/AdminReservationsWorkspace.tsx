@@ -378,6 +378,43 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
   }, [canManagePayments]);
 
   useEffect(() => {
+    const awaitingPayment = selectedReservationState?.status === "ApprovedAwaitingPayment";
+    const confirmedManualOrder = selectedReservationState?.status === "Confirmed" &&
+      selectedReservationState.source === "AdminCreated" && Boolean(selectedReservationState.bookingSessionId);
+    if (!isDetailsPage || !canReadAdmin || (!awaitingPayment && !confirmedManualOrder)) return;
+    const id = selectedReservationState.reservationId ?? selectedReservationState.id;
+    if (!id) return;
+    let active = true;
+    let inFlight = false;
+    const refresh = async () => {
+      if (inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
+      const requestId = ++detailsRequestRef.current;
+      try {
+        const [details, payments] = await Promise.all([
+          apiRequest<ReservationTableItem>(`/admin/reservations/${id}`),
+          canManagePayments ? apiRequest<AdminManualPayment[]>(`/admin/manual-payments/reservation/${id}`) : Promise.resolve([]),
+        ]);
+        if (active && detailsRequestRef.current === requestId) {
+          setSelectedReservation(details);
+          setManualPayments(payments);
+        }
+      } catch { /* Keep the last authoritative result; existing explicit refresh remains available. */ }
+      finally { inFlight = false; }
+    };
+    const interval = window.setInterval(() => void refresh(), 15_000);
+    const onVisible = () => { void refresh(); };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      active = false; window.clearInterval(interval);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [isDetailsPage, canReadAdmin, canManagePayments, selectedReservationState?.status, selectedReservationState?.source,
+    selectedReservationState?.bookingSessionId, selectedReservationState?.reservationId, selectedReservationState?.id]);
+
+  useEffect(() => {
     if (!isDetailsPage || !canReadAdmin) return;
     setSelectedReservation(null);
     if (!Number.isSafeInteger(reservationId) || reservationId! <= 0) {
@@ -451,12 +488,14 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
   }
 
   async function refreshReservationAndPayments(reservationId: number) {
+    const requestId = ++detailsRequestRef.current;
     const [details, payments] = await Promise.all([
       apiRequest<ReservationTableItem>(`/admin/reservations/${reservationId}`),
       apiRequest<AdminManualPayment[]>(
         `/admin/manual-payments/reservation/${reservationId}`,
       ),
     ]);
+    if (detailsRequestRef.current !== requestId) return;
     setSelectedReservation(details);
     setManualPayments(payments);
     setReviewQueueRefresh(value => value + 1);
