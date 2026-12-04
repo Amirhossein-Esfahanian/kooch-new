@@ -42,6 +42,36 @@ describe("Admin Guest nationality identity", () => {
     expect(payload).toMatchObject({ nationality: "ایران", nationalCode: "۱۲۳۴۵۶۷۸۹۱", passportNumber: null });
   });
 
+  it.each(["۰۰۱۲۳۴۵۶۷۹", "٠٠١٢٣٤٥٦٧٩", "001-234 5679"])("accepts valid national codes without losing leading zeros: %s", async nationalCode => {
+    render(<GuestManagement />);
+    fireEvent.click(await screen.findByRole("button", { name: "افزودن مهمان" }));
+    const dialog = await screen.findByRole("dialog", { name: "افزودن مهمان" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /^نام\*/ }), { target: { value: "مهمان" } });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "موبایل" }), { target: { value: "09120000001" } });
+    fireEvent.change(within(dialog).getByLabelText(/کد ملی/), { target: { value: nationalCode } });
+    fireEvent.submit(dialog.querySelector("#guest-management-form")!);
+    await waitFor(() => expect(mocks.api).toHaveBeenCalledWith("/admin/guests", expect.objectContaining({ method: "POST" })));
+    const payload = JSON.parse(String(mocks.api.mock.calls.find(([, init]) => init?.method === "POST")?.[1].body));
+    expect(payload.nationalCode).toBe(nationalCode);
+  });
+
+  it.each(["1234567890", "1111111111", "۱۲۳۴۵۶۷۸۹", "12345678A1"])("shows the shared field error and sends no request for invalid national code: %s", async nationalCode => {
+    render(<GuestManagement />);
+    fireEvent.click(await screen.findByRole("button", { name: "افزودن مهمان" }));
+    const dialog = await screen.findByRole("dialog", { name: "افزودن مهمان" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /^نام\*/ }), { target: { value: "مهمان" } });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "موبایل" }), { target: { value: "09120000001" } });
+    const input = within(dialog).getByLabelText(/کد ملی/);
+    fireEvent.change(input, { target: { value: nationalCode } });
+    fireEvent.submit(dialog.querySelector("#guest-management-form")!);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    const error = within(dialog).getByRole("alert");
+    expect(input.getAttribute("aria-describedby")).toContain(error.id);
+    expect(mocks.api.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    fireEvent.change(within(dialog).getByRole("combobox", { name: /نوع هویت/ }), { target: { value: "Foreign" } });
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
   it("hydrates foreign identity, switches immediately, and excludes hidden identifier", async () => {
     render(<GuestManagement />);
     fireEvent.click(await screen.findByRole("button", { name: "ویرایش" }));

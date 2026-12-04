@@ -3,6 +3,7 @@
 import { useAnchoredPopover } from "@/lib/use-anchored-popover";
 import { formatLocalizedAmount, normalizeLocalizedAmount } from "@/lib/localized-amount";
 import { numberToPersianWords } from "@/lib/number-to-persian-words";
+import { toPersianDigits } from "@/lib/persian-digits";
 import { KoochAmountInWords } from "@/components/KoochAmountInWords";
 
 import {
@@ -21,6 +22,7 @@ import {
   type LabelHTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
+  type SyntheticEvent,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from "react";
@@ -74,6 +76,61 @@ function resolveAriaInvalid(
 const controlClass =
   "kooch-form-control flex w-full transition disabled:opacity-50";
 
+type NativeFormControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
+// Translate the browser's existing constraint result, without adding validation rules.
+function nativeConstraintMessage(control: NativeFormControl) {
+  const validity = control.validity;
+  if (validity.valueMissing) return "این فیلد الزامی است.";
+  if (validity.typeMismatch) {
+    return control instanceof HTMLInputElement && control.type === "email"
+      ? "ایمیل واردشده معتبر نیست." : "نشانی واردشده معتبر نیست.";
+  }
+  if (validity.tooShort && "minLength" in control) return `حداقل ${toPersianDigits(control.minLength)} نویسه وارد کنید.`;
+  if (validity.tooLong && "maxLength" in control) return `حداکثر ${toPersianDigits(control.maxLength)} نویسه وارد کنید.`;
+  if (validity.rangeUnderflow && control instanceof HTMLInputElement) return `مقدار باید حداقل ${toPersianDigits(control.min)} باشد.`;
+  if (validity.rangeOverflow && control instanceof HTMLInputElement) return `مقدار باید حداکثر ${toPersianDigits(control.max)} باشد.`;
+  if (validity.badInput) return "یک عدد معتبر وارد کنید.";
+  if (validity.stepMismatch) return "مقدار واردشده با گام مجاز این فیلد سازگار نیست.";
+  if (validity.patternMismatch) return "قالب مقدار واردشده معتبر نیست.";
+  return "";
+}
+
+type NativeConstraints = Pick<InputHTMLAttributes<HTMLInputElement>,
+  "value" | "defaultValue" | "type" | "required" | "disabled" | "readOnly" | "minLength" | "maxLength" | "min" | "max" | "step" | "pattern">;
+
+function useNativeConstraintMessage<T extends NativeFormControl>(constraints: NativeConstraints) {
+  const localized = useRef<{ control: T; message: string; clear: () => void } | null>(null);
+  function clear() {
+    const previous = localized.current;
+    if (previous) {
+      if (previous.control.validationMessage === previous.message) previous.control.setCustomValidity("");
+      previous.control.form?.removeEventListener("reset", previous.clear);
+    }
+    localized.current = null;
+  }
+  useEffect(() => { clear(); }, [constraints.value, constraints.defaultValue, constraints.type,
+    constraints.required, constraints.disabled, constraints.readOnly, constraints.minLength,
+    constraints.maxLength, constraints.min, constraints.max, constraints.step, constraints.pattern]);
+  useEffect(() => clear, []);
+
+  return {
+    clear,
+    onInvalid(event: SyntheticEvent<T>) {
+      const control = event.currentTarget;
+      clear();
+      // Do not replace a caller-owned custom validation message.
+      if (control.validity.customError) return;
+      const message = nativeConstraintMessage(control);
+      if (message) {
+        control.setCustomValidity(message);
+        localized.current = { control, message, clear };
+        control.form?.addEventListener("reset", clear);
+      }
+    },
+  };
+}
+
 export type KoochInputProps = InputHTMLAttributes<HTMLInputElement> &
   InvalidStateProps & {
     className?: string;
@@ -85,6 +142,9 @@ export const KoochInput = forwardRef<HTMLInputElement, KoochInputProps>(
     {
       selectOnFocus = false,
       onFocus,
+      onInvalid,
+      onInput,
+      onChange,
       className = "",
       error,
       id,
@@ -95,9 +155,13 @@ export const KoochInput = forwardRef<HTMLInputElement, KoochInputProps>(
     ref,
   ) {
     const generatedId = useId();
+    const constraintMessage = useNativeConstraintMessage<HTMLInputElement>(props);
 
     return (
       <input
+        onInvalid={event => { onInvalid?.(event); constraintMessage.onInvalid(event); }}
+        onInput={event => { constraintMessage.clear(); onInput?.(event); }}
+        onChange={event => { constraintMessage.clear(); onChange?.(event); }}
         onFocus={(event) => {
           if (selectOnFocus) {
             event.currentTarget.select();
@@ -151,15 +215,22 @@ export function KoochSelect({
   className = "",
   error,
   id,
+  onInvalid,
+  onInput,
+  onChange,
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
   ...props
 }: KoochSelectProps) {
   const generatedId = useId();
+  const constraintMessage = useNativeConstraintMessage<HTMLSelectElement>(props);
 
   return (
     <div className="relative w-full">
       <select
+        onInvalid={event => { onInvalid?.(event); constraintMessage.onInvalid(event); }}
+        onInput={event => { constraintMessage.clear(); onInput?.(event); }}
+        onChange={event => { constraintMessage.clear(); onChange?.(event); }}
         aria-describedby={ariaDescribedBy}
         aria-invalid={resolveAriaInvalid(error, ariaInvalid)}
         className={joinClasses(
@@ -203,15 +274,22 @@ export function KoochTextarea({
   className = "",
   error,
   id,
+  onInvalid,
+  onInput,
+  onChange,
   rows = 4,
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
   ...props
 }: KoochTextareaProps) {
   const generatedId = useId();
+  const constraintMessage = useNativeConstraintMessage<HTMLTextAreaElement>(props);
 
   return (
     <textarea
+      onInvalid={event => { onInvalid?.(event); constraintMessage.onInvalid(event); }}
+      onInput={event => { constraintMessage.clear(); onInput?.(event); }}
+      onChange={event => { constraintMessage.clear(); onChange?.(event); }}
       aria-describedby={ariaDescribedBy}
       aria-invalid={resolveAriaInvalid(error, ariaInvalid)}
       className={joinClasses(

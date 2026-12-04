@@ -25,6 +25,7 @@ import {
   KoochTableRow,
 } from "@/components/KoochTable";
 import { apiRequest } from "@/lib/owner-api";
+import { validateIranianNationalCode } from "@/lib/iran-national-code";
 import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
 import { formatDateTime } from "@/lib/account-reservations";
 
@@ -176,6 +177,7 @@ export function GuestManagement() {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [form, setForm] = useState<GuestForm>(emptyForm);
+  const [nationalCodeError, setNationalCodeError] = useState("");
   const [walletGuest, setWalletGuest] = useState<GuestResponse | null>(null);
   const walletUserId = walletGuest?.userId ?? null;
   const [walletBalances, setWalletBalances] = useState<AdminWalletBalance[]>([]);
@@ -248,20 +250,24 @@ export function GuestManagement() {
   }, [basePath]);
 
   function openCreateDialog() {
+    setNationalCodeError("");
     setForm(emptyForm);
     setDialogOpen(true);
   }
 
   function openEditDialog(guest: GuestResponse) {
+    setNationalCodeError("");
     setForm(toForm(guest));
     setDialogOpen(true);
   }
 
   function updateForm(field: keyof GuestForm, value: string) {
+    if (field === "nationalCode") setNationalCodeError("");
     setForm((current) => ({ ...current, [field]: value }));
   }
 
   function setIdentityMode(identityMode: GuestForm["identityMode"]) {
+    setNationalCodeError("");
     setForm((current) => ({
       ...current,
       identityMode,
@@ -289,9 +295,13 @@ export function GuestManagement() {
       return;
     }
 
-    if (form.identityMode === "Iranian" && !form.nationalCode.trim()) {
-      toast.error("کد ملی مهمان ایرانی الزامی است.");
-      return;
+    if (form.identityMode === "Iranian") {
+      const identityError = validateIranianNationalCode(form.nationalCode);
+      setNationalCodeError(identityError);
+      if (identityError) {
+        toast.error(identityError);
+        return;
+      }
     }
     if (form.identityMode === "Foreign" && (!form.nationality.trim() || !form.passportNumber.trim())) {
       toast.error("کشور تابعیت و شماره پاسپورت مهمان خارجی الزامی است.");
@@ -485,7 +495,7 @@ export function GuestManagement() {
                 </KoochSelect>
               </KoochField>
               {form.identityMode === "Iranian" ? (
-                <KoochField label="کد ملی" required>
+                <KoochField label="کد ملی" required error={nationalCodeError}>
                   <KoochInput inputMode="numeric" required onChange={(event) => updateForm("nationalCode", event.target.value)} value={form.nationalCode} />
                 </KoochField>
               ) : (
