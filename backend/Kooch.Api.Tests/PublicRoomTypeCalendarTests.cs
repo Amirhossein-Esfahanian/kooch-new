@@ -60,11 +60,10 @@ public sealed class PublicRoomTypeCalendarTests
         AvailabilityStatus configuredStatus, int configuredCount, AvailabilityStatus expectedStatus)
     {
         await using var db = await CreateContextAsync();
-        db.Availabilities.Add(new Availability
-        {
-            RoomTypeId = 10, Date = FirstDay, AvailableCount = configuredCount,
-            Status = configuredStatus, IsClosed = configuredStatus == AvailabilityStatus.Unavailable
-        });
+        var day = await db.Availabilities.SingleAsync(row => row.RoomTypeId == 10 && row.Date == FirstDay);
+        day.AvailableCount = configuredCount;
+        day.Status = configuredStatus;
+        day.IsClosed = configuredStatus == AvailabilityStatus.Unavailable;
         await db.SaveChangesAsync();
 
         var result = await Service(db).GetAsync("public-property", 10, FirstDay, FirstDay);
@@ -139,6 +138,20 @@ public sealed class PublicRoomTypeCalendarTests
     private static PublicRoomTypeCalendarService Service(KoochDbContext db) =>
         new(db, new EffectiveAvailabilityService(db));
 
+    [Fact]
+    public async Task PublicCalendar_MissingInventoryIsZeroAndReadsDoNotInitializeIt()
+    {
+        await using var db = await CreateContextAsync();
+        db.Availabilities.RemoveRange(db.Availabilities.Where(row => row.Date == FirstDay));
+        await db.SaveChangesAsync();
+        var result = await Service(db).GetAsync("public-property", 10, FirstDay, FirstDay.AddDays(1));
+        Assert.NotNull(result);
+        Assert.Equal(0, result.Days[0].AvailableUnits);
+        Assert.Equal(AvailabilityStatus.Unavailable, result.Days[0].AvailabilityStatus);
+        Assert.Equal(2, result.Days[1].AvailableUnits);
+        Assert.Single(db.Availabilities);
+    }
+
     private static async Task<KoochDbContext> CreateContextAsync()
     {
         var options = new DbContextOptionsBuilder<KoochDbContext>()
@@ -153,6 +166,9 @@ public sealed class PublicRoomTypeCalendarTests
             Id = 10, PropertyId = 1, Name = "Room", Slug = "room",
             IsActive = true, TotalInventory = 2, BasePrice = 999
         });
+        foreach (var date in new[] { FirstDay, FirstDay.AddDays(1) })
+            db.Availabilities.Add(new Availability { RoomTypeId = 10, Date = date,
+                AvailableCount = 2, Status = AvailabilityStatus.Available });
         await db.SaveChangesAsync();
         return db;
     }

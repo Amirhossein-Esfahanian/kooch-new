@@ -10,6 +10,36 @@ namespace Kooch.Api.Tests;
 public sealed partial class AdminManualBookingTests
 {
     [Theory]
+    [InlineData(InventoryMode.NamedRooms)]
+    [InlineData(InventoryMode.TypeBasedInventory)]
+    public async Task Create_RequiresExplicitInventoryForEveryNightWithoutPartialWrites(InventoryMode mode)
+    {
+        await using var h = await Setup();
+        (await h.DbContext.RoomTypes.FindAsync(20))!.InventoryMode = mode;
+        var missingDate = h.CheckOut.AddDays(-1);
+        h.DbContext.Availabilities.RemoveRange(h.DbContext.Availabilities.Where(row => row.Date == missingDate));
+        await h.DbContext.SaveChangesAsync();
+        var request = Request(h, 2);
+        if (mode == InventoryMode.TypeBasedInventory)
+        {
+            request.RoomIds = []; request.RoomId = 0;
+            request.RoomTypeSelections = [new() { RoomTypeId = 20, Quantity = 2 }];
+        }
+        await Assert.ThrowsAsync<InvalidOperationException>(() => h.Service.CreateAsync(request, h.SuperAdmin));
+        Assert.Empty(h.DbContext.BookingSessions); Assert.Empty(h.DbContext.Reservations);
+        h.DbContext.Availabilities.Add(new Availability { RoomTypeId = 20, Date = missingDate,
+            AvailableCount = 3, Status = AvailabilityStatus.OnRequest });
+        await h.DbContext.SaveChangesAsync();
+        var created = await h.Service.CreateAsync(request, h.SuperAdmin);
+        Assert.Equal(2, created.Reservations.Count);
+        Assert.All(await h.DbContext.Reservations.ToListAsync(), row => {
+            Assert.Equal(20, row.RoomTypeId);
+            Assert.Equal(mode == InventoryMode.TypeBasedInventory, row.RoomId is null);
+        });
+        Assert.All(await h.DbContext.Availabilities.ToListAsync(), row => Assert.Equal(3, row.AvailableCount));
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(3)]
     public async Task Create_PersistsOneManualOrderWithEveryRoomAndAuthoritativeAmounts(int count)

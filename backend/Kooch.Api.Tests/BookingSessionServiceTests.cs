@@ -16,6 +16,33 @@ namespace Kooch.Api.Tests;
 
 public sealed partial class BookingSessionServiceTests
 {
+    [Theory]
+    [InlineData(InventoryMode.NamedRooms)]
+    [InlineData(InventoryMode.TypeBasedInventory)]
+    public async Task ExplicitInventoryIsRequiredForEveryOccupiedNightBeforeOnlineCreation(InventoryMode mode)
+    {
+        await using var harness = await BookingSessionTestHarness.CreateAsync();
+        await using (var setup = harness.CreateContext())
+        {
+            (await setup.RoomTypes.SingleAsync(row => row.Id == 10)).InventoryMode = mode;
+            setup.Availabilities.Add(new Availability { RoomTypeId = 10, Date = new(2035, 2, 1),
+                AvailableCount = 2, Status = AvailabilityStatus.Available });
+            await setup.SaveChangesAsync();
+        }
+        var request = CreateRequest(CreateItem(10, mode == InventoryMode.NamedRooms ? 100 : null));
+        await using (var blocked = harness.CreateService())
+            await Assert.ThrowsAsync<InvalidOperationException>(() => blocked.Service.CreateAsync(request));
+        await using (var setup = harness.CreateContext())
+        {
+            Assert.Empty(setup.BookingSessions); Assert.Empty(setup.Reservations);
+            setup.Availabilities.Add(new Availability { RoomTypeId = 10, Date = new(2035, 2, 2),
+                AvailableCount = 2, Status = AvailabilityStatus.Available });
+            await setup.SaveChangesAsync();
+        }
+        await using var allowed = harness.CreateService();
+        Assert.Single((await allowed.Service.CreateAsync(request)).Reservations);
+    }
+
     [Fact]
     public async Task OneItem_CreatesOneSessionAndOneIndependentReservation()
     {

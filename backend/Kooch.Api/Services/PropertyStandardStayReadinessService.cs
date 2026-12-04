@@ -43,9 +43,8 @@ public sealed class PropertyStandardStayReadinessService(KoochDbContext dbContex
             })
             .ToDictionaryAsync(row => (row.RoomTypeId, row.Date), cancellationToken);
 
-        // A missing daily row inherits the RoomType inventory and Available status.
         bool IsConfiguredAvailable(int roomTypeId, DateOnly date) =>
-            !availabilityRows.TryGetValue((roomTypeId, date), out var row) ||
+            availabilityRows.TryGetValue((roomTypeId, date), out var row) &&
             (!row.IsClosed && row.AvailableCount >= 1 &&
              row.Status is AvailabilityStatus.Available or AvailabilityStatus.OnRequest);
 

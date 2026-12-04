@@ -12,6 +12,25 @@ namespace Kooch.Api.Tests;
 
 public sealed partial class PublicBookingOptionsTests
 {
+    [Theory]
+    [InlineData(InventoryMode.NamedRooms)]
+    [InlineData(InventoryMode.TypeBasedInventory)]
+    public async Task PublicOptions_RequireExplicitInventoryDespiteConfiguredPriceAndPhysicalCount(InventoryMode mode)
+    {
+        await using var context = await CreatePricedContextAsync();
+        (await context.RoomTypes.SingleAsync(row => row.Id == 10)).InventoryMode = mode;
+        context.Availabilities.RemoveRange(context.Availabilities);
+        await context.SaveChangesAsync();
+        var service = AuthoritativeService(context);
+        Assert.Empty((await service.GetAsync("public-property", new(2035, 2, 1), new(2035, 2, 3), 1, 0, [])).RoomTypes);
+        foreach (var date in new[] { new DateOnly(2035, 2, 1), new DateOnly(2035, 2, 2) })
+            context.Availabilities.Add(new Availability { RoomTypeId = 10, Date = date, AvailableCount = 2,
+                Status = AvailabilityStatus.Available });
+        await context.SaveChangesAsync();
+        Assert.Contains((await service.GetAsync("public-property", new(2035, 2, 1), new(2035, 2, 3), 1, 0, [])).RoomTypes,
+            option => option.RoomTypeId == 10);
+    }
+
     [Fact]
     public async Task Options_UseEffectiveRangeAvailabilityPricingAndNamedRooms()
     {

@@ -10,6 +10,18 @@ namespace Kooch.Api.Tests;
 
 public sealed partial class DatedPropertySearchPricingTests
 {
+    [Fact]
+    public async Task DatedSearch_RequiresExplicitSellableInventoryForEveryNight()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        Assert.Empty(await fixture.FindAsync());
+        for (var date = CheckIn; date < CheckOut; date = date.AddDays(1))
+            fixture.Db.Availabilities.Add(new Availability { RoomTypeId = 10, Date = date,
+                AvailableCount = 2, Status = AvailabilityStatus.Available });
+        await fixture.Db.SaveChangesAsync();
+        Assert.NotNull(Assert.Single(await fixture.FindAsync()).StartingPrice);
+    }
+
     private static readonly DateOnly CheckIn = new(2035, 2, 1);
     private static readonly DateOnly CheckOut = new(2035, 2, 3);
 

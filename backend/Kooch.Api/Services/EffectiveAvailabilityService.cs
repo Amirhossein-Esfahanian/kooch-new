@@ -59,7 +59,7 @@ public sealed class EffectiveAvailabilityService(KoochDbContext dbContext) : IEf
             for (var date = checkInDate; date < checkOutDate; date = date.AddDays(1))
             {
                 availabilityRows.TryGetValue((roomType.Id, date), out var configured);
-                var configuredCapacity = configured?.AvailableCount ?? Math.Max(0, roomType.TotalInventory);
+                var configuredCapacity = configured?.AvailableCount ?? 0;
                 var configuredStatus = configured?.Status ??
                                        (configuredCapacity > 0
                                            ? AvailabilityStatus.Available

@@ -25,7 +25,7 @@ public sealed class OwnerPropertyDailyInventorySummaryTests
     public async Task AggregatesOnlyActivePropertyTypesAndSeparatesCalendarModes()
     {
         await using var fixture = await Fixture.CreateAsync();
-        fixture.RoomType(10, 1, 10); // No daily row and no prices: default capacity still applies.
+        fixture.RoomType(10, 1, 10); // No daily row: physical stock is not sellable capacity.
         fixture.RoomType(11, 1, 8);
         fixture.RoomType(12, 1, 6);
         fixture.RoomType(13, 1, 5);
@@ -47,13 +47,13 @@ public sealed class OwnerPropertyDailyInventorySummaryTests
 
         Assert.Equal(1, response.PropertyId);
         Assert.Equal(Today, response.BusinessDate);
-        Assert.Equal(19, response.ConfiguredUnits);
-        Assert.Equal(14, response.EligibleConfiguredUnits);
+        Assert.Equal(9, response.ConfiguredUnits);
+        Assert.Equal(4, response.EligibleConfiguredUnits);
         Assert.Equal(4, response.ReservedAllocatedUnits);
-        Assert.Equal(12, response.RemainingUnits);
-        Assert.Equal(9, response.AvailableModeRemainingUnits);
+        Assert.Equal(3, response.RemainingUnits);
+        Assert.Equal(0, response.AvailableModeRemainingUnits);
         Assert.Equal(3, response.OnRequestRemainingUnits);
-        Assert.Equal(2, response.BlockedRoomTypeCount);
+        Assert.Equal(3, response.BlockedRoomTypeCount);
     }
 
     [Theory]
@@ -121,6 +121,7 @@ public sealed class OwnerPropertyDailyInventorySummaryTests
     {
         await using var fixture = await Fixture.CreateAsync();
         fixture.RoomType(10, 1, 10);
+        fixture.Day(10, 10, AvailabilityStatus.Available);
         fixture.Reservation(10, ReservationStatus.Paid, Today, Today.AddDays(1));
         fixture.Reservation(10, ReservationStatus.Confirmed, Today.AddDays(-2), Today.AddDays(2));
         fixture.Reservation(10, ReservationStatus.Paid, Today.AddDays(-1), Today);
@@ -138,6 +139,7 @@ public sealed class OwnerPropertyDailyInventorySummaryTests
     {
         await using var fixture = await Fixture.CreateAsync();
         fixture.RoomType(10, 1, 1);
+        fixture.Day(10, 1, AvailabilityStatus.Available);
         fixture.Reservation(10, ReservationStatus.Confirmed);
         fixture.Reservation(10, ReservationStatus.Paid);
         await fixture.Context.SaveChangesAsync();
@@ -158,6 +160,8 @@ public sealed class OwnerPropertyDailyInventorySummaryTests
         var legacy = fixture.RoomType(10, 1, 4);
         legacy.InventoryMode = InventoryMode.NamedRooms;
         fixture.RoomType(11, 1, 3);
+        fixture.Day(10, 4, AvailabilityStatus.Available);
+        fixture.Day(11, 3, AvailabilityStatus.Available);
         fixture.Context.Rooms.Add(new Room { Id = 100, RoomTypeId = 10, Name = "Only named room", IsActive = true });
         fixture.Reservation(10, ReservationStatus.Confirmed).RoomId = 100;
         fixture.Reservation(11, ReservationStatus.Paid);
@@ -241,6 +245,7 @@ public sealed class OwnerPropertyDailyInventorySummaryTests
         await using var fixture = await Fixture.CreateAsync();
         fixture.RoomType(10, 1, 2);
         fixture.RoomType(20, 2, 50);
+        fixture.Day(10, 2, AvailabilityStatus.Available);
         fixture.Context.Users.Add(new User { Id = 7, Role = UserRole.Client, IsActive = true });
         var membership = new UserPropertyAccess
         {
@@ -403,6 +408,9 @@ public sealed class OwnerPropertyDailyInventorySummaryTests
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+            foreach (var property in modelBuilder.Model.GetEntityTypes().SelectMany(type => type.GetProperties())
+                         .Where(property => property.GetColumnType() == "nvarchar(max)"))
+                property.SetColumnType("TEXT");
             modelBuilder.Entity<Reservation>().Property(row => row.RowVersion).ValueGeneratedNever();
             modelBuilder.Entity<Availability>().Property(row => row.RowVersion).ValueGeneratedNever();
         }

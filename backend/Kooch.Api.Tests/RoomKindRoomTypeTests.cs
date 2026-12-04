@@ -132,6 +132,10 @@ public sealed class RoomKindRoomTypeTests
         Assert.Equal(RoomKind.Twin, persisted.RoomKind);
         Assert.Equal(InventoryMode.TypeBasedInventory, persisted.InventoryMode);
         Assert.Equal("Test room type", persisted.Name);
+        Assert.Empty(context.Availabilities);
+        Assert.All((await new EffectiveAvailabilityService(context).GetRangeAsync([created.Id],
+            new DateOnly(2035, 2, 1), new DateOnly(2035, 2, 3)))[created.Id].Nights.Values,
+            night => Assert.Equal(0, night.RemainingCapacity));
 
         var updated = await service.UpdateRoomTypeAsync(
             1,

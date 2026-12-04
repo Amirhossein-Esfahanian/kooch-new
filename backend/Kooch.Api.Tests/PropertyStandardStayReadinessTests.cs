@@ -21,6 +21,7 @@ public sealed class PropertyStandardStayReadinessTests
         await using var db = CreateContext();
         await SeedAsync(db);
         if (addDailyPrice) AddPrice(db, 10, Today, guestType, amount);
+        AddAvailability(db, 10, Today);
         await db.SaveChangesAsync();
 
         var result = await EvaluateAsync(db);
@@ -30,7 +31,7 @@ public sealed class PropertyStandardStayReadinessTests
     }
 
     [Fact]
-    public async Task MissingAvailabilityInheritsRoomTypeInventory()
+    public async Task MissingAvailabilityIsNotSellableDespitePhysicalInventoryAndPricing()
     {
         await using var db = CreateContext();
         await SeedAsync(db);
@@ -39,8 +40,8 @@ public sealed class PropertyStandardStayReadinessTests
 
         var result = await EvaluateAsync(db);
 
-        Assert.True(result.HasValidConfiguredAvailability);
-        Assert.True(result.HasJointStandardStay);
+        Assert.False(result.HasValidConfiguredAvailability);
+        Assert.False(result.HasJointStandardStay);
         Assert.Empty(db.Availabilities);
     }
 
@@ -79,6 +80,7 @@ public sealed class PropertyStandardStayReadinessTests
             Id = 20, PropertyId = 100, Name = "Second", Slug = "second",
             IsActive = true, MaxAdults = 2, TotalInventory = 1
         });
+        AddAvailability(db, 20, Today);
         AddPrice(db, 10, Today);
         db.Availabilities.Add(new Availability
         {
@@ -144,6 +146,7 @@ public sealed class PropertyStandardStayReadinessTests
         await using var db = CreateContext();
         await SeedAsync(db);
         AddPrice(db, 10, Today);
+        AddAvailability(db, 10, Today);
         db.Reservations.Add(new Reservation
         {
             ClientId = 1, PropertyId = 100, RoomTypeId = 10,
@@ -189,6 +192,7 @@ public sealed class PropertyStandardStayReadinessTests
         await using var db = CreateContext();
         await SeedAsync(db);
         AddPrice(db, 10, Today.AddDays(offset));
+        AddAvailability(db, 10, Today.AddDays(offset));
         await db.SaveChangesAsync();
 
         var result = await EvaluateAsync(db);
@@ -226,6 +230,10 @@ public sealed class PropertyStandardStayReadinessTests
 
     private static Task<PropertyStandardStayReadiness> EvaluateAsync(KoochDbContext db) =>
         new PropertyStandardStayReadinessService(db).EvaluateAsync(100, Today);
+
+    private static void AddAvailability(KoochDbContext db, int roomTypeId, DateOnly date) =>
+        db.Availabilities.Add(new Availability { RoomTypeId = roomTypeId, Date = date,
+            AvailableCount = 1, Status = AvailabilityStatus.Available });
 
     private static void AddPrice(KoochDbContext db, int roomTypeId, DateOnly date,
         PricingGuestType guestType = PricingGuestType.Iranian, decimal amount = 100) =>
