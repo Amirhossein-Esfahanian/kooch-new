@@ -6,8 +6,8 @@ import { ApiRequestError } from "@/lib/owner-api";
 import type { ReservationTableItem } from "@/components/reservations/ReservationTable";
 
 vi.mock("@/lib/currency", () => ({
-  formatCurrency: (value?: number | null, options?: { showCurrency?: boolean }) => options?.showCurrency === false ? `${value ?? 0}` : `${value ?? 0} واحد`,
-  useSiteCurrencyLabel: () => "واحد",
+  formatCurrency: (value?: number | null, options?: { showCurrency?: boolean; currencyLabel?: string }) => options?.showCurrency === false ? `${value ?? 0}` : `${value ?? 0} ${options?.currencyLabel ?? "واحد"}`,
+  useSiteCurrencyLabel: (snapshot?: string | null) => snapshot?.trim() || "واحد",
 }));
 
 vi.mock("@/components/KoochDatePicker", () => ({
@@ -260,8 +260,11 @@ describe("Admin reservation cancellation financial UI", () => {
     expect(guest.querySelector("dd")?.textContent).toBe(expected);
   });
 
-  it.each(["IRR", "USD"])("shows the actual %s table currency once and keeps zero distinct from unknown", async currency => {
-    renderDialog({ onCancel: vi.fn(), reservation: reservation({ currency: "EUR", cancellationFinancial: {
+  it.each([
+    { currency: "IRR", currencyLabel: "ریال" },
+    { currency: "USD", currencyLabel: "عنوان ذخیره‌شده" },
+  ])("shows the saved $currencyLabel table title for $currency once and keeps zero distinct from unknown", async ({ currency, currencyLabel }) => {
+    renderDialog({ onCancel: vi.fn(), reservation: reservation({ currency: "EUR", currencyLabel, cancellationFinancial: {
       ...financial, currency, mode: "ManualOverride", guestRefundAmount: 0,
       finalPropertyShare: 1000, finalKoochShare: 0,
       funding: { ...funding, walletAmount: 0 },
@@ -269,13 +272,14 @@ describe("Admin reservation cancellation financial UI", () => {
     await openCancellation();
     const amount = screen.getByTestId("cancellation-refund-amount");
     expect(amount.tagName).toBe("STRONG");
-    expect(amount.textContent).toBe("۰ واحد");
+    expect(amount.textContent).toBe(`۰ ${currencyLabel}`);
     fireEvent.click(screen.getByRole("button", { name: "مشاهدهٔ جزئیات" }));
-    const label = `واحد مبالغ: ${currency === "IRR" ? "ریال" : currency}`;
+    const label = `واحد مبالغ: ${currencyLabel}`;
     expect(screen.getAllByText(label)).toHaveLength(1);
     const table = screen.getByRole("table", { name: "جزئیات تخصیص منابع پرداخت" });
     expect(within(table).getAllByText("۰")).toHaveLength(9);
     expect(within(table).queryByText(/واحد|ریال|USD|EUR/)).toBeNull();
+    expect(within(table).queryByText(currencyLabel)).toBeNull();
   });
 
   it("labels the two editor sections and preserves a collapsed financial note without submitting", async () => {
@@ -326,7 +330,7 @@ describe("Admin reservation cancellation financial UI", () => {
 
   it("collapses source details by default, expands a read-only table and does not infer a zero allocation", async () => {
     const onCancel = vi.fn();
-    renderDialog({ onCancel, reservation: reservation({ cancellationFinancial: { ...financial, funding } }) });
+    renderDialog({ onCancel, reservation: reservation({ currencyLabel: "ریال", cancellationFinancial: { ...financial, funding } }) });
     await openCancellation();
     const disclosure = screen.getByRole("button", { name: "مشاهدهٔ جزئیات" });
     expect(disclosure.getAttribute("aria-expanded")).toBe("false");
@@ -373,7 +377,7 @@ describe("Admin reservation cancellation financial UI", () => {
     expect(screen.getByTestId("cancellation-refund-amount").textContent).toBe("۰ واحد");
     expect(screen.getByLabelText(/توضیحات لغو/)).toHaveProperty("value", "درخواست مهمان");
     openFinancialEditor();
-    expect(screen.getByLabelText(/مبلغ بازپرداخت به مهمان/)).toHaveProperty("value", "0");
+    expect(screen.getByLabelText(/مبلغ بازپرداخت به مهمان/)).toHaveProperty("value", "۰");
     expect(screen.getByLabelText("یادداشت تصمیم مالی (اختیاری)")).toHaveProperty("value", "تصمیم اعمال‌شده");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onCancel).not.toHaveBeenCalled();
@@ -609,10 +613,10 @@ describe("Admin reservation cancellation financial UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "اعمال مبالغ" }));
     expect(screen.getByRole("dialog", { name: "ویرایش مبالغ لغو رزرو" })).toBeTruthy();
     expect(onCancel).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText(/مبلغ بازپرداخت به مهمان/), { target: { value: "500.25" } });
+    fireEvent.change(screen.getByLabelText(/مبلغ بازپرداخت به مهمان/), { target: { value: "۵۰۰٫۲۵" } });
     fireEvent.change(screen.getByLabelText(/سهم نهایی اقامتگاه/), { target: { value: "300" } });
     expect(screen.getByText("همهٔ مبالغ را تکمیل کنید؛ جمع تخصیص باید دقیقاً برابر مبلغ پرداخت‌شده باشد.")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(/سهم نهایی کوچ/), { target: { value: "199.75" } });
+    fireEvent.change(screen.getByLabelText(/سهم نهایی کوچ/), { target: { value: "١٩٩٫٧٥" } });
     openFinancialNote();
     fireEvent.change(screen.getByLabelText("یادداشت تصمیم مالی (اختیاری)"), { target: { value: "تصمیم مدیر" } });
     confirmCancellation();

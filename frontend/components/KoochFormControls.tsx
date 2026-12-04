@@ -1,6 +1,9 @@
 "use client";
 
 import { useAnchoredPopover } from "@/lib/use-anchored-popover";
+import { formatLocalizedAmount, normalizeLocalizedAmount } from "@/lib/localized-amount";
+import { numberToPersianWords } from "@/lib/number-to-persian-words";
+import { KoochAmountInWords } from "@/components/KoochAmountInWords";
 
 import {
   cloneElement,
@@ -114,6 +117,27 @@ export const KoochInput = forwardRef<HTMLInputElement, KoochInputProps>(
         {...props}
       />
     );
+  },
+);
+
+type KoochAmountInputProps = Omit<KoochInputProps, "type" | "value" | "defaultValue" | "onChange"> & {
+  value: string;
+  onValueChange: (value: string) => void;
+  currencyLabel: string;
+};
+
+export const KoochAmountInput = forwardRef<HTMLInputElement, KoochAmountInputProps>(
+  function KoochAmountInput({ value, onValueChange, currencyLabel, id, "aria-describedby": describedBy, ...props }, ref) {
+    const generatedId = useId();
+    const inputId = id ?? `kooch-amount-${generatedId}`;
+    const wordsId = numberToPersianWords(value) === null ? undefined : `${inputId}-words`;
+    return <div className="grid min-w-0 gap-1">
+      <KoochInput {...props} ref={ref} id={inputId} type="text" inputMode="decimal" dir="ltr"
+        aria-describedby={mergeAriaIds(describedBy, wordsId)}
+        value={formatLocalizedAmount(value, { preserveDecimals: true })}
+        onChange={event => onValueChange(normalizeLocalizedAmount(event.target.value))} />
+      <KoochAmountInWords id={wordsId} value={value} currencyLabel={currencyLabel} />
+    </div>;
   },
 );
 

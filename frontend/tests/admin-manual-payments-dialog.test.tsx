@@ -9,7 +9,7 @@ import type { ReservationTableItem } from "@/components/reservations/Reservation
 
 vi.mock("@/lib/currency", () => ({
   formatCurrency: (value?: number | null) => String(value ?? 0),
-  useSiteCurrencyLabel: () => "تومان",
+  useSiteCurrencyLabel: (snapshot?: string | null) => snapshot?.trim() || "تومان",
 }));
 
 const reservation: ReservationTableItem = {
@@ -68,7 +68,8 @@ describe("Admin manual payment reservation UI", () => {
     fireEvent.click(await screen.findByRole("button", { name: "ثبت پرداخت دستی" }));
 
     const createDialog = await screen.findByRole("dialog", { name: "ثبت پرداخت دستی" });
-    expect((within(createDialog).getByLabelText(/^مبلغ/) as HTMLInputElement).value).toBe("200000");
+    expect((within(createDialog).getByLabelText(/^مبلغ/) as HTMLInputElement).value).toBe("۲۰۰٬۰۰۰");
+    expect(within(createDialog).getByText("دویست هزار تومان")).toBeTruthy();
     expect(within(createDialog).queryByLabelText(/^واحد پول$/)).toBeNull();
     expect(within(createDialog).getByLabelText("واحد پول ثابت").textContent).toBe("تومان");
     expect(within(createDialog).queryByLabelText(/مدرک|فایل|رسید/)).toBeNull();
@@ -145,6 +146,34 @@ describe("Admin manual payment reservation UI", () => {
     fireEvent.change(within(dialog).getByLabelText(/^مبلغ/), { target: { value: "100000" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "ثبت پرداخت" }));
     expect(await screen.findByText(/مبلغ واردشده کمتر از مانده است/)).toBeTruthy();
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["۲۰۰٬۰۰۰", 200000, "۲۰۰٬۰۰۰"],
+    ["٢٠٠,٠٠٠٫٢٥", 200000.25, "۲۰۰٬۰۰۰٫۲۵"],
+  ])("submits localized receipt input unchanged numerically: %s", async (typed, amount, display) => {
+    const onCreate = vi.fn().mockResolvedValue(undefined);
+    renderDialog({ onCreateManualPayment: onCreate, reservation: { ...reservation, currencyLabel: "واحد زمان رزرو" } });
+    fireEvent.click(await screen.findByRole("button", { name: "ثبت پرداخت دستی" }));
+    const dialog = await screen.findByRole("dialog", { name: "ثبت پرداخت دستی" });
+    const input = within(dialog).getByLabelText(/^مبلغ/);
+    fireEvent.change(input, { target: { value: typed } });
+    expect(input).toHaveProperty("value", display);
+    expect(within(dialog).getByLabelText("واحد پول ثابت").textContent).toBe("واحد زمان رزرو");
+    fireEvent.click(within(dialog).getByRole("button", { name: "ثبت پرداخت" }));
+    await waitFor(() => expect(onCreate).toHaveBeenCalledOnce());
+    expect(onCreate.mock.calls[0][1]).toMatchObject({ amount, currency: "IRR" });
+  });
+
+  it("preserves the receipt input's two-decimal constraint without rounding", async () => {
+    const onCreate = vi.fn();
+    renderDialog({ onCreateManualPayment: onCreate });
+    fireEvent.click(await screen.findByRole("button", { name: "ثبت پرداخت دستی" }));
+    const dialog = await screen.findByRole("dialog", { name: "ثبت پرداخت دستی" });
+    fireEvent.change(within(dialog).getByLabelText(/^مبلغ/), { target: { value: "۲۰۰٬۰۰۰٫۲۵۱" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "ثبت پرداخت" }));
+    expect(await screen.findByText("مبلغ پرداخت باید حداکثر دو رقم اعشار داشته باشد.")).toBeTruthy();
     expect(onCreate).not.toHaveBeenCalled();
   });
 

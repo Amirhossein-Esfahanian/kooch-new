@@ -20,6 +20,7 @@ import { cancellationCashStatus, ReservationFinancialSummary, ReservationFinanci
 import { ReservationDetailsSurface, ReservationDetailsTabs, type ReservationDetailsTab } from "./ReservationDetailsSurface";
 import {
   KoochCheckbox,
+  KoochAmountInput,
   KoochField,
   KoochInput,
   KoochSelect,
@@ -851,14 +852,13 @@ function ReservationPriceAdjustmentAlert({
             label={`مبلغ اصلاح (${currencyLabel})`}
             required
           >
-            <KoochInput
+            <KoochAmountInput
+              currencyLabel={currencyLabel}
               error={error}
-              onChange={(event) => {
-                setAmount(event.target.value);
+              onValueChange={(value) => {
+                setAmount(value);
                 setError("");
               }}
-              step="any"
-              type="number"
               value={amount}
             />
           </KoochField>
@@ -1125,8 +1125,8 @@ function ReservationCancellationDialog({
                     <h3>تخصیص منابع پرداخت</h3>
                     <KoochField label="مبلغ بازپرداخت به مهمان" required
                       error={validationAttempted && guestCents === null ? "مبلغ معتبر و نامنفی با حداکثر دو رقم اعشار وارد کنید." : undefined}>
-                      <KoochInput type="number" inputMode="decimal" min="0" step="0.01" value={guestRefund}
-                        onChange={event => { invalidateOperation(); setGuestRefund(event.target.value); }} />
+                      <KoochAmountInput currencyLabel={currencyLabel} value={guestRefund}
+                        onValueChange={value => { invalidateOperation(); setGuestRefund(value); }} />
                     </KoochField>
                   </section>
                   <section className={cancellationStyles.editorSection} aria-label="سهم‌های نهایی">
@@ -1138,8 +1138,8 @@ function ReservationCancellationDialog({
                     ] as const).map(([label, value, setValue, cents]) => (
                       <KoochField key={label} label={label} required
                         error={validationAttempted && cents === null ? "مبلغ معتبر و نامنفی با حداکثر دو رقم اعشار وارد کنید." : undefined}>
-                        <KoochInput type="number" inputMode="decimal" min="0" step="0.01" value={value}
-                          onChange={(event) => { invalidateOperation(); setValue(event.target.value); }} />
+                        <KoochAmountInput currencyLabel={currencyLabel} value={value}
+                          onValueChange={(value) => { invalidateOperation(); setValue(value); }} />
                       </KoochField>
                     ))}
                   </div>
@@ -1169,9 +1169,9 @@ function ReservationCancellationDialog({
                           ["retained", "بازگردانده نمی‌شود"] as const,
                         ]).map(([key, label]) => (
                           <KoochField key={key} label={label} required error={(validationAttempted || values[key]) && moneyCents(values[key]) === null ? "مبلغ نامنفی با حداکثر دو رقم اعشار وارد کنید." : undefined}>
-                            <KoochInput type="number" min="0" step="0.01" inputMode="decimal" value={values[key]}
-                              onChange={(e) => { invalidateOperation(); setSourceValues((current) => ({
-                                ...current, [source.sourceToken]: { ...values, [key]: e.target.value },
+                            <KoochAmountInput currencyLabel={currencyLabel} value={values[key]}
+                              onValueChange={(value) => { invalidateOperation(); setSourceValues((current) => ({
+                                ...current, [source.sourceToken]: { ...values, [key]: value },
                               })); }} />
                           </KoochField>
                         ))}
@@ -1189,8 +1189,8 @@ function ReservationCancellationDialog({
                       ["اعتبار/مبلغ سوخت‌شده", forfeited, setForfeited],
                     ] as const).map(([label, value, setValue]) => (
                       <KoochField key={label} label={label} required error={(validationAttempted || value) && moneyCents(value) === null ? "مبلغ نامنفی با حداکثر دو رقم اعشار وارد کنید." : undefined}>
-                        <KoochInput type="number" min="0" step="0.01" inputMode="decimal" value={value}
-                          onChange={(e) => { invalidateOperation(); setValue(e.target.value); }} />
+                        <KoochAmountInput currencyLabel={currencyLabel} value={value}
+                          onValueChange={(value) => { invalidateOperation(); setValue(value); }} />
                       </KoochField>
                     ))}
                   </div>
@@ -1508,6 +1508,8 @@ function ManualPaymentCreateDialog({
     const nextErrors: Record<string, string> = {};
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       nextErrors.amount = "مبلغ پرداخت باید بیشتر از صفر باشد.";
+    } else if (/\.\d{2}\d*[1-9]/.test(amount)) {
+      nextErrors.amount = "مبلغ پرداخت باید حداکثر دو رقم اعشار داشته باشد.";
     } else if (typeof reservation.remainingAmount === "number" && numericAmount < reservation.remainingAmount) {
       nextErrors.amount = "مبلغ پرداخت دستی باید تمام ماندهٔ رزرو را پوشش دهد؛ مبلغ واردشده کمتر از مانده است.";
     }
@@ -1567,17 +1569,14 @@ function ManualPaymentCreateDialog({
       <form className="grid gap-4 md:grid-cols-2" id="manual-payment-form" onSubmit={submit}>
         <div className="flex min-w-0 items-start gap-2">
         <KoochField className="min-w-0 flex-1" error={errors.amount || errors.currency} label="مبلغ" required>
-          <KoochInput
+          <KoochAmountInput
+            currencyLabel={currencyLabel}
             error={errors.amount || errors.currency}
-            inputMode="decimal"
             aria-describedby={fixedCurrencyId}
-            min="0"
-            onChange={(event) => {
-              setAmount(event.target.value);
+            onValueChange={(value) => {
+              setAmount(value);
               setErrors((current) => ({ ...current, amount: "" }));
             }}
-            step="0.01"
-            type="number"
             value={amount}
           />
         </KoochField>
