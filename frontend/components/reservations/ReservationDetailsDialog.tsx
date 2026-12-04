@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { createUuid } from "@/lib/uuid";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { KoochAlert } from "@/components/KoochAlert";
@@ -1050,7 +1051,7 @@ function ReservationCancellationDialog({
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      operationKeyRef.current ??= crypto.randomUUID();
+      operationKeyRef.current ??= createUuid();
       const financialResolution = paid ? fundingManual ? {
         mode: "ManualFundingV2" as const,
         finalPropertyShare: propertyCents! / 100,
@@ -1400,7 +1401,7 @@ function ReservationRefundDialog({
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      operationKeyRef.current ??= crypto.randomUUID();
+      operationKeyRef.current ??= createUuid();
       await onSubmit({
         referenceNumber: referenceNumber.trim(), refundedAt: actualTime.toISOString(),
         reason: reason.trim(), note: note.trim() || null,

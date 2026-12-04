@@ -624,6 +624,8 @@ describe("Admin reservation cancellation financial UI", () => {
   });
 
   it("keeps the cancellation key for an exact retry, rotates it after a changed decision, and does not optimistically cancel", async () => {
+    const { webcrypto } = await import("node:crypto");
+    vi.stubGlobal("crypto", { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) });
     const onCancel = vi.fn().mockRejectedValueOnce(new Error("network")).mockRejectedValueOnce(new Error("network"))
       .mockResolvedValue(undefined);
     renderDialog({ onCancel });

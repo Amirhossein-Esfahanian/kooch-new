@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { createUuid } from "@/lib/uuid";
 import Link from "next/link";
 import { toast } from "sonner";
 import { KoochAlert } from "@/components/KoochAlert";
@@ -1705,7 +1706,7 @@ export function ManualReservationDialog({
         const fingerprint = JSON.stringify({ payload, amount: pricePreview.finalAmount, currency: pricePreview.currency,
           roomAmounts: roomPrices.map(price => price.finalAmount), method: receiptMethod, reference: receiptReference.trim() });
         if (receivedSubmission.current?.fingerprint !== fingerprint) receivedSubmission.current = {
-          fingerprint, key: crypto.randomUUID(), date: new Intl.DateTimeFormat("en-CA", {
+          fingerprint, key: createUuid(), date: new Intl.DateTimeFormat("en-CA", {
             timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit",
           }).format(new Date()),
         };

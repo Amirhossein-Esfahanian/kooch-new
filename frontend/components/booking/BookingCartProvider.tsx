@@ -1,5 +1,6 @@
 "use client";
 import { isCancellationPolicyTerms } from "@/lib/cancellation-policy";
+import { createUuid } from "@/lib/uuid";
 
 import {
   createContext,
@@ -144,9 +145,7 @@ function cartReducer(
 }
 
 function createIdentifier() {
-  return typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return createUuid();
 }
 
 export function expandStayNights(checkIn: string, checkOut: string): string[] {

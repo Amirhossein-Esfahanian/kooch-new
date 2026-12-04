@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { createUuid } from "@/lib/uuid";
 import { toast } from "sonner";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { AdminLayout } from "@/components/dashboard/DashboardLayouts";
@@ -29,7 +30,7 @@ const targetLabels: Record<Target, string> = {
 };
 const isSelected = (target: Target) => target === "SelectedAdmins" || target === "SelectedPropertyOwners";
 const errorText = (error: unknown) => error instanceof Error ? error.message : "درخواست انجام نشد. دوباره تلاش کنید.";
-const emptyDraft = (): Draft => ({ title: "", body: "", target: "SelectedAdmins", recipientUserIds: [], idempotencyKey: crypto.randomUUID() });
+const emptyDraft = (): Draft => ({ title: "", body: "", target: "SelectedAdmins", recipientUserIds: [], idempotencyKey: createUuid() });
 
 export default function AdminAnnouncementsPage() {
   const { authenticated, loading: sessionLoading, workspaces, platformRole, platformPermissions, user } = useAuthSession();
@@ -82,7 +83,7 @@ export default function AdminAnnouncementsPage() {
   }, [open, draft?.target, canManage, recipientPage, recipientSearch]);
 
   function changeDraft(change: Partial<Draft>) {
-    setDraft((current) => current ? { ...current, ...change, idempotencyKey: crypto.randomUUID() } : current);
+    setDraft((current) => current ? { ...current, ...change, idempotencyKey: createUuid() } : current);
     setSendError(null);
   }
   function beginCreate() {

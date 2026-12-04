@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { webcrypto } from "node:crypto";
 import { ManualReservationDialog } from "@/components/reservations/ManualReservationDialog";
 import { ManualOrderSettlement } from "@/components/reservations/ManualOrderSettlement";
 import { ReservationDetailsDialog } from "@/components/reservations/ReservationDetailsDialog";
@@ -404,7 +405,10 @@ it("keeps OnRequest on its current unpaid flow even with receipt permission", as
   expect(payload.receivedPayment).toBeUndefined();
 });
 
+afterEach(() => vi.unstubAllGlobals());
+
 it("retains the same receipt submission key on a failed request retry", async () => {
+  vi.stubGlobal("crypto", { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) });
   const original = mocks.api.getMockImplementation()!;
   let attempts = 0;
   mocks.api.mockImplementation((path: string, ...args: unknown[]) => {
@@ -421,6 +425,7 @@ it("retains the same receipt submission key on a failed request retry", async ()
   const calls = mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations");
   expect(calls).toHaveLength(2);
   expect(calls[0][1].body).toBe(calls[1][1].body);
+  expect(JSON.parse(calls[0][1].body).receivedPayment.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
 });
 
 it("requires a new review after a stale price or currency response without recording another receipt", async () => {

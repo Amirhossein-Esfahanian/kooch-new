@@ -1,3 +1,5 @@
+import { createUuid } from "@/lib/uuid";
+
 const paymentKeyPrefix = "kooch_booking_session_payment_";
 const failedAttemptPrefix = "kooch_booking_session_failed_payment_";
 
@@ -7,9 +9,7 @@ interface PaymentAttempt {
 }
 
 function createIdentifier() {
-  return typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return createUuid();
 }
 
 function readPaymentAttempt(sessionCode: string): PaymentAttempt | null {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createUuid } from "@/lib/uuid";
 import Link from "next/link";
 import { toast } from "sonner";
 import { KoochAlert } from "@/components/KoochAlert";
@@ -77,7 +78,7 @@ export function ManualOrderSettlement({ bookingSessionId, onSettled, actionLabel
     inFlight.current = true;
     setSubmitting(true);
     setError("");
-    key.current ??= crypto.randomUUID();
+    key.current ??= createUuid();
     try {
       await apiRequest(`${path}/settle`, {
         method: "POST", body: JSON.stringify({

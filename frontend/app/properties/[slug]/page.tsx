@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { createUuid } from "@/lib/uuid";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -30,10 +31,7 @@ function getVisitSessionId(): string | null {
   try {
     const stored = sessionStorage.getItem(visitSessionKey);
     if (stored && /^[A-Za-z0-9_-]{32,128}$/.test(stored)) return stored;
-    const generated = typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-          byte.toString(16).padStart(2, "0")).join("");
+    const generated = createUuid();
     sessionStorage.setItem(visitSessionKey, generated);
     return generated;
   } catch {
