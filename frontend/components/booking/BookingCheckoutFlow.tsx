@@ -47,6 +47,7 @@ import { fetchPublicApi, type PublicProperty } from "@/lib/public-properties";
 import type { ReceptionHours } from "@/lib/reception-hours";
 import { validBookingPropertyEntry, writeBookingContext, type BookingPropertyEntry } from "@/lib/booking-context";
 import { useBookingSupportPhone } from "@/components/booking/BookingSupportContact";
+import { normalizeIranianNationalCode } from "@/lib/iran-national-code";
 
 export function BookingCheckoutFlow() {
   return (
@@ -88,8 +89,14 @@ export function BookingCheckoutContent({
     tone: "error" | "info";
     text: string;
   } | null>(null);
-  const [stayDetailsDraft, setStayDetailsDraft] =
+  const [stayDetailsInput, setStayDetailsDraft] =
     useState<CheckoutStayDetailsDraft>(emptyCheckoutStayDetailsDraft);
+  const accountNationalCode = normalizeIranianNationalCode(auth.user?.linkedGuest?.nationalCode ?? "");
+  const stayDetailsDraft = useMemo(() => accountNationalCode ? {
+    ...stayDetailsInput,
+    ...(stayDetailsInput.selfGuest ? { selfGuest: { ...stayDetailsInput.selfGuest, nationalCode: accountNationalCode } } : {}),
+    ...(stayDetailsInput.bookingForSelf ? { primaryGuest: { ...stayDetailsInput.primaryGuest, nationalCode: accountNationalCode } } : {}),
+  } : stayDetailsInput, [accountNationalCode, stayDetailsInput]);
   const [stayDetailsHydrated, setStayDetailsHydrated] = useState(false);
   const [receptionData, setReceptionData] = useState<{
     propertyId: number;
@@ -438,6 +445,7 @@ export function BookingCheckoutContent({
                 />
                 {identityComplete && auth.user && stayDetailsHydrated ? (
                   <CheckoutStayDetails
+                    accountNationalCode={accountNationalCode}
                     draft={stayDetailsDraft}
                     errors={showStayDetailsErrors ? stayDetailsErrors : {}}
                     onChange={updateStayDetails}

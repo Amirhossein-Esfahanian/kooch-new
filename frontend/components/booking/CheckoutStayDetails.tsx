@@ -215,6 +215,7 @@ export function CheckoutStayDetails({
   receptionLoadFailed = false,
   supportPhone = null,
   supportLoading = false,
+  accountNationalCode = "",
 }: {
   draft: CheckoutStayDetailsDraft;
   errors: CheckoutStayDetailsErrors;
@@ -223,6 +224,7 @@ export function CheckoutStayDetails({
   receptionLoadFailed?: boolean;
   supportPhone?: string | null;
   supportLoading?: boolean;
+  accountNationalCode?: string;
 }) {
   const reception = describeReceptionWindow(receptionHours);
   const outsideReception = isOutsideReceptionHours(draft.expectedArrivalTime, receptionHours);
@@ -341,12 +343,13 @@ export function CheckoutStayDetails({
           <KoochField
             className="sm:max-w-sm"
             error={errors.nationalCode}
-            label="کد ملی (اختیاری)"
+            label={draft.bookingForSelf && accountNationalCode ? "کد ملی" : "کد ملی (اختیاری)"}
           >
             <KoochInput
               autoComplete="off"
               dir="ltr"
               maxLength={20}
+              readOnly={draft.bookingForSelf && Boolean(accountNationalCode)}
               onChange={(event) =>
                 updateGuest("nationalCode", event.target.value)
               }

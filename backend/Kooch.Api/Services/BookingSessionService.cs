@@ -679,6 +679,13 @@ public sealed class BookingSessionService(
         int clientId,
         CancellationToken cancellationToken)
     {
+        var existingNationalCode = GuestNormalization.NormalizeNationalCode(guest.NationalCode);
+        if (existingNationalCode is not null && input.NationalCode is not null &&
+            !string.Equals(existingNationalCode, input.NationalCode, StringComparison.Ordinal))
+        {
+            throw new ArgumentException("کد ملی مهمان اصلی باید با کد ملی ثبت‌شده در حساب شما یکسان باشد.");
+        }
+
         if (input.Mobile is not null &&
             !string.Equals(input.Mobile, guest.NormalizedMobile, StringComparison.Ordinal))
         {

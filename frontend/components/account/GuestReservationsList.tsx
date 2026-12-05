@@ -7,6 +7,7 @@ import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { GuestBookingListSkeleton } from "./GuestBookingListSkeleton";
+import { GuestVoucherAction } from "@/components/reservations/vouchers/GuestVoucherAction";
 import styles from "./GuestBookingLists.module.css";
 import {
   type AccountReservation,
@@ -154,6 +155,7 @@ export function GuestReservationsList({ page: controlledPage, onPageChange }: Gu
                 </div>}
                 <div className={styles.actions}>
                   <Link className={styles.detailLink} href={`/account/reservations/${encodeURIComponent(reservation.reservationNumber)}`}>جزئیات</Link>
+                  <GuestVoucherAction compact reservationNumber={reservation.reservationNumber} className={styles.detailLink} />
                   {eligible && <Link className={styles.paymentLink} href={`/account/reservations/${encodeURIComponent(reservation.reservationNumber)}`}>پرداخت</Link>}
                 </div>
               </div>

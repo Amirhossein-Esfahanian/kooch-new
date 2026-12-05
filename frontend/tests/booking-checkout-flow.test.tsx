@@ -887,10 +887,40 @@ describe("multi-step booking checkout skeleton", () => {
     expect((screen.getByLabelText(/^نام خانوادگی/, { selector: "input" }) as HTMLInputElement).value).toBe("احمدی");
     expect((screen.getByLabelText(/شماره موبایل/, { selector: "input" }) as HTMLInputElement).value).toBe("09121234567");
     expect((screen.getByLabelText("ایمیل", { selector: "input" }) as HTMLInputElement).value).toBe("sara@example.test");
-    expect((screen.getByLabelText("کد ملی (اختیاری)", { selector: "input" }) as HTMLInputElement).value).toBe("0012345678");
+    expect(screen.getByLabelText("کد ملی", { selector: "input" })).toHaveProperty("value", "0012345678");
+    expect(screen.getByLabelText("کد ملی", { selector: "input" })).toHaveProperty("readOnly", true);
     expect(screen.queryByRole("button", { name: "ارسال کد تأیید" })).toBeNull();
     expect(screen.getByRole("button", { name: "ادامه به نهایی‌سازی" }).hasAttribute("disabled"))
       .toBe(false);
+  });
+
+  it("uses the account national ID over a restored draft and preserves a separate editable other traveler", async () => {
+    persistCart();
+    signIn({ linkedGuest: { firstName: "سارا", lastName: "احمدی", mobile: "09121234567", email: null, nationalCode: "۰۰۱۲۳۴۵۶۷۹" } });
+    sessionStorage.setItem(checkoutStayDetailsStorageKey, JSON.stringify({
+      version: 3, ...emptyCheckoutStayDetailsDraft,
+      primaryGuest: { ...emptyCheckoutStayDetailsDraft.primaryGuest, firstName: "سارا", lastName: "احمدی", mobile: "09121234567", nationalCode: "" },
+    }));
+    const view = render(<BookingCheckoutFlow />);
+    const nationalCode = await screen.findByLabelText("کد ملی", { selector: "input" });
+    expect(nationalCode).toHaveProperty("value", "0012345679");
+    expect(nationalCode).toHaveProperty("readOnly", true);
+    // A programmatic change must not override the account identity in the request draft either.
+    fireEvent.change(nationalCode, { target: { value: "1234567891" } });
+    expect(nationalCode).toHaveProperty("value", "0012345679");
+    fireEvent.click(screen.getByRole("checkbox", { name: "مهمان اصلی شخص دیگری است" }));
+    const otherCode = screen.getByLabelText("کد ملی (اختیاری)", { selector: "input" });
+    expect(otherCode).toHaveProperty("readOnly", false);
+    expect(otherCode).toHaveProperty("value", "");
+    fireEvent.change(otherCode, { target: { value: "1234567891" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "مهمان اصلی شخص دیگری است" }));
+    expect(screen.getByLabelText("کد ملی", { selector: "input" })).toHaveProperty("value", "0012345679");
+    fireEvent.click(screen.getByRole("button", { name: "ادامه به نهایی‌سازی" }));
+    navigation.step = "review";
+    view.rerender(<BookingCheckoutFlow />);
+    fireEvent.click(await screen.findByRole("button", { name: "ثبت رزرو و ادامه به پرداخت" }));
+    await waitFor(() => expect(checkout.create).toHaveBeenCalled());
+    expect(checkout.create.mock.calls[0][2].primaryGuest.nationalCode).toBe("0012345679");
   });
 
   it("allows a complete authenticated identity to continue without email", async () => {

@@ -6,14 +6,16 @@ import { resolve } from "node:path";
 import { GuestOrdersList } from "@/components/account/GuestOrdersList";
 import { GuestReservationsList } from "@/components/account/GuestReservationsList";
 import { formatDate, type AccountReservation } from "@/lib/account-reservations";
+import { ApiRequestError } from "@/lib/owner-api";
 
 const mocks = vi.hoisted(() => ({
   session: { authenticated: true, loading: false, workspaces: ["account"] },
-  orders: vi.fn(), reservations: vi.fn(),
+  orders: vi.fn(), reservations: vi.fn(), voucher: vi.fn(),
 }));
 vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => mocks.session }));
 vi.mock("@/lib/booking-sessions", () => ({ fetchAccountBookingSessions: mocks.orders }));
-vi.mock("@/lib/owner-api", () => ({ apiRequest: mocks.reservations }));
+vi.mock("@/lib/owner-api", async original => ({ ...await original<typeof import("@/lib/owner-api")>(), apiRequest: mocks.reservations }));
+vi.mock("@/lib/guest-voucher", () => ({ getGuestVoucher: mocks.voucher }));
 vi.mock("@/lib/currency", () => ({ useSiteCurrencyLabel: () => "تومان", formatCurrency: (value: number) => String(value) }));
 
 beforeEach(() => {
@@ -21,6 +23,7 @@ beforeEach(() => {
   mocks.session = { authenticated: true, loading: false, workspaces: ["account"] };
   mocks.orders.mockResolvedValue({ items: [], totalPages: 4 });
   mocks.reservations.mockResolvedValue({ items: [], totalPages: 4 });
+  mocks.voucher.mockResolvedValue({ voucherNumber: "" });
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
@@ -29,6 +32,34 @@ const reservation: AccountReservation = {
   checkInDate: "2030-11-09", checkOutDate: "2030-11-10", nightsCount: 1, adults: 2, children: 0, roomCount: 1,
   totalPrice: 900, finalAmount: 800, paidAmount: 300, remainingAmount: 500, currency: "IRR", status: "Confirmed",
 };
+
+it("links directly to an issued, guest-authorized voucher without changing the details action", async () => {
+  mocks.reservations.mockResolvedValue({ items: [reservation], totalPages: 1 });
+  mocks.voucher.mockResolvedValue({ voucherNumber: "V-37" });
+  render(<GuestReservationsList />);
+  const link = await screen.findByRole("link", { name: "مشاهده ووچر رزرو R/37" });
+  expect(link.getAttribute("href")).toBe("/account/reservations/R%2F37/voucher");
+  expect(mocks.voucher).toHaveBeenCalledWith("R/37", expect.any(AbortSignal));
+  expect(screen.getByRole("link", { name: "جزئیات" }).getAttribute("href")).toBe("/account/reservations/R%2F37");
+});
+
+it("does not offer a voucher when none is issued", async () => {
+  mocks.reservations.mockResolvedValue({ items: [reservation], totalPages: 1 });
+  mocks.voucher.mockRejectedValue(new ApiRequestError("missing", 404));
+  render(<GuestReservationsList />);
+  await screen.findByRole("region", { name: "فهرست رزروها" });
+  await waitFor(() => expect(mocks.voucher).toHaveBeenCalled());
+  expect(screen.queryByRole("link", { name: /مشاهده ووچر/ })).toBeNull();
+});
+
+it("keeps voucher failures distinct and retries the same guest-scoped action", async () => {
+  mocks.reservations.mockResolvedValue({ items: [reservation], totalPages: 1 });
+  mocks.voucher.mockRejectedValueOnce(new ApiRequestError("forbidden", 403)).mockResolvedValueOnce({ voucherNumber: "V-37" });
+  render(<GuestReservationsList />);
+  fireEvent.click(await screen.findByRole("button", { name: "تلاش دوباره برای ووچر" }));
+  expect(await screen.findByRole("link", { name: "مشاهده ووچر رزرو R/37" })).toBeTruthy();
+  expect(mocks.voucher).toHaveBeenCalledTimes(2);
+});
 
 it.each(["orders", "reservations"] as const)("allows parent-controlled %s pagination without independently changing the parent's page", async kind => {
   const Component = kind === "orders" ? GuestOrdersList : GuestReservationsList;

@@ -42,6 +42,7 @@ public sealed partial class BookingSessionServiceTests
     public async Task OtherTraveler_MatchingRegisteredIdentityNeverReadsAssociatesOrChangesGuest(bool emailOnly)
     {
         await using var harness = await BookingSessionTestHarness.CreateAsync();
+        await ConfigureGuestIdentityInventoryAsync(harness);
         string originalGuests;
         await using (var setup = harness.CreateContext())
         {

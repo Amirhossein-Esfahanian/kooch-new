@@ -849,6 +849,7 @@ public sealed partial class BookingSessionServiceTests
     public async Task AccountBookingForSelf_WithNationalCode_UpdatesAndReusesLinkedGuest()
     {
         await using var harness = await BookingSessionTestHarness.CreateAsync();
+        await ConfigureGuestIdentityInventoryAsync(harness);
         await using var scope = harness.CreateService();
         var request = CreateAccountRequest(CreateAccountItem(10, 100));
         request.PrimaryGuest = new AccountBookingSessionPrimaryGuestRequest
@@ -1138,6 +1139,7 @@ public sealed partial class BookingSessionServiceTests
     public async Task AccountBookingForAnother_WithNationalCode_PersistsNormalizedValueWithoutCreatingUser()
     {
         await using var harness = await BookingSessionTestHarness.CreateAsync();
+        await ConfigureGuestIdentityInventoryAsync(harness);
         await using var scope = harness.CreateService();
         var request = CreateOtherGuestAccountRequest(CreateAccountItem(10, 100));
         request.PrimaryGuest!.NationalCode = "  ۱۲۳۴۵۶۷۸۹۰  ";

@@ -25,7 +25,7 @@ import { KoochField, KoochSelect, KoochTextarea } from "@/components/KoochFormCo
 import { KoochPageHeader } from "@/components/KoochPageHeader";
 import { BookingSupportContact, useBookingSupportPhone } from "@/components/booking/BookingSupportContact";
 import { PropertyPhoto } from "@/components/booking/PropertyPhoto";
-import { useVoucher } from "@/components/reservations/vouchers/useVoucher";
+import { GuestVoucherAction } from "@/components/reservations/vouchers/GuestVoucherAction";
 import {
   type AccountCancellationReason,
   type AccountCancellationRequest,
@@ -43,7 +43,6 @@ import {
 import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
 import { reservationTimelineLabel } from "@/lib/reservation-timeline";
 import { apiRequest, ApiRequestError } from "@/lib/owner-api";
-import { getGuestVoucher } from "@/lib/guest-voucher";
 import styles from "./page.module.css";
 
 const manualPaymentMethods: Record<string, string> = {
@@ -86,20 +85,6 @@ function DetailItem({ label, value }: DetailItemProps) {
       <dd>{value}</dd>
     </div>
   );
-}
-
-function VoucherAction({ reservationNumber }: { reservationNumber: string }) {
-  const load = useCallback((signal: AbortSignal) => getGuestVoucher(reservationNumber, signal), [reservationNumber]);
-  const { state, retry } = useVoucher(load);
-  if (state.status === "loading") return <p className={styles.muted} role="status">در حال بررسی ووچر…</p>;
-  if (state.status === "missing") return <p className={styles.muted}>برای این رزرو هنوز ووچری صادر نشده است.</p>;
-  if (state.status === "error") return <div className={styles.message}>
-    <p>{state.message}</p>
-    <KoochButton size="sm" variant="outline" onClick={retry}>تلاش دوباره برای ووچر</KoochButton>
-  </div>;
-  if (!state.data.voucherNumber) return null;
-  return <Link className={styles.outlineLink}
-    href={`/account/reservations/${encodeURIComponent(reservationNumber)}/voucher`}>مشاهده ووچر</Link>;
 }
 
 function FinancialFollowUp() {
@@ -429,7 +414,7 @@ export default function AccountReservationDetailsPage() {
                 </Link>
               ) : null}
               {["Confirmed", "Paid", "Completed", "Cancelled"].includes(reservation.status) && (
-                <VoucherAction key={reservation.reservationNumber} reservationNumber={reservation.reservationNumber} />
+                <GuestVoucherAction key={reservation.reservationNumber} reservationNumber={reservation.reservationNumber} className={styles.outlineLink} messageClassName={styles.muted} errorClassName={styles.message} />
               )}
               {historical && pendingReceipts.length > 0 && <FinancialFollowUp />}
             </div>
