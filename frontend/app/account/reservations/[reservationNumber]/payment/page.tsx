@@ -26,11 +26,71 @@ type Preparation = {
 };
 const outcomeMessages: Record<string, string> = {
   confirmed: "پرداخت تأیید شد و رزرو شما قطعی است.",
-  paid: "پرداخت ثبت شده است؛ وضعیت فعلی رزرو را در جزئیات بررسی کنید.",
+  paid: "پرداخت ثبت شده است؛ وضعیت فعلی هر رزرو جداگانه در این صفحه نمایش داده می‌شود.",
   failed: "پرداخت ناموفق بود و رزرو تأیید نشد. در صورت باقی‌بودن مهلت می‌توانید دوباره تلاش کنید.",
   capacity_lost: "وجه دریافت شد، اما ظرفیت از دست رفته است؛ رزرو تأیید نشده و پیگیری مالی لازم است.",
   financial_follow_up: "نتیجهٔ موفق این پرداخت دریافت شده، اما روی رزرو اعمال نشده است؛ دوباره پرداخت نکنید و موضوع را با پشتیبانی پیگیری کنید.",
 };
+
+const homeAction = <Link className="inline-flex min-h-11 items-center rounded text-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" href="/">بازگشت به صفحهٔ اصلی</Link>;
+
+function PaymentLinkSummary({ preparation, currencyLabel, payable, remainingSeconds }: {
+  preparation: Preparation; currencyLabel: string; payable: boolean; remainingSeconds: number | null;
+}) {
+  return <>
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="grid min-w-0 gap-1"><h2 className="break-words text-lg font-bold">{preparation.isAggregate ? <>پرداخت سفارش <bdi>{preparation.orderCode}</bdi></> : preparation.propertyName || "وضعیت لینک پرداخت"}</h2>
+        {!preparation.isAggregate && preparation.roomTypeName && <p className="text-sm text-muted-foreground">{preparation.roomTypeName}</p>}</div>
+      {!preparation.isAggregate && preparation.status && <div className="grid gap-1 text-xs text-muted-foreground"><span>وضعیت رزرو</span><KoochBadge variant={statusVariant(preparation.status)}>{statusLabels[preparation.status] ?? preparation.status}</KoochBadge></div>}
+    </div>
+    {preparation.isAggregate && <section aria-label="رزروهای سفارش" className="grid gap-2 text-sm">
+      <p className="text-muted-foreground">این پرداخت فقط شامل رزروهای مشخص‌شده است؛ وضعیت هر رزرو مستقل است.</p>
+      <ul className="grid gap-3">{preparation.members?.map(member => <li key={member.reservationId} className="grid min-w-0 gap-1 border-b border-border pb-3">
+        <div className="flex flex-wrap justify-between gap-2"><bdi className="font-semibold">{member.reservationNumber}</bdi>
+          <KoochBadge variant={statusVariant(member.status)}>{statusLabels[member.status] ?? member.status}</KoochBadge></div>
+        <p className="break-words">{member.propertyName} · {member.roomTypeName}</p>
+        <div className="flex flex-wrap justify-between gap-2 text-muted-foreground"><span>ورود: {formatDate(member.checkInDate)} · خروج: {formatDate(member.checkOutDate)}</span>
+          <span>{formatCurrency(member.amount, { currencyLabel: member.currencyLabel || currencyLabel })}</span></div>
+        {!member.included && <p className="text-muted-foreground">در این پرداخت نیست: {member.exclusionReason}</p>}
+      </li>)}</ul>
+    </section>}
+    {!preparation.isAggregate && preparation.checkInDate && <dl className="grid grid-cols-2 gap-3 border-y border-border py-3 text-sm">
+      <div><dt className="text-xs text-muted-foreground">ورود</dt><dd className="mt-1 font-semibold">{formatDate(preparation.checkInDate)}</dd></div>
+      <div><dt className="text-xs text-muted-foreground">خروج</dt><dd className="mt-1 font-semibold">{formatDate(preparation.checkOutDate)}</dd></div>
+    </dl>}
+    {(preparation.isAggregate || preparation.propertyName) && <dl className="grid gap-2 text-sm">
+      <div className="flex flex-wrap justify-between gap-2"><dt>{payable ? "مبلغ قابل پرداخت" : preparation.isAggregate ? "ماندهٔ ثبت‌شدهٔ سفارش" : "ماندهٔ ثبت‌شدهٔ رزرو"}</dt><dd className="font-bold">{formatCurrency(preparation.remainingAmount, { currencyLabel })}</dd></div>
+      {preparation.paidAmount > 0 && <div className="flex flex-wrap justify-between gap-2"><dt>پرداخت تأییدشده</dt><dd>{formatCurrency(preparation.paidAmount, { currencyLabel })}</dd></div>}
+      {preparation.paymentExpiresAtUtc && <div><dt className="text-xs text-muted-foreground">مهلت اصلی پرداخت</dt>
+        <dd>{formatDateTime(preparation.paymentExpiresAtUtc)}{payable && <> · {formatDuration(remainingSeconds)}</>}</dd></div>}
+    </dl>}
+  </>;
+}
+
+function PaymentResult({ state, message, preparation, currencyLabel, loading, error, retry, refresh }: {
+  state: string; message: string; preparation: Preparation | null; currencyLabel: string; loading: boolean; error: string;
+  retry: (() => void) | null; refresh: () => void;
+}) {
+  const heading = useRef<HTMLDivElement>(null);
+  useEffect(() => { heading.current?.focus(); }, [state]);
+  return <main className="mx-auto grid w-full max-w-2xl min-w-0 gap-4 px-4 py-5 text-foreground" dir="rtl">
+    <KoochPageHeader appearance="plain" eyebrow={null} title="نتیجهٔ پرداخت" actions={homeAction}
+      description={preparation && <bdi>{preparation.isAggregate ? preparation.orderCode : preparation.reservationNumber}</bdi>} />
+    <div ref={heading} tabIndex={-1} role="region" aria-label="نتیجهٔ پرداخت" className="rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+      <KoochAlert variant={state === "confirmed" || state === "paid" ? "success" : "warning"}
+        title={state === "confirmed" ? "پرداخت تأیید شد" : state === "paid" ? "پرداخت ثبت شد" : state === "failed" ? "پرداخت ناموفق بود" : "پرداخت نیازمند پیگیری است"}>{message}</KoochAlert>
+    </div>
+    {preparation && !preparation.isValid && preparation.invalidReason && <p role="status" className="text-sm leading-7 text-muted-foreground">{preparation.invalidReason}</p>}
+    {error && <KoochAlert variant="destructive" title="دریافت وضعیت انجام نشد">{error}</KoochAlert>}
+    {preparation && <KoochCard className="grid min-w-0 gap-4" padding="md">
+      <PaymentLinkSummary preparation={preparation} currencyLabel={currencyLabel} payable={false} remainingSeconds={null} />
+    </KoochCard>}
+    <div className="flex flex-wrap gap-2">
+      {retry && <KoochButton disabled={loading} onClick={retry}>تلاش دوباره برای پرداخت</KoochButton>}
+      <KoochButton variant="outline" disabled={loading} onClick={refresh}>بررسی دوبارهٔ وضعیت</KoochButton>
+    </div>
+  </main>;
+}
 
 export default function ReservationPaymentPage() {
   const number = useParams<{ reservationNumber: string }>().reservationNumber;
@@ -86,50 +146,25 @@ export default function ReservationPaymentPage() {
       } : { method: "POST" });
       const body = await response.json();
       if (!response.ok || (!simulation && !body.isValid)) throw new Error(body?.message ?? "پرداخت انجام نشد.");
-      if (simulation) setOutcome(body as { state: string; message: string });
       await load();
+      if (simulation) setOutcome(body as { state: string; message: string });
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "پرداخت انجام نشد.";
       await load(); setError(message);
     } finally { inFlight.current = false; setBusy(null); }
   }
 
-  const state = outcome?.state ?? preparation?.paymentState;
-  const message = outcome?.message ?? (state ? outcomeMessages[state] : null);
+  const state = preparation?.paymentState ?? outcome?.state;
+  const message = (outcome?.state === state ? outcome?.message : null) ?? (state ? outcomeMessages[state] : null);
+  if (state && message) return <PaymentResult state={state} message={message} preparation={preparation}
+    currencyLabel={currencyLabel} loading={loading || busy !== null} error={error}
+    retry={state === "failed" && payable ? () => void act() : null} refresh={() => void load()} />;
   return <main className="mx-auto grid w-full max-w-2xl min-w-0 gap-4 px-4 py-5 text-foreground" dir="rtl">
-    <KoochPageHeader appearance="plain" eyebrow="رزرو مهمان" title="پرداخت رزرو" description={<bdi>{number}</bdi>} actions={
-      <Link className="inline-flex min-h-11 items-center rounded text-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-        href={`/account/reservations/${encodeURIComponent(number)}`}>جزئیات رزرو</Link>} />
+    <KoochPageHeader appearance="plain" eyebrow={null} title="پرداخت رزرو" description={<bdi>{number}</bdi>} actions={homeAction} />
     {loading && !preparation && <p role="status" className="text-sm text-muted-foreground">در حال بررسی لینک پرداخت…</p>}
     {error && <KoochAlert variant="destructive" title="پرداخت انجام نشد">{error}</KoochAlert>}
-    {message && <KoochAlert variant={state === "confirmed" || state === "paid" ? "success" : "warning"} title="نتیجهٔ پرداخت">{message}</KoochAlert>}
     {preparation && <KoochCard className="grid min-w-0 gap-4" padding="md">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="grid min-w-0 gap-1"><h2 className="break-words text-lg font-bold">{preparation.isAggregate ? <>پرداخت سفارش <bdi>{preparation.orderCode}</bdi></> : preparation.propertyName || "وضعیت لینک پرداخت"}</h2>
-          {!preparation.isAggregate && preparation.roomTypeName && <p className="text-sm text-muted-foreground">{preparation.roomTypeName}</p>}</div>
-        {!preparation.isAggregate && preparation.status && <KoochBadge variant={statusVariant(preparation.status)}>{statusLabels[preparation.status] ?? preparation.status}</KoochBadge>}
-      </div>
-      {preparation.isAggregate && <section aria-label="رزروهای سفارش" className="grid gap-2 text-sm">
-        <p className="text-muted-foreground">این پرداخت فقط شامل رزروهای مشخص‌شده است؛ وضعیت هر رزرو مستقل است.</p>
-        <ul className="grid gap-3">{preparation.members?.map(member => <li key={member.reservationId} className="grid min-w-0 gap-1 border-b border-border pb-3">
-          <div className="flex flex-wrap justify-between gap-2"><bdi className="font-semibold">{member.reservationNumber}</bdi>
-            <KoochBadge variant={statusVariant(member.status)}>{statusLabels[member.status] ?? member.status}</KoochBadge></div>
-          <p className="break-words">{member.propertyName} · {member.roomTypeName}</p>
-          <div className="flex flex-wrap justify-between gap-2 text-muted-foreground"><span>ورود: {formatDate(member.checkInDate)} · خروج: {formatDate(member.checkOutDate)}</span>
-            <span>{formatCurrency(member.amount, { currencyLabel: member.currencyLabel || currencyLabel })}</span></div>
-          {!member.included && <p className="text-muted-foreground">در این پرداخت نیست: {member.exclusionReason}</p>}
-        </li>)}</ul>
-      </section>}
-      {!preparation.isAggregate && preparation.checkInDate && <dl className="grid grid-cols-2 gap-3 border-y border-border py-3 text-sm">
-        <div><dt className="text-xs text-muted-foreground">ورود</dt><dd className="mt-1 font-semibold">{formatDate(preparation.checkInDate)}</dd></div>
-        <div><dt className="text-xs text-muted-foreground">خروج</dt><dd className="mt-1 font-semibold">{formatDate(preparation.checkOutDate)}</dd></div>
-      </dl>}
-      {preparation.propertyName && <dl className="grid gap-2 text-sm">
-        <div className="flex flex-wrap justify-between gap-2"><dt>{payable ? "مبلغ قابل پرداخت" : "ماندهٔ ثبت‌شدهٔ رزرو"}</dt><dd className="font-bold">{formatCurrency(preparation.remainingAmount, { currencyLabel })}</dd></div>
-        {preparation.paidAmount > 0 && <div className="flex flex-wrap justify-between gap-2"><dt>پرداخت تأییدشده</dt><dd>{formatCurrency(preparation.paidAmount, { currencyLabel })}</dd></div>}
-        {preparation.paymentExpiresAtUtc && <div><dt className="text-xs text-muted-foreground">مهلت اصلی پرداخت</dt>
-          <dd>{formatDateTime(preparation.paymentExpiresAtUtc)}{preparation.isValid && <> · {formatDuration(remainingSeconds)}</>}</dd></div>}
-      </dl>}
+      <PaymentLinkSummary preparation={preparation} currencyLabel={currencyLabel} payable={payable} remainingSeconds={remainingSeconds} />
       {preparation.pendingReviewAmount > 0 && <KoochAlert variant="warning">رسید دستی به مبلغ {formatCurrency(preparation.pendingReviewAmount, { currencyLabel })} در انتظار بررسی است و پرداخت قطعی نیست. پیش از پرداخت دوباره، وضعیت رسید را بررسی کنید.</KoochAlert>}
       {!preparation.isValid ? <p role="status" className="text-sm leading-7">{preparation.invalidReason}</p>
         : <p className="text-sm leading-7 text-muted-foreground">{preparation.message}</p>}

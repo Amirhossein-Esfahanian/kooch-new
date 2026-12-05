@@ -8,13 +8,13 @@ import { AccountSkeleton } from "@/components/account/AccountSkeleton";
 import { KoochPageHeader } from "@/components/KoochPageHeader";
 import { PublicSiteShell } from "@/components/PublicSiteShell";
 
-const navigation = vi.hoisted(() => ({ pathname: "/account" }));
+const navigation = vi.hoisted(() => ({ pathname: "/account", invitation: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => navigation.pathname }));
 vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ user: undefined }) }));
 vi.mock("@/components/Header", () => ({ Header: () => <header aria-label="هدر عمومی">Kooch</header> }));
 vi.mock("@/components/Footer", () => ({ Footer: () => <footer>پاورقی عمومی</footer> }));
-vi.mock("@/components/reviews/GuestReviewInvitation", () => ({ GuestReviewInvitation: () => null }));
-beforeEach(() => { navigation.pathname = "/account"; });
+vi.mock("@/components/reviews/GuestReviewInvitation", () => ({ GuestReviewInvitation: () => { navigation.invitation(); return null; } }));
+beforeEach(() => { navigation.pathname = "/account"; navigation.invitation.mockClear(); });
 
 it("groups every existing destination, prioritizes reservations and keeps the supplied icons", () => {
   render(<AccountLayout><p>محتوای حساب</p></AccountLayout>);
@@ -34,7 +34,7 @@ it("groups every existing destination, prioritizes reservations and keeps the su
 
 it.each([
   ["/account", "نمای کلی"], ["/account/", "نمای کلی"],
-  ["/account/reservations", "رزروهای من"], ["/account/reservations/R-37/payment", "رزروهای من"],
+  ["/account/reservations", "رزروهای من"],
   ["/account/orders", "رزروهای من"], ["/account/booking-sessions/BS-37", "رزروهای من"],
   ["/account/reviews", "نظرات من"], ["/account/reviews/edit", "نظرات من"],
   ["/account/wallet", "کیف پول"], ["/account/wallet/transactions", "کیف پول"],
@@ -47,6 +47,20 @@ it.each([
   const active = nav.querySelectorAll('[aria-current="page"]');
   expect(active).toHaveLength(1); expect(active[0].textContent).toBe(label);
 });
+
+it.each(["/account/reservations/R-37/payment", "/account/reservations/R-37/payment/"])(
+  "renders the token payment route without account navigation, profile shell or public account header: %s", pathname => {
+    navigation.pathname = pathname;
+    render(<PublicSiteShell><AccountLayout><main><h1>پرداخت رزرو</h1><a href="/">بازگشت به صفحهٔ اصلی</a></main></AccountLayout></PublicSiteShell>);
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(screen.queryByRole("banner")).toBeNull();
+    expect(screen.queryByRole("contentinfo")).toBeNull();
+    expect(navigation.invitation).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "بازگشت به صفحهٔ اصلی" }).getAttribute("href")).toBe("/");
+  },
+);
 
 it("does not match the account root or unrelated route prefixes and follows navigation without local selection state", () => {
   navigation.pathname = "/account/reviews-other";

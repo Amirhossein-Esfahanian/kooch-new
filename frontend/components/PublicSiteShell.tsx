@@ -6,9 +6,11 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { GuestReviewInvitation } from "@/components/reviews/GuestReviewInvitation";
 import { UserProfileAvatarProvider } from "@/components/auth/UserProfileAvatarProvider";
+import { isReservationPaymentRoute } from "@/lib/reservation-payment-route";
 
 export function PublicSiteShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  if (isReservationPaymentRoute(pathname)) return <>{children}</>;
   const propertyLanding = /^\/book\/[^/]+(?:\/my-bookings|\/reservations\/[^/]+(?:\/(?:success|payment-failure|mock-payment))?)?\/?$/.test(pathname ?? "") ||
     /^\/booking\/sessions\/[^/]+\/(?:success|payment-failure|mock-payment)\/?$/.test(pathname ?? "");
 

@@ -42,6 +42,11 @@ it("starts the server-owned amount, uses the snapshot and completes a verified m
   fireEvent.click(screen.getByRole("button", { name: "ادامه پرداخت" }));
   fireEvent.click(await screen.findByRole("button", { name: "پرداخت موفق آزمایشی" }));
   await screen.findByText("پرداخت تأیید شد و رزرو شما قطعی است.");
+  expect(screen.getByRole("heading", { level: 1, name: "نتیجهٔ پرداخت" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "نتیجهٔ پرداخت" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "درگاه آزمایشی" })).toBeNull();
+  expect(screen.getByRole("link", { name: "بازگشت به صفحهٔ اصلی" }).getAttribute("href")).toBe("/");
+  expect(screen.queryByRole("link", { name: "جزئیات رزرو" })).toBeNull();
   expect(screen.queryByRole("button", { name: "ادامه پرداخت" })).toBeNull();
   expect(fetchMock.mock.calls.find(([path]) => path.includes("/continue"))?.[1]).toEqual({ method: "POST" });
   const payment = fetchMock.mock.calls.find(([path]) => path.includes("/mock-payment"));
@@ -54,8 +59,41 @@ it("shows failure without claiming confirmation and allows a new attempt", async
   fireEvent.click(await screen.findByRole("button", { name: "ادامه پرداخت" }));
   fireEvent.click(await screen.findByRole("button", { name: "شکست پرداخت آزمایشی" }));
   await screen.findByText("پرداخت ناموفق بود و رزرو تأیید نشد.");
+  expect(screen.getByRole("heading", { level: 1, name: "نتیجهٔ پرداخت" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "درگاه آزمایشی" })).toBeNull();
   expect(screen.getByRole("button", { name: "تلاش دوباره برای پرداخت" })).toBeTruthy();
   expect(screen.queryByText("پرداخت تأیید شد و رزرو شما قطعی است.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "تلاش دوباره برای پرداخت" }));
+  await screen.findByRole("button", { name: "پرداخت موفق آزمایشی" });
+  expect(screen.queryByRole("heading", { level: 1, name: "نتیجهٔ پرداخت" })).toBeNull();
+});
+
+it("restores a paid result from the token response without equating payment to confirmation or authenticating", async () => {
+  preparation = { ...preparation, paymentState: "paid", paidAmount: 1200, remainingAmount: 0, canInitiate: false,
+    isValid: false, status: "ApprovedAwaitingPayment" };
+  const view = render(<Page />);
+  await screen.findByRole("heading", { level: 1, name: "نتیجهٔ پرداخت" });
+  expect(screen.getByText(/وضعیت فعلی هر رزرو جداگانه/)).toBeTruthy();
+  expect(screen.getByText("در انتظار پرداخت")).toBeTruthy();
+  expect(screen.queryByText("پرداخت تأیید شد و رزرو شما قطعی است.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "ادامه پرداخت" })).toBeNull();
+  expect(fetchMock.mock.calls.every(([path]) => path === "/api/backend/account/reservations/R-TEST/payment?token=synthetic-token")).toBe(true);
+  view.unmount(); render(<Page />);
+  await screen.findByRole("heading", { level: 1, name: "نتیجهٔ پرداخت" });
+});
+
+it("shows the authorized aggregate members and their independent statuses on the result view", async () => {
+  preparation = { ...preparation, isAggregate: true, orderCode: "O-9", paymentState: "paid", isValid: false, canInitiate: false,
+    paidAmount: 1200, remainingAmount: 0, members: [
+      { reservationId: 1, reservationNumber: "R-1", propertyName: "اقامتگاه سفارش", roomTypeName: "دبل", checkInDate: "2035-04-01", checkOutDate: "2035-04-03", amount: 1200, currencyLabel: "عنوان زمان رزرو", included: true, exclusionReason: null, status: "Confirmed" },
+      { reservationId: 2, reservationNumber: "R-2", propertyName: "اقامتگاه سفارش", roomTypeName: "تک", checkInDate: "2035-04-01", checkOutDate: "2035-04-03", amount: 0, currencyLabel: "عنوان زمان رزرو", included: false, exclusionReason: "رزرو لغو شده است.", status: "Cancelled" },
+    ] };
+  render(<Page />);
+  await screen.findByRole("heading", { level: 1, name: "نتیجهٔ پرداخت" });
+  expect(screen.getByRole("region", { name: "رزروهای سفارش" })).toBeTruthy();
+  expect(screen.getByText("R-1")).toBeTruthy(); expect(screen.getByText("R-2")).toBeTruthy();
+  expect(screen.getByText("تایید شده")).toBeTruthy(); expect(screen.getByText("لغو شده")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "ادامه پرداخت" })).toBeNull();
 });
 
 it.each(["مهلت پرداخت تمام شده است.", "این لینک لغو شده است.", "رزرو قبلاً پرداخت شده است."])("never offers execution for %s", async reason => {
