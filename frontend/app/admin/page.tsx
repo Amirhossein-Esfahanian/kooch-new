@@ -11,7 +11,7 @@ import { KoochCard } from "@/components/KoochCard";
 import { KoochPageHeader } from "@/components/KoochPageHeader";
 import { formatDateTime } from "@/lib/account-reservations";
 import { apiRequest, ApiRequestError, type AdminDashboardResponse } from "@/lib/owner-api";
-import { ManualPaymentReviewQueue } from "@/components/reservations/ManualPaymentReviewQueue";
+import { paymentReviewListHref } from "@/components/reservations/admin-reservation-navigation";
 
 const number = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
 
@@ -92,6 +92,7 @@ function AdminDashboardContent() {
     <main className="mx-auto grid max-w-[1480px] gap-5 p-4 lg:p-6" dir="rtl">
       <KoochPageHeader appearance="plain" eyebrow={null} title="داشبورد مدیریت"
         description="خلاصه اقامتگاه‌ها و کاربران ثبت‌شده در سامانه" />
+      <AdminDashboardReservationActions />
 
       {loading ? (
         <KoochCard role="status">در حال دریافت اطلاعات داشبورد...</KoochCard>
@@ -137,10 +138,80 @@ function AdminDashboardContent() {
           </KoochCard>
         </>
       )}
-      {(platformRole === "SuperAdmin" || platformPermissions.includes("ManagePayments")) && <ManualPaymentReviewQueue summaryOnly />}
       {canManageTasks && <AdminDashboardTasks />}
     </main>
   );
+}
+
+const reservationActions = [
+  { key: "prepare", label: "نیازمند آماده‌سازی برای پرداخت", action: "مشاهده رزروها",
+    path: "/admin/reservations?requiresPaymentPreparation=true&page=1&pageSize=1",
+    href: "/admin/reservations?requiresPaymentPreparation=true" },
+  { key: "review", label: "پرداخت‌های در انتظار بررسی", action: "بررسی پرداخت‌ها",
+    path: "/admin/manual-payments/pending?page=1&pageSize=1", href: paymentReviewListHref },
+  { key: "cancel", label: "درخواست‌های لغو در انتظار", action: "بررسی درخواست‌ها",
+    path: "/admin/reservations?pendingCancellationRequest=true&page=1&pageSize=1",
+    href: "/admin/reservations?pendingCancellationRequest=true" },
+] as const;
+type ReservationActionKey = typeof reservationActions[number]["key"];
+type ActionCount = { count?: number; error?: string; denied?: boolean };
+
+function AdminDashboardReservationActions() {
+  const { platformRole, platformPermissions, propertyMemberships } = useAuthSession();
+  const canManage = platformRole === "SuperAdmin" || platformPermissions.includes("ManageReservations");
+  const canPrepare = canManage || Boolean(propertyMemberships?.some(membership => membership.isActive &&
+    membership.membershipStatus === "Active" && membership.effectivePermissions.Bookings?.edit));
+  const canReview = platformRole === "SuperAdmin" || platformPermissions.includes("ManagePayments");
+  const [counts, setCounts] = useState<Partial<Record<ReservationActionKey, ActionCount>>>({});
+  const [retry, setRetry] = useState(0);
+  const enabled = { prepare: canPrepare, review: canReview, cancel: canManage };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setCounts({});
+    const allowed = { prepare: canPrepare, review: canReview, cancel: canManage };
+    for (const item of reservationActions.filter(item => allowed[item.key])) {
+      void apiRequest<{ totalCount: number }>(item.path, { signal: controller.signal })
+        .then(result => {
+          if (!controller.signal.aborted) setCounts(current => ({ ...current, [item.key]: { count: result.totalCount } }));
+        })
+        .catch((reason: unknown) => {
+          if (!controller.signal.aborted) setCounts(current => ({ ...current, [item.key]: {
+            denied: reason instanceof ApiRequestError && reason.status === 403,
+            error: `دریافت تعداد «${item.label}» انجام نشد.`,
+          } }));
+        });
+    }
+    return () => controller.abort();
+  }, [canPrepare, canReview, canManage, retry]);
+
+  useEffect(() => {
+    const refresh = () => setRetry(value => value + 1);
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
+
+  const visible = reservationActions.filter(item => enabled[item.key] && counts[item.key]?.count !== 0);
+  if (!visible.length) return null;
+  return <section aria-labelledby="admin-reservation-actions-heading">
+    <KoochCard padding="sm">
+      <h2 id="admin-reservation-actions-heading" className="text-base font-bold text-foreground">نیازمند اقدام</h2>
+      <ul className="mt-1 divide-y divide-border">
+        {visible.map(item => {
+          const state = counts[item.key];
+          return <li key={item.key} className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-sm">
+            {state?.error ? <>
+              <p role="alert" className="text-muted-foreground">{state.denied ? `دسترسی به «${item.label}» تأیید نشد.` : state.error}</p>
+              {!state.denied && <KoochButton size="sm" variant="ghost" onClick={() => setRetry(value => value + 1)}>تلاش دوباره</KoochButton>}
+            </> : state?.count === undefined ? <p role="status" className="text-muted-foreground">در حال دریافت تعداد {item.label}…</p> : <>
+              <p className="font-semibold">{item.label} · {number(state.count)}</p>
+              <Link href={item.href} className="inline-flex min-h-11 items-center rounded font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{item.action}</Link>
+            </>}
+          </li>;
+        })}
+      </ul>
+    </KoochCard>
+  </section>;
 }
 
 function AdminDashboardTasks() {

@@ -1019,6 +1019,13 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
                   <option value="true">درخواست لغو در انتظار</option>
                 </KoochSelect>
               </KoochField>
+              <KoochField label="آماده‌سازی پرداخت">
+                <KoochSelect value={draftFilters.requiresPaymentPreparation}
+                  onChange={event => setDraftFilters(current => ({ ...current, requiresPaymentPreparation: event.target.value as "" | "true" }))}>
+                  <option value="">همه رزروها</option>
+                  <option value="true">نیازمند آماده‌سازی برای پرداخت</option>
+                </KoochSelect>
+              </KoochField>
             </div>
 
             <button

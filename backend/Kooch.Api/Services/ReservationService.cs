@@ -49,7 +49,7 @@ public partial class ReservationService(
     {
         var allowedPropertyIds = await GetAdminReadablePropertyIdsAsync(currentUser.UserId, cancellationToken);
         return await SearchInternalAsync(query, null, null, allowedPropertyIds, cancellationToken,
-            includePendingCancellationRequest: true, includeOrderSummary: true);
+            includePendingCancellationRequest: true, includeOrderSummary: true, preparationUser: currentUser);
     }
 
     private async Task<List<int>> GetAdminReadablePropertyIdsAsync(int userId, CancellationToken cancellationToken)
@@ -2485,7 +2485,8 @@ public partial class ReservationService(
         IReadOnlyCollection<int>? allowedPropertyIds,
         CancellationToken cancellationToken,
         bool includePendingCancellationRequest = false,
-        bool includeOrderSummary = false)
+        bool includeOrderSummary = false,
+        (int UserId, UserRole Role)? preparationUser = null)
     {
         await ExpireApprovedUnpaidReservationsAsync(100, cancellationToken);
         var page = Math.Max(1, query.Page);
@@ -2500,6 +2501,19 @@ public partial class ReservationService(
             reservations = reservations.Where(reservation => dbContext.ReservationCancellationRequests.Any(request =>
                 request.ReservationId == reservation.Id &&
                 request.Status == ReservationCancellationRequestStatus.Pending));
+        if (query.RequiresPaymentPreparation == true)
+        {
+            var eligibleIds = new List<int>();
+            if (preparationUser.HasValue)
+            {
+                var candidates = await reservations.Where(row => row.Source == ReservationSource.AdminCreated &&
+                    row.Status == ReservationStatus.Pending).Include(row => row.RoomType).ToListAsync(cancellationToken);
+                foreach (var candidate in candidates)
+                    if (await CanPrepareManualPaymentAsync(candidate, preparationUser.Value, cancellationToken))
+                        eligibleIds.Add(candidate.Id);
+            }
+            reservations = reservations.Where(row => eligibleIds.Contains(row.Id));
+        }
         var totalCount = await reservations.CountAsync(cancellationToken);
         var rows = await ApplySort(reservations, query.Sort)
             .Skip((page - 1) * pageSize)

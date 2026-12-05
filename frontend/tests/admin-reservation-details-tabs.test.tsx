@@ -169,6 +169,7 @@ describe("Admin reservation details tabbed page", () => {
     show({ onPrepareManualPayment: vi.fn(), reservation: { ...item, canPrepareManualPayment: capability } });
     const actions = screen.queryAllByRole("button", { name: "آماده‌سازی برای پرداخت" });
     expect(actions).toHaveLength(capability ? 1 : 0);
+    if (capability) expect(actions[0].className).toContain("bg-primary");
     tab("پرداخت و بازپرداخت");
     expect(screen.queryAllByRole("button", { name: "آماده‌سازی برای پرداخت" })).toHaveLength(capability ? 1 : 0);
     expect(screen.queryByRole("button", { name: "تایید رزرو" })).toBeNull();

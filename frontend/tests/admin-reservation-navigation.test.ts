@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { initialFilters, readReservationListState, readReservationListTab, reservationDetailsHref, reservationListHref, safeReservationReturnHref } from "@/components/reservations/admin-reservation-navigation";
 
 describe("Admin reservation routing context", () => {
+  it("preserves actionable preparation filters through direct entry and return from details", () => {
+    const origin = "/admin/reservations?requiresPaymentPreparation=true";
+    expect(readReservationListState(new URLSearchParams("requiresPaymentPreparation=true")).filters.requiresPaymentPreparation).toBe("true");
+    expect(safeReservationReturnHref(origin)).toBe(origin);
+    expect(new URL(reservationDetailsHref(37, origin), "https://test.invalid").searchParams.get("returnTo")).toBe(origin);
+  });
   it("preserves the payment review tab with filters and pagination through details navigation", () => {
     const origin = reservationListHref({ ...initialFilters, propertyId: "3", guestSearch: "مهمان" }, 4, "payments");
     const details = new URL(reservationDetailsHref(37, origin), "https://test.invalid");

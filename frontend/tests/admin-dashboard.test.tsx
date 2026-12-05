@@ -8,10 +8,11 @@ const mocks = vi.hoisted(() => ({
   guard: vi.fn(),
   role: "AdminAssistant" as "AdminAssistant" | "SuperAdmin",
   permissions: ["ViewDashboard", "ManageProperties", "ManageUsers"] as string[],
+  memberships: [] as { propertyId: number; isActive: boolean; membershipStatus: string; effectivePermissions: { Bookings: { edit: boolean } } }[],
 }));
 
 vi.mock("@/components/auth/AuthSessionProvider", () => ({
-  useAuthSession: () => ({ platformRole: mocks.role, platformPermissions: mocks.permissions }),
+  useAuthSession: () => ({ platformRole: mocks.role, platformPermissions: mocks.permissions, propertyMemberships: mocks.memberships }),
 }));
 vi.mock("@/components/dashboard/DashboardLayouts", () => ({
   AdminLayout: ({ children, requiredPlatformPermission }: { children: ReactNode; requiredPlatformPermission?: string }) => {
@@ -54,6 +55,7 @@ describe("Admin dashboard V1", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.role = "AdminAssistant";
+    mocks.memberships = [];
     mocks.permissions = ["ViewDashboard", "ManageProperties", "ManageUsers"];
     mocks.apiRequest.mockImplementation((path: string) => Promise.resolve(
       path.startsWith("/admin/tasks/") ? taskResponse() : response(),
@@ -96,6 +98,64 @@ describe("Admin dashboard V1", () => {
     await waitFor(() => expect(screen.queryByText(/در حال دریافت تعداد پرداخت/)).toBeNull());
     expect(screen.queryByText(/پرداخت‌های در انتظار بررسی/)).toBeNull();
     expect(screen.queryByRole("link", { name: "بررسی پرداخت‌ها" })).toBeNull();
+  });
+
+  it("consolidates nonzero actionable counts with direct filtered links and no duplicate review indicator", async () => {
+    mocks.permissions = ["ViewDashboard", "ManageReservations", "ManagePayments"];
+    mocks.apiRequest.mockImplementation(async (path: string) => {
+      if (path.includes("requiresPaymentPreparation")) return { items: [], totalCount: 2 };
+      if (path.includes("pendingCancellationRequest")) return { items: [], totalCount: 3 };
+      if (path.startsWith("/admin/manual-payments/pending")) return { items: [], totalCount: 4 };
+      if (path.startsWith("/admin/tasks/")) return taskResponse();
+      return response();
+    });
+    render(<AdminDashboardPage />);
+    const section = await screen.findByRole("region", { name: "نیازمند اقدام" });
+    expect(await within(section).findByText("نیازمند آماده‌سازی برای پرداخت · ۲")).toBeTruthy();
+    expect(await within(section).findByText("درخواست‌های لغو در انتظار · ۳")).toBeTruthy();
+    expect(within(section).getByRole("link", { name: "مشاهده رزروها" }).getAttribute("href")).toBe("/admin/reservations?requiresPaymentPreparation=true");
+    expect(within(section).getByRole("link", { name: "بررسی درخواست‌ها" }).getAttribute("href")).toBe("/admin/reservations?pendingCancellationRequest=true");
+    expect(screen.getAllByText("پرداخت‌های در انتظار بررسی · ۴")).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: "بررسی پرداخت‌ها" })).toHaveLength(1);
+  });
+
+  it("omits the whole action section when all authorized counts are zero", async () => {
+    mocks.permissions = ["ViewDashboard", "ManageReservations", "ManagePayments"];
+    mocks.apiRequest.mockImplementation(async (path: string) => path.startsWith("/admin/tasks/") ? taskResponse()
+      : path.includes("pageSize=1") ? { totalCount: 0, items: [] } : response());
+    render(<AdminDashboardPage />);
+    await screen.findByText("اقامتگاه سرو");
+    await waitFor(() => expect(screen.queryByRole("region", { name: "نیازمند اقدام" })).toBeNull());
+  });
+
+  it("loads preparation only for an active property editor without adding global permissions", async () => {
+    mocks.permissions = ["ViewDashboard"];
+    mocks.memberships = [{ propertyId: 3, isActive: true, membershipStatus: "Active", effectivePermissions: { Bookings: { edit: true } } }];
+    mocks.apiRequest.mockImplementation(async (path: string) => path.includes("requiresPaymentPreparation") ? { totalCount: 1 } : response());
+    render(<AdminDashboardPage />);
+    expect(await screen.findByText("نیازمند آماده‌سازی برای پرداخت · ۱")).toBeTruthy();
+    expect(mocks.apiRequest.mock.calls.some(([path]) => path.includes("pendingCancellationRequest") || path.startsWith("/admin/manual-payments/"))).toBe(false);
+  });
+
+  it("keeps failed counts unknown and retries without hiding successful action counts", async () => {
+    mocks.permissions = ["ViewDashboard", "ManageReservations"];
+    let failed = true;
+    mocks.apiRequest.mockImplementation(async (path: string) => {
+      if (path.includes("requiresPaymentPreparation")) {
+        if (failed) throw new Error("offline");
+        return { totalCount: 2 };
+      }
+      if (path.includes("pendingCancellationRequest")) return { totalCount: 3 };
+      return path.startsWith("/admin/tasks/") ? taskResponse() : response();
+    });
+    render(<AdminDashboardPage />);
+    const section = await screen.findByRole("region", { name: "نیازمند اقدام" });
+    expect(await within(section).findByRole("alert")).toBeTruthy();
+    expect(await within(section).findByText("درخواست‌های لغو در انتظار · ۳")).toBeTruthy();
+    expect(within(section).queryByRole("link", { name: "مشاهده رزروها" })).toBeNull();
+    failed = false;
+    fireEvent.click(within(section).getByRole("button", { name: "تلاش دوباره" }));
+    expect(await within(section).findByText("نیازمند آماده‌سازی برای پرداخت · ۲")).toBeTruthy();
   });
 
   it("shows loading without counts, then a genuine empty pending-review state", async () => {

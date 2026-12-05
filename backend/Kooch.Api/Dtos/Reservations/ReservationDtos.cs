@@ -199,6 +199,7 @@ public class ReservationTimelineEventResponse
 
 public class ReservationListQuery
 {
+    public bool? RequiresPaymentPreparation { get; set; }
     public bool? PendingCancellationRequest { get; set; }
     public int? PropertyId { get; set; }
     public string? ReservationNumber { get; set; }

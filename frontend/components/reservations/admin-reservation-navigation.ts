@@ -20,6 +20,7 @@ export interface ReservationListQuery {
   reservationNumber: string;
   status: ReservationStatusFilter;
   pendingCancellationRequest: "" | "true";
+  requiresPaymentPreparation: "" | "true";
   bookingMode: ReservationBookingModeFilter;
   roomTypeId: string;
   roomId: string;
@@ -48,6 +49,7 @@ export const initialFilters: ReservationListQuery = {
   reservationNumber: "",
   status: "",
   pendingCancellationRequest: "",
+  requiresPaymentPreparation: "",
   bookingMode: "",
   roomTypeId: "",
   roomId: "",

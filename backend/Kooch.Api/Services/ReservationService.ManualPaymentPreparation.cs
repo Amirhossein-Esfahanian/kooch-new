@@ -70,12 +70,19 @@ public partial class ReservationService
 
         // The global matrix is unchanged; do not advertise its payment-gated Confirmed shortcut here.
         response.AllowedStatusTransitions = response.AllowedStatusTransitions.Where(status => status != ReservationStatus.Confirmed).ToArray();
-        if (currentUser.Role is not (UserRole.SuperAdmin or UserRole.AdminAssistant) ||
+        response.CanPrepareManualPayment = await CanPrepareManualPaymentAsync(reservation, currentUser, cancellationToken);
+    }
+
+    private async Task<bool> CanPrepareManualPaymentAsync(Reservation reservation,
+        (int UserId, UserRole Role) currentUser, CancellationToken cancellationToken)
+    {
+        if (reservation.Source != ReservationSource.AdminCreated || reservation.Status != ReservationStatus.Pending ||
+            currentUser.Role is not (UserRole.SuperAdmin or UserRole.AdminAssistant) ||
             !await permissionService.CanAsync(currentUser.UserId, reservation.PropertyId, "bookings.edit", cancellationToken) ||
-            await ManualPaymentPreparationBlockerAsync(reservation, cancellationToken) is not null) return;
+            await ManualPaymentPreparationBlockerAsync(reservation, cancellationToken) is not null) return false;
         var range = await effectiveAvailabilityService.GetRangeAsync([reservation.RoomTypeId], reservation.CheckInDate,
             reservation.CheckOutDate, reservation.Id, cancellationToken);
-        response.CanPrepareManualPayment = range.TryGetValue(reservation.RoomTypeId, out var availability) &&
+        return range.TryGetValue(reservation.RoomTypeId, out var availability) &&
             HasAvailablePreparationCapacity(reservation, availability);
     }
 
