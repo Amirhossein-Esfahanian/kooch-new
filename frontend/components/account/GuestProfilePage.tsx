@@ -23,7 +23,7 @@ export function GuestProfilePage() {
   }, [allowed, router, session]);
 
   return <main dir="rtl" className={styles.page}>
-    <header className={styles.header}><h1>پروفایل من</h1><p>تصویر پروفایل، اطلاعات نمایشی و تنظیمات اعلان‌ها را مدیریت کنید.</p></header>
+    <header className={styles.header}><h1>پروفایل من</h1></header>
     {(session.loading && !session.user) || !allowed ? <div role="status" aria-busy="true" className={styles.skeleton}>
       <span className="sr-only">در حال آماده‌سازی پروفایل…</span>
       <AccountSkeleton variant="block" /><AccountSkeleton variant="block" /><AccountSkeleton variant="block" />
@@ -81,7 +81,6 @@ function GuestProfileNames() {
   }
 
   return <form onSubmit={save} className="grid gap-4 rounded-lg border border-border bg-card p-4" aria-label="نام حساب کاربری">
-    <div><h2 className="text-sm font-bold">نام حساب کاربری</h2><p className="mt-1 text-xs text-muted-foreground">نام و نام خانوادگی در حساب کوچ ذخیره می‌شوند؛ اطلاعات مهمان و رزروهای قبلی تغییر نمی‌کنند.</p></div>
     <div className="grid gap-4 md:grid-cols-2">
       {(["firstName", "lastName"] as const).map(field => <KoochField key={field} label={field === "firstName" ? "نام" : "نام خانوادگی"} required>
         <KoochInput required maxLength={100} value={names[field]} disabled={pending} aria-invalid={Boolean(error)} aria-describedby={error ? "profile-names-error" : undefined}

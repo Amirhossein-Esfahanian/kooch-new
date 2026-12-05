@@ -102,7 +102,7 @@ it("does not misreport a successful PATCH when session refresh fails", async () 
   expect(screen.queryByRole("button", { name: "ذخیره تغییرات" })).toBeNull();
 });
 
-it("updates the header after refresh without remounting the editor or losing browser-setting edits", async () => {
+it("updates the header after refresh without remounting the editor", async () => {
   let finishRefresh!: () => void;
   mocks.session.refreshSession.mockImplementationOnce(() => new Promise(resolve => {
     mocks.session.loading = true;
@@ -114,7 +114,6 @@ it("updates the header after refresh without remounting the editor or losing bro
     };
   }));
   const view = render(<PublicSiteShell><ProfilePage /></PublicSiteShell>);
-  fireEvent.change(screen.getByRole("textbox", { name: "شماره موبایل" }), { target: { value: "09120000000" } });
   fireEvent.change(nameInput(), { target: { value: "نام تازه" } });
   fireEvent.click(screen.getByRole("button", { name: "ذخیره تغییرات" }));
   await waitFor(() => expect(mocks.session.refreshSession).toHaveBeenCalledTimes(1));
@@ -124,20 +123,31 @@ it("updates the header after refresh without remounting the editor or losing bro
   await waitFor(() => expect(nameInput()).toHaveProperty("disabled", false));
   view.rerender(<PublicSiteShell><ProfilePage /></PublicSiteShell>);
   expect(screen.getByRole("button", { name: "منوی کاربر نام تازه احمدی" })).toBeTruthy();
-  expect(screen.getByRole("textbox", { name: "شماره موبایل" })).toHaveProperty("value", "09120000000");
+  expect(screen.getByRole("textbox", { name: "شماره موبایل" })).toHaveProperty("readOnly", true);
   expect(screen.queryByRole("button", { name: "ذخیره تغییرات" })).toBeNull();
-  expect(screen.getByRole("button", { name: "ذخیره تنظیمات مرورگر" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "ذخیره تنظیمات مرورگر" })).toBeNull();
 });
 
-it("saves browser-only preferences separately without PATCH or importing names", async () => {
+it("shows authoritative account contact data, not browser drafts or nonfunctional settings", () => {
+  Object.assign(mocks.session.user, { phoneNumber: "09121234567", linkedGuest: { phoneNumber: "09129999999" } });
+  localStorage.setItem("kooch_user_profile", JSON.stringify({ mobile: "09120000000", email: "draft@example.test" }));
   render(<ProfilePage />);
-  fireEvent.change(screen.getByRole("textbox", { name: "شماره موبایل" }), { target: { value: "09120000000" } });
-  fireEvent.click(screen.getByRole("checkbox", { name: "پیامک" }));
+  expect(screen.getByRole("textbox", { name: "شماره موبایل" })).toHaveProperty("value", "09121234567");
+  expect(screen.getByRole("textbox", { name: "شماره موبایل" })).toHaveProperty("readOnly", true);
+  expect(screen.getByRole("textbox", { name: "ایمیل" })).toHaveProperty("value", "mina@example.test");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByText(/در این مرورگر|نسخه فعلی|متصل نشده/)).toBeNull();
+  expect(screen.getAllByRole("heading")).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "ذخیره تغییرات" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "ذخیره تنظیمات مرورگر" }));
-  await waitFor(() => expect(mocks.success).toHaveBeenCalled());
-  expect(JSON.parse(localStorage.getItem("kooch_user_profile")!)).toMatchObject({ mobile: "09120000000", smsNotifications: false });
+  fireEvent.submit(screen.getByRole("textbox", { name: "شماره موبایل" }).closest("form")!);
+  expect(JSON.parse(localStorage.getItem("kooch_user_profile")!)).toEqual({ mobile: "09120000000", email: "draft@example.test" });
   expect(mocks.api).not.toHaveBeenCalled();
+});
+
+it("does not substitute a browser draft when the account phone is unavailable", () => {
+  localStorage.setItem("kooch_user_profile", JSON.stringify({ mobile: "09120000000" }));
+  render(<ProfilePage />);
+  expect(screen.getByRole("textbox", { name: "شماره موبایل" })).toHaveProperty("value", "");
 });
 
 it("shares the actual avatar provider between public header and profile page for immediate upload/removal updates", async () => {

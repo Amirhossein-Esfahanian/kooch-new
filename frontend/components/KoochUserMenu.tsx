@@ -109,14 +109,24 @@ function UserMenuContent({
   }, [isPublic, menuOpen]);
 
   useEffect(() => {
-    if (!menuOpen || !(isSidebar || isProperty)) return;
+    if (!menuOpen) return;
     const closeOnOutsidePointer = (event: PointerEvent) => {
       if (event.target instanceof Node && !menuRef.current?.contains(event.target) &&
         !triggerRef.current?.contains(event.target)) setMenuOpen(false);
     };
+    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      setMenuOpen(false);
+      triggerRef.current?.focus();
+    };
     document.addEventListener("pointerdown", closeOnOutsidePointer);
-    return () => document.removeEventListener("pointerdown", closeOnOutsidePointer);
-  }, [isSidebar, isProperty, menuOpen, setMenuOpen]);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [menuOpen, setMenuOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;

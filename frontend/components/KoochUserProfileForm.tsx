@@ -102,11 +102,13 @@ export function KoochUserProfileForm({
 
   useEffect(() => {
     if (active) {
-      const saved = readProfile(user?.fullName ?? "", user?.email ?? "");
+      const saved = browserSettingsOnly
+        ? { ...defaultForm, name: user?.fullName ?? "", mobile: user?.phoneNumber ?? "", email: user?.email ?? "" }
+        : readProfile(user?.fullName ?? "", user?.email ?? "");
       setForm(saved);
       setSavedForm(saved);
     }
-  }, [active, user?.email, browserSettingsOnly ? undefined : user?.fullName]);
+  }, [active, browserSettingsOnly, user?.email, user?.fullName, browserSettingsOnly ? user?.phoneNumber : undefined]);
 
   useEffect(() => {
     if (!active || !user) return;
@@ -158,6 +160,7 @@ export function KoochUserProfileForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (browserSettingsOnly) return;
     if (actionsWhenDirty && !isDirty) return;
 
     if (!browserSettingsOnly && !form.name.trim()) {
@@ -187,7 +190,7 @@ export function KoochUserProfileForm({
   }
 
   return children({
-    actions: !actionsWhenDirty || isDirty ? (
+    actions: !browserSettingsOnly && (!actionsWhenDirty || isDirty) ? (
       <>
           <KoochButton
             onClick={actionsWhenDirty ? () => setForm(savedForm) : onCancel}
@@ -197,7 +200,7 @@ export function KoochUserProfileForm({
             انصراف
           </KoochButton>
           <KoochButton form="kooch-profile-form" loading={saving} type="submit">
-            {browserSettingsOnly ? "ذخیره تنظیمات مرورگر" : "ذخیره تغییرات"}
+            ذخیره تغییرات
           </KoochButton>
         </>
     ) : null,
@@ -233,7 +236,7 @@ export function KoochUserProfileForm({
               className="mt-1 truncate text-sm text-muted-foreground"
               dir="ltr"
             >
-              {form.email.trim() || form.mobile.trim() || "اطلاعات تماس ثبت نشده"}
+              {(browserSettingsOnly ? user?.phoneNumber || user?.email : form.email.trim() || form.mobile.trim()) || "اطلاعات تماس ثبت نشده"}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <input
@@ -257,12 +260,12 @@ export function KoochUserProfileForm({
         </section>
 
         <section className="grid gap-4 rounded-lg border border-border bg-card p-4">
-          <div>
-            <h3 className="text-sm font-bold text-foreground">{browserSettingsOnly ? "اطلاعات تماس در این مرورگر" : "اطلاعات حساب"}</h3>
+          {!browserSettingsOnly && <div>
+            <h3 className="text-sm font-bold text-foreground">اطلاعات حساب</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              {browserSettingsOnly ? "این مقادیر فقط در این مرورگر ذخیره می‌شوند و شماره یا ایمیل ورود شما را تغییر نمی‌دهند." : "اطلاعات اصلی حساب کاربری را در این بخش مشاهده و ویرایش کنید."}
+              اطلاعات اصلی حساب کاربری را در این بخش مشاهده و ویرایش کنید.
             </p>
-          </div>
+          </div>}
 
           <div className="grid gap-4 md:grid-cols-2">
             {!browserSettingsOnly && <KoochField className="md:col-span-2" label="نام و نام خانوادگی" required>
@@ -277,8 +280,9 @@ export function KoochUserProfileForm({
               <KoochInput
                 dir="ltr"
                 inputMode="tel"
+                readOnly={browserSettingsOnly}
                 onChange={(event) => update("mobile", event.target.value)}
-                value={form.mobile}
+                value={browserSettingsOnly ? user?.phoneNumber ?? "" : form.mobile}
               />
             </KoochField>
 
@@ -287,13 +291,14 @@ export function KoochUserProfileForm({
                 dir="ltr"
                 onChange={(event) => update("email", event.target.value)}
                 type="email"
-                value={form.email}
+                readOnly={browserSettingsOnly}
+                value={browserSettingsOnly ? user?.email ?? "" : form.email}
               />
             </KoochField>
           </div>
         </section>
 
-        <section className="rounded-lg border border-border bg-card p-4">
+        {!browserSettingsOnly && <><section className="rounded-lg border border-border bg-card p-4">
           <h3 className="text-sm font-bold text-foreground">امنیت حساب</h3>
           <p className="mt-1 text-xs leading-6 text-muted-foreground">
             تغییر رمز عبور هنوز به سرویس حساب متصل نشده است. برای جلوگیری از
@@ -337,7 +342,7 @@ export function KoochUserProfileForm({
         <p className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-xs leading-6 text-muted-foreground">
           در نسخه فعلی، تغییرات این فرم فقط در همین مرورگر ذخیره می‌شوند و هنوز
           جایگزین اطلاعات حساب ثبت‌شده در سرور نیستند.
-        </p>
+        </p></>}
       </form>
     ),
   });

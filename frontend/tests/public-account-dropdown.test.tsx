@@ -59,6 +59,17 @@ it("does not accidentally match sibling prefixes or mark the account root on unr
   expect(openMenu().menu.querySelector('[aria-current="page"]')).toBeNull();
 });
 
+it("dismisses on outside pointer and Escape even when focus is outside the menu", () => {
+  render(<KoochUserMenu />);
+  const { trigger } = openMenu();
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole("menu")).toBeNull();
+  fireEvent.click(trigger);
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});
+
 it("closes on client-side navigation without invoking logout", () => {
   render(<KoochUserMenu />); const { trigger, menu } = openMenu();
   const link = within(menu).getByRole("menuitem", { name: "رزروهای من" });

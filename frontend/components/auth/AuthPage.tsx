@@ -54,7 +54,7 @@ function segmentedButtonClass(active: boolean) {
   ].join(" ");
 }
 
-export function AuthPage({ returnTo }: { returnTo?: string | null }) {
+export function AuthPage({ returnTo, guestHomeOnLogin = false }: { returnTo?: string | null; guestHomeOnLogin?: boolean }) {
   const router = useRouter();
   const { refreshSession } = useAuthSession();
 
@@ -92,9 +92,8 @@ export function AuthPage({ returnTo }: { returnTo?: string | null }) {
       throw new Error("اطلاعات حساب کاربری دریافت نشد.");
     }
 
-    router.push(
-      safeInternalReturnTo(returnTo) ?? resolveSessionDestination(session),
-    );
+    const destination = resolveSessionDestination(session);
+    router.push(safeInternalReturnTo(returnTo) ?? (guestHomeOnLogin && destination === "/account" ? "/" : destination));
   }
 
   function changeMode(nextMode: AuthMode) {

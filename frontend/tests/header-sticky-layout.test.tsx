@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Header } from "@/components/Header";
 
@@ -59,6 +59,8 @@ describe("Header sticky layout token", () => {
 
   it("publishes the rendered header height and follows responsive resizing", async () => {
     const rendered = render(<Header />);
+    expect(screen.getByRole("link", { name: "ورود" }).getAttribute("href")).toBe("/login");
+    expect(screen.queryByRole("button", { name: "ورود2" })).toBeNull();
 
     await waitFor(() =>
       expect(

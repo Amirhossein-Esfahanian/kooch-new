@@ -4,7 +4,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { KoochGuestAuthDialog } from "@/components/auth/KoochGuestAuthDialog";
 import {
   type AuthWorkspace,
   useAuthSession,
@@ -18,7 +17,6 @@ import {
   SiteSettingsMap,
 } from "@/lib/site-settings";
 import { shouldBypassImageOptimization } from "@/lib/image-delivery";
-import { KoochButton } from "./KoochButton";
 
 const workspaceLabels: Record<AuthWorkspace, string> = {
   admin: "پنل مدیریت",
@@ -98,7 +96,6 @@ export function Header() {
 
   const siteName = settingValue(settings, "site.name");
   const logoUrl = settingValue(settings, "site.logoUrl");
-  const [loginOpen, setLoginOpen] = useState(false);
   return (
     <header
       ref={headerRef}
@@ -159,13 +156,9 @@ export function Header() {
               >
                 ورود
               </Link>
-              <KoochButton onClick={() => setLoginOpen(true)}>
-                ورود2
-              </KoochButton>
             </>
           )}
         </nav>
-        <KoochGuestAuthDialog open={loginOpen} onOpenChange={setLoginOpen} />
       </div>
     </header>
   );
