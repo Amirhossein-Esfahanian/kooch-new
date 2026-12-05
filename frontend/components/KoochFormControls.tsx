@@ -707,7 +707,7 @@ function useDropdownPresence(open: boolean, duration = 150) {
   return { mounted, visible };
 }
 
-function KoochDropdownChevron({ open }: { open: boolean }) {
+export function KoochDropdownChevron({ open }: { open: boolean }) {
   return (
     <svg
       aria-hidden="true"

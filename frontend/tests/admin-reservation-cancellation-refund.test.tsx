@@ -59,6 +59,17 @@ function fillFundingSplit() {
 }
 
 describe("Admin funding-aware cancellation V2", () => {
+  it.each([
+    ["Pending", "در انتظار"], ["Failed", "ناموفق"], ["Refunded", "بازگشت داده‌شده"],
+  ])("localizes the recorded %s payment source without changing its state", async (paymentStatus, label) => {
+    const sources = funding.sources.map((source, index) => index === 0
+      ? { ...source, paymentMethod: "BankTransfer", paymentStatus } : source);
+    renderDialog({ onCancel: vi.fn(), reservation: reservation({ cancellationFinancial: { ...financial, funding: { ...funding, sources } } }) });
+    await openCancellation();
+    openFinancialEditor();
+    expect(screen.getByText(`روش پرداخت: واریز بانکی — ${label}`)).toBeTruthy();
+    expect(screen.queryByText(paymentStatus, { exact: false })).toBeNull();
+  });
   it("shows reservation and external-only funding without forcing manual allocation", async () => {
     const externalFunding = { externalAmount: 1000, walletAmount: 0,
       withdrawableWalletAmount: 0, nonWithdrawableWalletAmount: 0,

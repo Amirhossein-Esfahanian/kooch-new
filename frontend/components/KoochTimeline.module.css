@@ -1,0 +1,21 @@
+.viewport { min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.viewport:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.timeline { display: grid; margin: 0; padding: 0; list-style: none; }
+.event { position: relative; min-width: 0; overflow-wrap: anywhere; }
+.title { color: var(--foreground); font-size: .875rem; font-weight: 700; }
+.markerLane { position: relative; display: grid; place-items: center; }
+.marker { position: relative; z-index: 1; width: .75rem; height: .75rem; border: 2px solid var(--card); border-radius: 50%; background: var(--primary); }
+.connector { position: absolute; background: var(--border); }
+.metadata { display: grid; align-content: start; gap: .375rem; color: var(--muted-foreground); font-size: .75rem; line-height: 1.75; white-space: pre-wrap; }
+.metadata time { font-variant-numeric: tabular-nums; }
+.timeline[data-orientation="horizontal"] { grid-auto-flow: column; grid-auto-columns: minmax(10rem, 1fr); grid-template-rows: auto 1.5rem auto; padding-block: .25rem; }
+.timeline[data-orientation="horizontal"] .event { display: grid; grid-row: 1 / span 3; grid-template-rows: subgrid; }
+.timeline[data-orientation="horizontal"] .title { align-self: end; padding-inline: .5rem; text-align: center; }
+.timeline[data-orientation="horizontal"] .metadata { padding-inline: .5rem; text-align: center; }
+.timeline[data-orientation="horizontal"] .connector { inset-inline-start: 50%; inset-block-start: calc(50% - 1px); width: 100%; height: 2px; }
+.timeline[data-orientation="vertical"] .event { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); grid-template-rows: auto auto; column-gap: .5rem; padding-block-end: 1.25rem; }
+.timeline[data-orientation="vertical"] .event:last-child { padding-block-end: 0; }
+.timeline[data-orientation="vertical"] .title { grid-column: 2; grid-row: 1; }
+.timeline[data-orientation="vertical"] .metadata { grid-column: 2; grid-row: 2; }
+.timeline[data-orientation="vertical"] .markerLane { grid-column: 1; grid-row: 1 / span 2; position: static; align-items: start; padding-block-start: .25rem; }
+.timeline[data-orientation="vertical"] .connector { inset-inline-start: calc(.75rem - 1px); inset-block-start: .625rem; width: 2px; height: 100%; }

@@ -10,7 +10,8 @@
 .headerActions, .sectionActions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 .sectionActions:empty { display: none; }
 .moreActions { position: relative; }
-.moreActions summary { display: flex; align-items: center; min-height: 2.75rem; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: .5rem; font-size: .8125rem; cursor: pointer; list-style: none; }
+.moreActions summary { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: .5rem; font-size: .8125rem; cursor: pointer; list-style: none; }
+.moreActions[open] > summary svg { transform: rotate(180deg); }
 .moreActions summary::-webkit-details-marker { display: none; }
 .moreActions summary:hover { background: var(--muted); }
 .moreActions summary:focus-visible, .tabs button:focus-visible, .panel:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
@@ -24,24 +25,11 @@
 .tabs button[aria-selected="true"] { color: var(--primary); font-weight: 700; }
 .tabs button[aria-selected="true"]::after { background: var(--primary); }
 .tabs button:focus-visible { outline-offset: -3px; }
-.journey { display: grid; margin: 0; padding: 0; list-style: none; }
-.journeyItem { position: relative; display: grid; align-content: start; gap: .375rem; min-width: 0; padding-inline-start: 1.5rem; padding-block-end: 1.25rem; overflow-wrap: anywhere; }
-.journeyItem:last-child { padding-block-end: 0; }
-.journeyMarker { position: absolute; z-index: 1; inset-inline-start: .125rem; inset-block-start: .375rem; width: .625rem; height: .625rem; border: 2px solid var(--card); border-radius: 50%; background: var(--primary); }
-.journeyConnector { position: absolute; inset-inline-start: .4375rem; inset-block-start: .6875rem; width: 1px; height: 100%; background: var(--border); }
-.eventHeading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .625rem; }
-.eventHeading time { font-variant-numeric: tabular-nums; }
 .activityList { display: grid; margin: 0; padding: 0; list-style: none; }
 .activityItem { display: grid; gap: .375rem; min-width: 0; padding-block: .875rem; overflow-wrap: anywhere; }
 .activityItem + .activityItem { border-block-start: 1px solid var(--border); }
 .activityItem:first-child { padding-block-start: 0; }
 .activityItem:last-child { padding-block-end: 0; }
-@media (min-width: 768px) {
-  .journey { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-  .journeyItem, .journeyItem:last-child { padding-block: 1.5rem 0; padding-inline: .5rem; }
-  .journeyMarker { inset-inline-start: calc(50% - .3125rem); inset-block-start: 0; }
-  .journeyConnector { inset-inline-start: 50%; inset-block-start: .3125rem; width: 100%; height: 1px; }
-}
 .panel { display: grid; min-width: 0; gap: 1rem; }
 .panel[hidden] { display: none; }
 .panel[data-reservation-financial] { gap: .625rem; }

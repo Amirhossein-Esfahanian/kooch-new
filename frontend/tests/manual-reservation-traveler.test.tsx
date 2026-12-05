@@ -58,6 +58,30 @@ beforeEach(() => {
 });
 
 describe("manual reservation traveler compatibility", () => {
+  it.each([
+    { roomId: null, roomName: null, expected: "اتاق دبل" },
+    { roomId: 30, roomName: "اتاق ثبت‌شده", expected: "اتاق ثبت‌شده" },
+  ])("shows the saved room when the lookup has no room records: $expected", async ({ expected, ...room }) => {
+    const original = mocks.api.getMockImplementation()!;
+    mocks.api.mockImplementation((path: string, ...args: unknown[]) => path.startsWith("/admin/reservations/available-rooms") ? Promise.resolve([]) : original(path, ...args));
+    render(<ManualReservationDialog context="admin" mode="edit" open onCreated={vi.fn()} reservation={reservation(room)} />);
+    const control = await screen.findByLabelText(/^اتاق\s*\*/);
+    await waitFor(() => expect(control.textContent).toContain(expected));
+    expect(mocks.api.mock.calls.some(([, options]) => options?.method === "PUT")).toBe(false);
+    expect(screen.queryByText(/فقط وضعیت‌های مجاز بازگشتی/)).toBeNull();
+  });
+
+  it("keeps property and room adjacent and guest-type/adult/child controls in one responsive row", async () => {
+    render(<ManualReservationDialog context="admin" mode="edit" open onCreated={vi.fn()} reservation={reservation()} />);
+    const property = await screen.findByLabelText(/اقامتگاه/);
+    const room = screen.getByLabelText(/^اتاق\s*\*/).closest("[data-edit-room-field]")!;
+    expect(room.parentElement?.contains(property)).toBe(true);
+    expect(room.className).not.toContain("md:col-span-2");
+    const row = screen.getByLabelText("نوع مهمان").closest("[data-edit-guest-row]")!;
+    expect(row.className).toContain("md:grid-cols-3");
+    expect(within(row as HTMLElement).getByLabelText("بزرگسالان")).toBeTruthy();
+    expect(within(row as HTMLElement).getByLabelText("کودکان")).toBeTruthy();
+  });
   it.each([null, 40])("edits without Guest lookup/reassignment and preserves GuestId %s", async (guestId) => {
     const onCreated = vi.fn();
     render(<ManualReservationDialog context="admin" mode="edit" open

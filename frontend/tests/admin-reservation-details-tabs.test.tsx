@@ -25,6 +25,18 @@ function show(props: Partial<ComponentProps<typeof ReservationDetailsDialog>> = 
 function tab(name: string) { fireEvent.click(screen.getByRole("tab", { name })); }
 
 describe("Admin reservation details tabbed page", () => {
+  it("keeps the existing more-actions disclosure with a shared chevron and Escape focus return", () => {
+    show({ onCancel: vi.fn() });
+    const trigger = screen.getByText("اقدامات بیشتر", { selector: "summary" });
+    expect(trigger.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
+    fireEvent.click(trigger);
+    const menu = trigger.closest("details")!;
+    expect(menu.open).toBe(true);
+    expect(screen.getByRole("button", { name: "لغو رزرو" })).toBeTruthy();
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(menu.open).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+  });
   it("shows immutable cancellation terms in details and the existing cancellation dialog", async () => {
     show({ reservation: { ...item, cancellationPolicySnapshot: { capturedAtUtc: "2030-01-01T10:00:00Z", policy: {
       name: "شرایط زمان رزرو", description: "توافق ثبت‌شده", freeCancellationDays: 0, penaltyPercentage: null,
@@ -107,8 +119,8 @@ describe("Admin reservation details tabbed page", () => {
       "2030-01-01T10:00:00Z", "2030-01-02T10:00:00Z", "2030-01-03T10:00:00Z",
     ]);
     expect(journey.getAttribute("dir")).toBe("rtl");
-    expect(journey.querySelectorAll("[data-journey-connector]")).toHaveLength(2);
-    expect(milestones[2].querySelector("[data-journey-connector]")).toBeNull();
+    expect(journey.querySelectorAll("[data-timeline-connector]")).toHaveLength(2);
+    expect(milestones[2].querySelector("[data-timeline-connector]")).toBeNull();
     expect(within(journey).getByText("جزئیات ایجاد")).toBeTruthy();
     expect(within(journey).getByText(/پرداخت‌کننده/)).toBeTruthy();
     expect(timeline[0].type).toBe("Paid");
@@ -119,7 +131,7 @@ describe("Admin reservation details tabbed page", () => {
     tab("فعالیت‌ها و یادداشت‌ها");
     const journey = screen.getByRole("list", { name: "مسیر رزرو" });
     expect(within(journey).getAllByRole("listitem")).toHaveLength(1);
-    expect(journey.querySelector("[data-journey-connector]")).toBeNull();
+    expect(journey.querySelector("[data-timeline-connector]")).toBeNull();
   });
 
   it("identifies preparation only by activity type, not a matching timestamp or current reservation status", async () => {

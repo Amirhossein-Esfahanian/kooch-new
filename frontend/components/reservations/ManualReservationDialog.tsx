@@ -1025,6 +1025,85 @@ export function ManualReservationDialog({
         })),
     [selectableRooms],
   );
+  const stayDateField = showStay && <KoochField
+    className={`md:col-span-2 ${isWizard ? styles.stayDates : ""}`}
+    label="بازه اقامت"
+    required
+  >
+    <KoochDatePicker
+      {...(isWizard ? { combinedField: true, showCombinedFieldLabels: true, fieldSize: "compact" as const } : {})}
+      labels={{ start: "ورود", end: "خروج" }}
+      mode="range"
+      minDate={isEditMode ? undefined : todayIsoDate()}
+      openOnDialog
+      dialogContentClassName="!h-auto !max-h-[calc(100vh-2rem)] !grid-rows-[auto_minmax(0,auto)_auto]"
+      dialogBodyClassName={isWizard ? "!py-3" : "!overflow-visible !py-4"}
+      dialogFooterClassName="!py-3 "
+      onChange={(value) => {
+        if (isLockedEdit) return;
+        const nextCheckInDate = value.startDate ?? "";
+        const nextCheckOutDate = value.endDate ?? "";
+        if (
+          nextCheckInDate === draft.checkInDate &&
+          nextCheckOutDate === draft.checkOutDate
+        ) {
+          return;
+        }
+        if (isWizard) {
+          invalidateWizardAvailability();
+          setDraft(current => ({ ...current, checkInDate: nextCheckInDate, checkOutDate: nextCheckOutDate }));
+          return;
+        }
+        availabilityAbortRef.current?.abort();
+        rulesAbortRef.current?.abort();
+        pricePreviewAbortRef.current?.abort();
+        setRooms([]);
+        setEffectiveRules(null);
+        setRulesError("");
+        setPricePreview(null);
+        setPricePreviewLoading(false);
+        pricePreviewRequestId.current += 1;
+        setDraft((current) => ({
+          ...current,
+          checkInDate: nextCheckInDate,
+          checkOutDate: nextCheckOutDate,
+          roomTypeId: "",
+          roomIds: [],
+          adults: isWizard ? current.adults : initialDraft.adults,
+        }));
+      }}
+      placeholderEnd={isWizard ? "انتخاب تاریخ" : ""}
+      placeholderStart={isWizard ? "انتخاب تاریخ" : ""}
+      showFieldLabels
+      value={{
+        startDate: draft.checkInDate || null,
+        endDate: draft.checkOutDate || null,
+      }}
+    />
+    {nightsCount > 0 && (
+      <p className="text-xs font-bold text-muted-foreground">
+        تعداد شب:{" "}
+        {new Intl.NumberFormat("fa-IR").format(nightsCount)}
+      </p>
+    )}
+  </KoochField>;
+  const guestTypeField = showStay && !isWizard && <KoochField label="نوع مهمان">
+    <KoochSelect
+      disabled={isLockedEdit}
+      onChange={(event) =>
+        { if (isWizard) invalidateWizardAvailability();
+          updateDraft("guestType", event.target.value as PricingGuestType); }
+      }
+      value={draft.guestType}
+    >
+      <option value="Iranian">ایرانی</option>
+      <option value="Foreign">خارجی</option>
+    </KoochSelect>
+  </KoochField>;
+  const currentRoomLabel = isEditMode &&
+    draft.propertyId === String(reservation?.propertyId ?? fixedPropertyId ?? "") &&
+    draft.roomTypeId === String(reservation?.roomTypeId ?? "")
+      ? reservation?.roomName?.trim() || reservation?.roomTypeName?.trim() : "";
   const guestOptions = useMemo(() => {
     const options: KoochSearchableSelectOption[] = guests.map((guest) => {
       const name = guestName(guest);
@@ -1941,11 +2020,10 @@ export function ManualReservationDialog({
                   </KoochBadge>
                 </div>
               </div>
-              <p className="max-w-md text-xs font-semibold leading-6 text-muted-foreground">
-                {willRecordReceived ? "پس از ثبت رسید دریافت کامل، تمام رزروهای این سفارش تأیید می‌شوند." : isEditMode
-                  ? "فقط وضعیت‌های مجاز بازگشتی از گردش‌کار قابل انتخاب هستند. تغییر انتخاب‌شده همراه ذخیره اعمال می‌شود."
+              {!isEditMode && <p className="max-w-md text-xs font-semibold leading-6 text-muted-foreground">
+                {willRecordReceived ? "پس از ثبت رسید دریافت کامل، تمام رزروهای این سفارش تأیید می‌شوند."
                   : "وضعیت پیش‌فرض از نوع رزرو اتاق تعیین می‌شود. فقط وضعیت‌های مجاز ثبت دستی قابل انتخاب هستند."}
-              </p>
+              </p>}
             </div>}
             {!isTerminalReadOnly && !willRecordReceived && statusSelectionOptions.length > (isWizard ? 1 : 0) && (
               <div role="group" aria-label="انتخاب وضعیت رزرو" className="flex flex-wrap gap-2 border-t border-border pt-3">
@@ -2146,68 +2224,7 @@ export function ManualReservationDialog({
                   </KoochField>
                 )}
 
-                {showStay && <KoochField
-                  className={`md:col-span-2 ${isWizard ? styles.stayDates : ""}`}
-                  label="بازه اقامت"
-                  required
-                >
-                  <KoochDatePicker
-                    {...(isWizard ? { combinedField: true, showCombinedFieldLabels: true, fieldSize: "compact" as const } : {})}
-                    labels={{ start: "ورود", end: "خروج" }}
-                    mode="range"
-                    minDate={isEditMode ? undefined : todayIsoDate()}
-                    openOnDialog
-                    dialogContentClassName="!h-auto !max-h-[calc(100vh-2rem)] !grid-rows-[auto_minmax(0,auto)_auto]"
-                    dialogBodyClassName={isWizard ? "!py-3" : "!overflow-visible !py-4"}
-                    dialogFooterClassName="!py-3 "
-                    onChange={(value) => {
-                      if (isLockedEdit) return;
-                      const nextCheckInDate = value.startDate ?? "";
-                      const nextCheckOutDate = value.endDate ?? "";
-                      if (
-                        nextCheckInDate === draft.checkInDate &&
-                        nextCheckOutDate === draft.checkOutDate
-                      ) {
-                        return;
-                      }
-                      if (isWizard) {
-                        invalidateWizardAvailability();
-                        setDraft(current => ({ ...current, checkInDate: nextCheckInDate, checkOutDate: nextCheckOutDate }));
-                        return;
-                      }
-                      availabilityAbortRef.current?.abort();
-                      rulesAbortRef.current?.abort();
-                      pricePreviewAbortRef.current?.abort();
-                      setRooms([]);
-                      setEffectiveRules(null);
-                      setRulesError("");
-                      setPricePreview(null);
-                      setPricePreviewLoading(false);
-                      pricePreviewRequestId.current += 1;
-                      setDraft((current) => ({
-                        ...current,
-                        checkInDate: nextCheckInDate,
-                        checkOutDate: nextCheckOutDate,
-                        roomTypeId: "",
-                        roomIds: [],
-                        adults: isWizard ? current.adults : initialDraft.adults,
-                      }));
-                    }}
-                    placeholderEnd={isWizard ? "انتخاب تاریخ" : ""}
-                    placeholderStart={isWizard ? "انتخاب تاریخ" : ""}
-                    showFieldLabels
-                    value={{
-                      startDate: draft.checkInDate || null,
-                      endDate: draft.checkOutDate || null,
-                    }}
-                  />
-                  {nightsCount > 0 && (
-                    <p className="text-xs font-bold text-muted-foreground">
-                      تعداد شب:{" "}
-                      {new Intl.NumberFormat("fa-IR").format(nightsCount)}
-                    </p>
-                  )}
-                </KoochField>}
+                {!isEditMode && stayDateField}
 
                 {isWizard && showStay && <div className="md:col-span-2" aria-live="polite" aria-busy={loadingRooms}>
                   {loadingRooms ? <p role="status" className="text-sm text-muted-foreground">در حال دریافت اتاق‌های موجود…</p>
@@ -2219,7 +2236,7 @@ export function ManualReservationDialog({
                     : availabilityLoaded && manualOptions.length === 0 && excludedOptions.length === 0 ? <p role="status" className="text-sm text-muted-foreground">برای این اقامتگاه در بازهٔ انتخاب‌شده اتاق قابل رزرو نیست.</p> : null}
                 </div>}
 
-                {showRooms && <div className="grid gap-3 md:col-span-2" aria-busy={loadingRooms}>
+                {showRooms && <div className={isEditMode ? "grid gap-3" : "grid gap-3 md:col-span-2"} data-edit-room-field={isEditMode || undefined} aria-busy={loadingRooms}>
                   {isWizard && manualOptions.some(option => option.inventoryMode === "TypeBasedInventory") && <div className="grid gap-2">
                     <KoochField label="نوع اتاق">
                       <KoochMultiSelect
@@ -2319,11 +2336,11 @@ export function ManualReservationDialog({
                     }
                     options={roomOptions}
                     placeholder={
-                      loadingRooms && hasValidDateRange
+                      currentRoomLabel || (loadingRooms && hasValidDateRange
                         ? "در حال بارگذاری..."
                         : nightsCount <= 0
                           ? "ابتدا بازه اقامت را انتخاب کنید"
-                          : "انتخاب اتاق‌ها"
+                          : "انتخاب اتاق‌ها")
                     }
                     searchPlaceholder="جستجوی اتاق..."
                     value={draft.roomIds[0] ?? ""}
@@ -2333,6 +2350,7 @@ export function ManualReservationDialog({
                   {!isEditMode && !isWizard && draft.roomIds.length > 0 && <p className="text-xs text-muted-foreground">انتخاب چند اتاق از همین نوع اتاق ممکن است؛ برای تغییر نوع، انتخاب‌ها را پاک کنید.</p>}
                 </div>}
 
+                {isEditMode && stayDateField}
                 {isWizard && showStay && <div className={`${styles.guestFields} md:col-span-2`}>
                   <GuestSelector label="مهمانان و اتاق‌ها" floating requireChildAges defaultChildAge=""
                     maxRooms={100} maxAdults={100} maxChildren={100}
@@ -2345,6 +2363,8 @@ export function ManualReservationDialog({
                     }}><option value="Iranian">ایرانی</option><option value="Foreign">خارجی</option></KoochSelect></KoochField>
                   {Number(draft.children) > 0 && <p className={`${styles.guestHint} text-xs text-muted-foreground`}>سن واقعی هر کودک لازم است؛ ظرفیت و هزینه در انتخاب اتاق بررسی می‌شود.</p>}
                 </div>}
+                {showStay && !isWizard && <div data-edit-guest-row={isEditMode || undefined} className={isEditMode ? "grid gap-4 md:col-span-2 md:grid-cols-3" : "contents"}>
+                {isEditMode && guestTypeField}
                 {showStay && !isWizard && <KoochField
                   helperText={
                     isWizard ? "تعداد بزرگسالان را وارد کنید؛ ظرفیت و ترکیب مهمانان در مرحلهٔ انتخاب اتاق بررسی می‌شود." : effectiveRules?.extraGuestAllowed
@@ -2476,19 +2496,8 @@ export function ManualReservationDialog({
                   </div>
                 </KoochField>}
 
-                {showStay && !isWizard && <KoochField label="نوع مهمان">
-                  <KoochSelect
-                    disabled={isLockedEdit}
-                    onChange={(event) =>
-                      { if (isWizard) invalidateWizardAvailability();
-                        updateDraft("guestType", event.target.value as PricingGuestType); }
-                    }
-                    value={draft.guestType}
-                  >
-                    <option value="Iranian">ایرانی</option>
-                    <option value="Foreign">خارجی</option>
-                  </KoochSelect>
-                </KoochField>}
+                {!isEditMode && guestTypeField}
+                </div>}
               </div>
 
               {showRooms && hasOnRequest && (

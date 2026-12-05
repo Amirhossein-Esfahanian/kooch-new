@@ -12,6 +12,7 @@ import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { KoochDialog } from "@/components/KoochDialog";
 import { KoochDatePicker } from "@/components/KoochDatePicker";
+import { KoochTimeline } from "@/components/KoochTimeline";
 import { ManualOrderSettlement, type ManualOrderBalance } from "./ManualOrderSettlement";
 import { ManualPaymentPreparation } from "./ManualPaymentPreparation";
 import { ReservationPaymentLinkScope } from "./ReservationPaymentLinkScope";
@@ -20,6 +21,7 @@ import { cancellationCashStatus, ReservationFinancialSummary, ReservationFinanci
 import { ReservationDetailsSurface, ReservationDetailsTabs, type ReservationDetailsTab } from "./ReservationDetailsSurface";
 import {
   KoochCheckbox,
+  KoochDropdownChevron,
   KoochAmountInput,
   KoochField,
   KoochInput,
@@ -501,8 +503,8 @@ function TimelineSection({ events, journey = false, currencyLabel }: { events: R
           رویدادی برای این رزرو ثبت نشده است.
         </p>
       ) : (
-        <ol className={journey ? detailsStyles.journey : "grid gap-0"} aria-label={journey ? "مسیر رزرو" : undefined} dir={journey ? "rtl" : undefined}>
-          {displayedEvents.map((event, index) => {
+        <KoochTimeline orientation={journey ? "horizontal" : "vertical"} label={journey ? "مسیر رزرو" : "خط زمانی رزرو"}
+          items={displayedEvents.map((event, index) => {
             const reason = event.cancellationReason
               ? cancellationReasonLabels[event.cancellationReason]
               : null;
@@ -510,36 +512,16 @@ function TimelineSection({ events, journey = false, currencyLabel }: { events: R
               ? (statusLabels[event.status] ?? event.status)
               : null;
 
-            return (
-              <li
-                className={journey ? detailsStyles.journeyItem : "relative grid gap-1 border-r-2 border-border py-3 pr-5 first:pt-1 last:border-transparent last:pb-1"}
-                key={`${event.type}-${event.timestampUtc}-${index}`}
-              >
-                <span aria-hidden="true" className={journey ? detailsStyles.journeyMarker : "absolute -right-[5px] top-4 h-2 w-2 rounded-full bg-primary"} />
-                {journey && index < displayedEvents.length - 1 && <span aria-hidden="true" className={detailsStyles.journeyConnector} data-journey-connector />}
-                <div className={journey ? detailsStyles.eventHeading : "flex flex-wrap items-center justify-between gap-2"}>
-                  <span className="text-sm font-bold text-foreground">
-                    {reservationTimelineLabel(event.type)}
-                  </span>
-                  <time dateTime={event.timestampUtc} className="text-xs font-semibold text-muted-foreground">
+            return {
+                id: `${event.type}-${event.timestampUtc}-${index}`,
+                title: reservationTimelineLabel(event.type),
+                timestamp: <time dateTime={event.timestampUtc}>
                     {formatDateTime(event.timestampUtc)}
-                  </time>
-                </div>
-                {event.actor && (
-                  <span className="text-xs font-semibold text-muted-foreground">
-                    توسط {toPersianDigits(event.actor)}
-                  </span>
-                )}
-                {status && (
-                  <span className="text-xs font-semibold text-muted-foreground">
-                    وضعیت: {status}
-                  </span>
-                )}
-                {reason && (
-                  <span className="text-xs font-semibold text-muted-foreground">
-                    دلیل: {reason}
-                  </span>
-                )}
+                  </time>,
+                actor: event.actor?.trim() ? `توسط ${toPersianDigits(event.actor)}` : undefined,
+                status: status ? `وضعیت: ${status}` : undefined,
+                description: reason || event.note || event.oldAmount != null || event.newAmount != null ? <>
+                {reason && <p>دلیل: {reason}</p>}
                 {(event.oldAmount !== null && event.oldAmount !== undefined) ||
                 (event.newAmount !== null && event.newAmount !== undefined) ? (
                   <span className="text-xs font-semibold text-muted-foreground">
@@ -558,10 +540,9 @@ function TimelineSection({ events, journey = false, currencyLabel }: { events: R
                     {event.note}
                   </p>
                 )}
-              </li>
-            );
-          })}
-        </ol>
+                </> : undefined,
+            };
+          })} />
       )}
     </KoochCard>
   );
@@ -1158,7 +1139,7 @@ function ReservationCancellationDialog({
                         {" — "}{displayMoney(source.fundedAmount)}
                       </legend>
                       {(source.reference || source.reason) && <p className="text-sm text-muted-foreground">{source.reference} {source.reason}</p>}
-                      {source.paymentMethod && <p className="text-sm text-muted-foreground">روش پرداخت: {source.paymentMethod === "Online" ? "آنلاین" : "دستی"} — {source.paymentStatus === "Successful" ? "موفق" : source.paymentStatus}</p>}
+                      {source.paymentMethod && <p className="text-sm text-muted-foreground">روش پرداخت: {source.paymentMethod === "Online" ? "آنلاین" : manualPaymentMethodLabels[source.paymentMethod as ManualPaymentMethod] ?? "دستی"}{source.paymentStatus ? ` — ${manualPaymentStatusLabels[source.paymentStatus as keyof typeof manualPaymentStatusLabels] ?? "وضعیت نامشخص"}` : ""}</p>}
                       {source.expiresAtUtc && <p className="text-sm">تاریخ انقضا: {formatDateTime(source.expiresAtUtc)}</p>}
                       {!source.withdrawable && <p className="text-sm text-muted-foreground">اعتبار غیرنقدی قابل بازپرداخت نقدی نیست.</p>}
                       {source.expired && <p className="text-sm text-destructive">اعتبار بازگردانده‌شده منقضی شده و قابل استفاده نخواهد بود.</p>}
@@ -2515,7 +2496,7 @@ export function ReservationDetailsDialog({
                 event.currentTarget.querySelector("summary")?.focus();
               }
             }}>
-              <summary>اقدامات بیشتر</summary>
+              <summary>اقدامات بیشتر<KoochDropdownChevron open={false} /></summary>
               <div className={detailsStyles.moreActionsPanel} role="group" aria-label="اقدامات بیشتر">{requestAction}{cancelAction}</div>
             </details>}
           </div>
