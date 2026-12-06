@@ -8,6 +8,7 @@ import { z } from "zod";
 import { KoochAlert } from "@/components/KoochAlert";
 import { KoochBadge } from "@/components/KoochBadge";
 import { KoochButton } from "@/components/KoochButton";
+import { KoochSvgIcon } from "@/components/KoochSvgIcon";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { KoochDialog } from "@/components/KoochDialog";
@@ -1915,12 +1916,12 @@ export function ReservationDetailsDialog({
   const primaryKind = canPrepareManualPayment ? "prepare" : canRegisterPayment ? "manual" :
     primaryStatus ? "status" : primaryPaymentLink ? "link" : null;
   const taskAction = reservation && onAssignTask && (
-              <KoochButton variant="outline" onClick={() => onAssignTask(reservation)}>
+              <KoochButton variant={presentation === "page" ? "ghost" : "outline"} onClick={() => onAssignTask(reservation)}>
                 ارجاع کار
               </KoochButton>
             );
   const voucherAction = reservation && onViewVoucher && (
-              <KoochButton variant="outline" onClick={() => onViewVoucher(reservation)}>
+              <KoochButton variant={presentation === "page" ? "ghost" : "outline"} onClick={() => onViewVoucher(reservation)}>
                 مشاهده ووچر
               </KoochButton>
             );
@@ -1933,13 +1934,14 @@ export function ReservationDetailsDialog({
                   }
                   onEdit(reservation);
                 }}
-                variant="outline"
+                variant={presentation === "page" ? "ghost" : "outline"}
               >
                 ویرایش
               </KoochButton>
             );
   const orderAction = reservation?.bookingSessionId && reservation.source === "AdminCreated" && reservation.status !== "Cancelled" && onOrderSettled && (
               <ManualOrderSettlement key={reservation.bookingSessionId} bookingSessionId={reservation.bookingSessionId} refreshKey={reservation}
+                triggerIcon={presentation === "page" ? <KoochSvgIcon src="/svgs/receipt.svg" /> : undefined}
                 actionLabel={presentation === "page" ? "ثبت دریافت کل ماندهٔ سفارش" : undefined}
                 open={orderSettlementOpen} onOpenChange={setOrderSettlementOpen} onBalance={setOrderBalance}
                 hideTrigger={presentation === "page" && singleReservationOrder && canRegisterPayment}
@@ -1958,7 +1960,8 @@ export function ReservationDetailsDialog({
                   onConfirm={() => onSendPaymentLink(reservation)}
                   title="ارسال لینک پرداخت"
                   trigger={
-                    <KoochButton variant={presentation === "page" && primaryKind === "link" ? "primary" : "outline"}>
+                    <KoochButton variant={presentation === "page" && primaryKind === "link" ? "primary" : "outline"}
+                      leftIcon={presentation === "page" ? <KoochSvgIcon src="/svgs/message-l.svg" /> : undefined}>
                       ارسال لینک پرداخت
                     </KoochButton>
                   }
@@ -1979,7 +1982,8 @@ export function ReservationDetailsDialog({
       actionLabel="آماده‌سازی سایر رزروهای سفارش" />;
   const manualPaymentAction = canRegisterPayment && <KoochButton type="button"
     variant={presentation === "page" && primaryKind === "manual" ? "primary" : "outline"}
-    onClick={() => setManualPaymentCreateOpen(true)} size="sm">{presentation !== "page" ? "ثبت پرداخت دستی" :
+    leftIcon={presentation === "page" ? <KoochSvgIcon src="/svgs/receipt.svg" /> : undefined}
+    onClick={() => setManualPaymentCreateOpen(true)} size={presentation === "page" ? "md" : "sm"}>{presentation !== "page" ? "ثبت پرداخت دستی" :
       singleReservationOrder ? "ثبت دریافت وجه" : "ثبت دریافت برای این رزرو"}</KoochButton>;
   function transitionAction(nextStatus: ReservationTableStatus) {
     if (!reservation || isReadOnly || !onStatusChange) return null;
@@ -1996,17 +2000,17 @@ export function ReservationDetailsDialog({
     <KoochButton ref={cancellationTriggerRef} onClick={() => setCancellationOpen(true)} variant="destructive">لغو رزرو</KoochButton>;
   const requestAction = reservation && canCreateCancellationRequest &&
     (presentation === "page" || !reservation.cancellationRequest) &&
-    <KoochButton onClick={() => setSupportRequestOpen(true)} variant="outline">ثبت درخواست لغو از طرف مهمان</KoochButton>;
+    <KoochButton onClick={() => setSupportRequestOpen(true)} variant={presentation === "page" ? "destructive" : "outline"}>ثبت درخواست لغو از طرف مهمان</KoochButton>;
   const refundAction = reservation && canRefund &&
-    <KoochButton onClick={() => setRefundOpen(true)} variant="outline">ثبت بازپرداخت</KoochButton>;
+    <KoochButton onClick={() => setRefundOpen(true)} variant={presentation === "page" ? "destructive" : "outline"}>ثبت بازپرداخت</KoochButton>;
   const primaryAction = primaryKind === "prepare" ? prepareAction :
     primaryKind === "status" && primaryStatus ? transitionAction(primaryStatus) : null;
 
   const priceAdjustmentAction = canAdjustPrice && !priceAdjustmentOpen ? (
                   <KoochButton
                     onClick={() => setPriceAdjustmentOpen(true)}
-                    size="sm"
-                    variant="outline"
+                    size={presentation === "page" ? "md" : "sm"}
+                    variant={presentation === "page" ? "ghost" : "outline"}
                   >
                     اصلاح قیمت
                   </KoochButton>
@@ -2316,7 +2320,7 @@ export function ReservationDetailsDialog({
                                 <KoochButton
                                   disabled={manualPaymentMutationId !== null}
                                   onClick={() => setApprovePaymentId(payment.paymentId)}
-                                  size="sm"
+                                  size={presentation === "page" ? "md" : "sm"}
                                 >
                                   تأیید پرداخت
                                 </KoochButton>
@@ -2325,7 +2329,7 @@ export function ReservationDetailsDialog({
                                 <KoochButton
                                   disabled={manualPaymentMutationId !== null}
                                   onClick={() => setRejectPaymentId(payment.paymentId)}
-                                  size="sm"
+                                  size={presentation === "page" ? "md" : "sm"}
                                   variant="destructive"
                                 >
                                   رد پرداخت
@@ -2590,6 +2594,7 @@ export function ReservationDetailsDialog({
                   <ReservationOrderFinancialSummary balance={orderBalance} orderCode={reservation.bookingSessionCode!} currencyLabel={currencyLabel}>
                     {orderAction}
                     {canOfferOrderLink && onSendPaymentLink && <ReservationPaymentLinkScope reservation={reservation}
+                      triggerIcon={<KoochSvgIcon src="/svgs/message-l.svg" />}
                       paymentLink={paymentLink} canLinkCurrent={false} primary={false} orderOnly onCreate={onSendPaymentLink} />}
                   </ReservationOrderFinancialSummary>}
                 <div className={detailsStyles.sectionActions}>
@@ -2681,7 +2686,7 @@ export function ReservationDetailsDialog({
           open={manualPaymentCreateOpen}
           reservation={reservation}
           orderReceiptAction={presentation === "page" && singleReservationOrder && orderAction ?
-            <KoochButton type="button" variant="outline" onClick={() => {
+            <KoochButton type="button" variant="outline" leftIcon={<KoochSvgIcon src="/svgs/receipt.svg" />} onClick={() => {
               setManualPaymentCreateOpen(false); setOrderSettlementOpen(true);
             }}>ثبت دریافت کل ماندهٔ سفارش</KoochButton> : undefined}
         />

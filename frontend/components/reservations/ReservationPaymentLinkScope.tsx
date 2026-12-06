@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { KoochAlert } from "@/components/KoochAlert";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochDialog } from "@/components/KoochDialog";
@@ -18,11 +18,12 @@ export type OrderLinkQuote = {
     currencyLabel: string; exclusionReason: string | null }[];
 };
 
-export function ReservationPaymentLinkScope({ reservation, canLinkCurrent, primary, onCreate, paymentLink, orderOnly = false }: {
+export function ReservationPaymentLinkScope({ reservation, canLinkCurrent, primary, onCreate, paymentLink, orderOnly = false, triggerIcon }: {
   reservation: ReservationTableItem; canLinkCurrent: boolean; primary: boolean;
   onCreate: (reservation: ReservationTableItem, quoteHash?: string) => void | Promise<void>;
   paymentLink?: { reservationId: number; paymentLink: string; expiresAtUtc: string } | null;
   orderOnly?: boolean;
+  triggerIcon?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"current" | "order">("current");
@@ -62,7 +63,7 @@ export function ReservationPaymentLinkScope({ reservation, canLinkCurrent, prima
     finally { inFlight.current = false; setBusy(false); }
   }
   return <>
-    <KoochButton type="button" variant={primary ? "primary" : "outline"} onClick={() => setOpen(true)}>{orderOnly ? "لینک پرداخت سفارش" : "ارسال لینک پرداخت"}</KoochButton>
+    <KoochButton type="button" variant={primary ? "primary" : "outline"} leftIcon={triggerIcon} onClick={() => setOpen(true)}>{orderOnly ? "لینک پرداخت سفارش" : "ارسال لینک پرداخت"}</KoochButton>
     <KoochDialog open={open} onOpenChange={value => { if (!inFlight.current) setOpen(value); }} title="دامنهٔ لینک پرداخت"
       size="sm" closeDisabled={busy} footer={<>
         <KoochButton type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>{created ? "بستن" : "انصراف"}</KoochButton>

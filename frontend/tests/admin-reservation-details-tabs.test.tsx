@@ -245,8 +245,15 @@ describe("Admin reservation details tabbed page", () => {
     tab("پرداخت و بازپرداخت");
     expect(screen.getAllByRole("button", { name: "ثبت دریافت برای این رزرو" })).toHaveLength(1);
     expect(within(screen.getByLabelText("خلاصه مالی این رزرو")).getByRole("button", { name: "ثبت دریافت برای این رزرو" })).toBeTruthy();
+    const receipt = screen.getByRole("button", { name: "ثبت دریافت برای این رزرو" });
+    expect(receipt.className).toContain("min-h-10");
+    expect(receipt.className).toContain("text-sm");
+    expect(receipt.className).toContain("gap-2");
+    expect(receipt.querySelector('[aria-hidden="true"]')?.getAttribute("style")).toContain("/svgs/receipt.svg");
     const sendLink = screen.getByRole("button", { name: "ارسال لینک پرداخت" });
     expect(sendLink.className).not.toContain("bg-primary");
+    expect(sendLink.className).toContain("min-h-10");
+    expect(sendLink.querySelector('[aria-hidden="true"]')?.getAttribute("style")).toContain("/svgs/message-l.svg");
     fireEvent.click(sendLink);
     const confirmation = await screen.findByRole("alertdialog", { name: "ارسال لینک پرداخت" });
     fireEvent.click(within(confirmation).getByRole("button", { name: "ارسال لینک پرداخت" }));

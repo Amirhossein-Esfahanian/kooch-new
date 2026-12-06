@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createUuid } from "@/lib/uuid";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -20,11 +20,12 @@ export type ManualOrderBalance = {
 };
 
 export function ManualOrderSettlement({ bookingSessionId, onSettled, actionLabel = "ثبت تسویهٔ کل سفارش",
-  open: controlledOpen, onOpenChange, hideTrigger = false, onBalance, refreshKey }: {
+  open: controlledOpen, onOpenChange, hideTrigger = false, onBalance, refreshKey, triggerIcon }: {
   bookingSessionId: number; onSettled: () => void | Promise<void>;
   actionLabel?: string; open?: boolean; onOpenChange?: (open: boolean) => void; hideTrigger?: boolean;
   onBalance?: (balance: ManualOrderBalance | null) => void;
   refreshKey?: unknown;
+  triggerIcon?: ReactNode;
 }) {
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;
@@ -101,7 +102,7 @@ export function ManualOrderSettlement({ bookingSessionId, onSettled, actionLabel
   }
 
   return <>
-    {!hideTrigger && !completed.current && balance?.remainingAmount !== 0 && <KoochButton type="button" variant="outline" onClick={() => setOpen(true)}>{actionLabel}</KoochButton>}
+    {!hideTrigger && !completed.current && balance?.remainingAmount !== 0 && <KoochButton type="button" variant="outline" leftIcon={triggerIcon} onClick={() => setOpen(true)}>{actionLabel}</KoochButton>}
     <KoochDialog open={open} onOpenChange={value => { if (!inFlight.current) setOpen(value); }}
       title={actionLabel} size="sm" closeDisabled={submitting} footer={<>
         <KoochButton type="button" variant="outline" disabled={submitting} onClick={() => setOpen(false)}>انصراف</KoochButton>
