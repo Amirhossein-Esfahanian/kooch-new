@@ -22,7 +22,7 @@ function show(item = reservation, payment = vi.fn().mockResolvedValue(undefined)
   fireEvent.click(screen.getByRole("tab", { name: "پرداخت و بازپرداخت" }));
   return { payment, settled };
 }
-beforeEach(() => { api.mockReset(); api.mockResolvedValue(balance); });
+beforeEach(() => { api.mockReset(); api.mockImplementation(async (path: string) => path === "/admin/reservations/37" ? reservation : balance); });
 
 it("defaults a verified single-reservation order to the review receipt and preserves collapsed optional values", async () => {
   const { payment } = show();
@@ -79,7 +79,7 @@ it("distinguishes multi-reservation scope and displays only the server's positiv
   const allocations = await within(order).findByRole("region", { name: "تخصیص دریافت به رزروها" });
   expect(within(allocations).getAllByRole("link")).toHaveLength(2);
   expect(within(allocations).queryByRole("link", { name: "R-39" })).toBeNull();
-  expect(within(order).getByText(/کل مانده:/).textContent).toContain("۱٬۵۰۰");
+  expect(within(order).getByLabelText("مبلغ دریافت کل سفارش").textContent).toContain("۱٬۵۰۰");
 });
 
 it("does not infer a single-reservation order from a missing membership count or balance", () => {

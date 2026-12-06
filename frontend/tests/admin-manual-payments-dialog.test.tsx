@@ -1,14 +1,16 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ReservationDetailsDialog,
   type AdminManualPayment,
 } from "@/components/reservations/ReservationDetailsDialog";
 import type { ReservationTableItem } from "@/components/reservations/ReservationTable";
 
-vi.mock("@/lib/currency", () => ({
-  formatCurrency: (value?: number | null) => String(value ?? 0),
+const mocks = vi.hoisted(() => ({ api: vi.fn() }));
+vi.mock("@/lib/owner-api", async original => ({ ...await original<typeof import("@/lib/owner-api")>(), apiRequest: mocks.api }));
+vi.mock("@/lib/currency", async original => ({
+  ...await original<typeof import("@/lib/currency")>(),
   useSiteCurrencyLabel: (snapshot?: string | null) => snapshot?.trim() || "تومان",
 }));
 
@@ -60,6 +62,8 @@ function renderDialog(props: Partial<ComponentProps<typeof ReservationDetailsDia
   );
 }
 
+beforeEach(() => { mocks.api.mockReset(); mocks.api.mockResolvedValue(reservation); });
+
 describe("Admin manual payment reservation UI", () => {
   afterEach(() => { vi.restoreAllMocks(); });
   it("shows create only for an eligible reservation and exposes no evidence field", async () => {
@@ -68,10 +72,11 @@ describe("Admin manual payment reservation UI", () => {
     fireEvent.click(await screen.findByRole("button", { name: "ثبت پرداخت دستی" }));
 
     const createDialog = await screen.findByRole("dialog", { name: "ثبت پرداخت دستی" });
-    expect((within(createDialog).getByLabelText(/^مبلغ/) as HTMLInputElement).value).toBe("۲۰۰٬۰۰۰");
+    expect(within(createDialog).getByLabelText("مبلغ دریافت").textContent).toBe("۲۰۰٬۰۰۰ تومان");
+    expect(within(createDialog).queryByRole("textbox", { name: /^مبلغ/ })).toBeNull();
     expect(within(createDialog).getByText("دویست هزار تومان")).toBeTruthy();
     expect(within(createDialog).queryByLabelText(/^واحد پول$/)).toBeNull();
-    expect(within(createDialog).getByLabelText("واحد پول ثابت").textContent).toBe("تومان");
+    expect(within(createDialog).queryByLabelText("واحد پول ثابت")).toBeNull();
     expect(within(createDialog).queryByLabelText(/مدرک|فایل|رسید/)).toBeNull();
   });
 
@@ -137,55 +142,70 @@ describe("Admin manual payment reservation UI", () => {
     expect(onCreate.mock.calls[0][1]).not.toHaveProperty("evidenceFilePath");
   });
 
-  it("explains full settlement and blocks an amount below the required balance", async () => {
-    const onCreate = vi.fn();
-    renderDialog({ onCreateManualPayment: onCreate });
-    fireEvent.click(await screen.findByRole("button", { name: "ثبت پرداخت دستی" }));
-    const dialog = await screen.findByRole("dialog", { name: "ثبت پرداخت دستی" });
-    expect(within(dialog).getByText(/این مسیر برای تسویهٔ کامل/)).toBeTruthy();
-    fireEvent.change(within(dialog).getByLabelText(/^مبلغ/), { target: { value: "100000" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "ثبت پرداخت" }));
-    expect(await screen.findByText(/مبلغ واردشده کمتر از مانده است/)).toBeTruthy();
-    expect(onCreate).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["۲۰۰٬۰۰۰", 200000, "۲۰۰٬۰۰۰"],
-    ["٢٠٠,٠٠٠٫٢٥", 200000.25, "۲۰۰٬۰۰۰٫۲۵"],
-  ])("submits localized receipt input unchanged numerically: %s", async (typed, amount, display) => {
+  it.each([200000, 200000.25])("submits the fixed authoritative balance with its snapshot title: %s", async amount => {
     const onCreate = vi.fn().mockResolvedValue(undefined);
-    renderDialog({ onCreateManualPayment: onCreate, reservation: { ...reservation, currencyLabel: "واحد زمان رزرو" } });
+    const item = { ...reservation, remainingAmount: amount, currencyLabel: "واحد زمان رزرو" };
+    mocks.api.mockResolvedValue(item);
+    renderDialog({ onCreateManualPayment: onCreate, reservation: item });
     fireEvent.click(await screen.findByRole("button", { name: "ثبت پرداخت دستی" }));
     const dialog = await screen.findByRole("dialog", { name: "ثبت پرداخت دستی" });
-    const input = within(dialog).getByLabelText(/^مبلغ/);
-    fireEvent.change(input, { target: { value: typed } });
-    expect(input).toHaveProperty("value", display);
-    expect(within(dialog).getByLabelText("واحد پول ثابت").textContent).toBe("واحد زمان رزرو");
+    expect(within(dialog).getByLabelText("مبلغ دریافت").textContent).toContain(new Intl.NumberFormat("fa-IR").format(amount));
+    expect(within(dialog).getByLabelText("مبلغ دریافت").textContent).toContain("واحد زمان رزرو");
+    expect(within(dialog).queryByRole("spinbutton")).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "ثبت پرداخت" }));
     await waitFor(() => expect(onCreate).toHaveBeenCalledOnce());
     expect(onCreate.mock.calls[0][1]).toMatchObject({ amount, currency: "IRR" });
   });
 
-  it("preserves the receipt input's two-decimal constraint without rounding", async () => {
+  it("requires fresh review after balance changes without losing receipt fields", async () => {
+    const onCreate = vi.fn().mockResolvedValue(undefined);
+    mocks.api.mockResolvedValue({ ...reservation, remainingAmount: 150000 });
+    renderDialog({ onCreateManualPayment: onCreate });
+    fireEvent.click(await screen.findByRole("button", { name: "ثبت پرداخت دستی" }));
+    const dialog = await screen.findByRole("dialog", { name: "ثبت پرداخت دستی" });
+    fireEvent.change(within(dialog).getByLabelText("شماره پیگیری"), { target: { value: "KEEP" } });
+    const submit = within(dialog).getByRole("button", { name: "ثبت پرداخت" });
+    fireEvent.click(submit);
+    await within(dialog).findByText(/مانده یا واحد پول تغییر کرده/);
+    expect(onCreate).not.toHaveBeenCalled();
+    expect(within(dialog).getByLabelText("مبلغ دریافت").textContent).toBe("۱۵۰٬۰۰۰ تومان");
+    expect(within(dialog).getByLabelText("شماره پیگیری")).toHaveProperty("value", "KEEP");
+    fireEvent.click(submit);
+    await waitFor(() => expect(onCreate).toHaveBeenCalledOnce());
+    expect(onCreate.mock.calls[0][1]).toMatchObject({ amount: 150000, referenceNumber: "KEEP" });
+  });
+
+  it("never substitutes final price for an unknown outstanding balance", async () => {
+    renderDialog({ onCreateManualPayment: vi.fn(), reservation: { ...reservation, remainingAmount: undefined } });
+    fireEvent.click(await screen.findByRole("button", { name: "ثبت پرداخت دستی" }));
+    const dialog = await screen.findByRole("dialog", { name: "ثبت پرداخت دستی" });
+    expect(within(dialog).getByLabelText("مبلغ دریافت").textContent).toBe("نامشخص");
+    expect(within(dialog).getByRole("button", { name: "ثبت پرداخت" })).toHaveProperty("disabled", true);
+  });
+
+  it("does not submit twice while the authoritative balance is being checked", async () => {
+    let finish!: (value: ReservationTableItem) => void;
+    mocks.api.mockReturnValue(new Promise<ReservationTableItem>(resolve => { finish = resolve; }));
+    const onCreate = vi.fn().mockResolvedValue(undefined);
+    renderDialog({ onCreateManualPayment: onCreate });
+    fireEvent.click(await screen.findByRole("button", { name: "ثبت پرداخت دستی" }));
+    const dialog = await screen.findByRole("dialog", { name: "ثبت پرداخت دستی" });
+    fireEvent.submit(dialog.querySelector("form")!);
+    fireEvent.submit(dialog.querySelector("form")!);
+    expect(mocks.api).toHaveBeenCalledTimes(1);
+    expect(onCreate).not.toHaveBeenCalled();
+    finish(reservation);
+    await waitFor(() => expect(onCreate).toHaveBeenCalledOnce());
+  });
+
+  it("does not register a receipt when the balance read fails", async () => {
+    mocks.api.mockRejectedValue(new Error("دریافت مانده ناموفق بود"));
     const onCreate = vi.fn();
     renderDialog({ onCreateManualPayment: onCreate });
     fireEvent.click(await screen.findByRole("button", { name: "ثبت پرداخت دستی" }));
     const dialog = await screen.findByRole("dialog", { name: "ثبت پرداخت دستی" });
-    fireEvent.change(within(dialog).getByLabelText(/^مبلغ/), { target: { value: "۲۰۰٬۰۰۰٫۲۵۱" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "ثبت پرداخت" }));
-    expect(await screen.findByText("مبلغ پرداخت باید حداکثر دو رقم اعشار داشته باشد.")).toBeTruthy();
-    expect(onCreate).not.toHaveBeenCalled();
-  });
-
-  it("blocks an invalid amount", async () => {
-    const onCreate = vi.fn();
-    renderDialog({ onCreateManualPayment: onCreate });
-    fireEvent.click(await screen.findByRole("button", { name: "ثبت پرداخت دستی" }));
-    const createDialog = await screen.findByRole("dialog", { name: "ثبت پرداخت دستی" });
-    fireEvent.change(within(createDialog).getByLabelText(/^مبلغ/), { target: { value: "0" } });
-    fireEvent.click(within(createDialog).getByRole("button", { name: "ثبت پرداخت" }));
-
-    expect(await screen.findByText("مبلغ پرداخت باید بیشتر از صفر باشد.")).toBeTruthy();
+    await within(dialog).findByText("دریافت مانده ناموفق بود");
     expect(onCreate).not.toHaveBeenCalled();
   });
 

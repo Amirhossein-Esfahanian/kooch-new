@@ -5,6 +5,7 @@ import { createUuid } from "@/lib/uuid";
 import Link from "next/link";
 import { toast } from "sonner";
 import { KoochAlert } from "@/components/KoochAlert";
+import { KoochAmountInWords } from "@/components/KoochAmountInWords";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochDialog } from "@/components/KoochDialog";
 import { ManualReceiptFields } from "./ManualReceiptFields";
@@ -84,11 +85,18 @@ export function ManualOrderSettlement({ bookingSessionId, onSettled, actionLabel
     inFlight.current = true;
     setSubmitting(true);
     setError("");
-    key.current ??= createUuid();
     try {
+      const fresh = await apiRequest<ManualOrderBalance>(path);
+      if (!fresh.canSettle || fresh.remainingAmount !== balance.remainingAmount || fresh.currency !== balance.currency) {
+        setBalance(fresh); balanceCallback.current?.(fresh); key.current = null;
+        setError(fresh.canSettle ? "مانده یا واحد پول تغییر کرده است؛ مبلغ جدید را بررسی و دوباره تأیید کنید."
+          : fresh.unavailableReason || "سفارش در وضعیت فعلی قابل تسویه نیست.");
+        return;
+      }
+      key.current ??= createUuid();
       await apiRequest(`${path}/settle`, {
         method: "POST", body: JSON.stringify({
-          idempotencyKey: key.current, confirmedAmount: balance.remainingAmount, currency: balance.currency,
+          idempotencyKey: key.current, confirmedAmount: fresh.remainingAmount, currency: fresh.currency,
           method, paymentDate: paymentDate.current, referenceNumber: reference.trim() || null,
         }),
       });
@@ -115,9 +123,11 @@ export function ManualOrderSettlement({ bookingSessionId, onSettled, actionLabel
         {error && <KoochAlert variant="destructive" title="ثبت تسویه انجام نشد">{error}</KoochAlert>}
         {balance && <>
           <p>سفارش <bdi>{balance.sessionCode}</bdi></p>
-          {balance.canSettle && <><p className="font-semibold">کل مانده: {toPersianDigits(formatCurrency(balance.remainingAmount, {
-            currencyLabel: currencyLabel,
-          }))}</p>
+          {balance.canSettle && <><div className="grid gap-1 py-2">
+            <span className="text-sm text-muted-foreground">کل ماندهٔ قابل دریافت سفارش</span>
+            <output aria-label="مبلغ دریافت کل سفارش" className="text-xl font-bold tabular-nums">{formatCurrency(balance.remainingAmount, { currencyLabel })}</output>
+            <KoochAmountInWords value={balance.remainingAmount} currencyLabel={currencyLabel} />
+          </div>
           {balance.reservations && balance.reservationCount === balance.reservations.length && balance.reservationCount > 0 ?
             <section aria-label="تخصیص دریافت به رزروها" className="grid gap-2">
               <h3 className="text-sm font-semibold">تخصیص دریافت به رزروها</h3>
@@ -127,9 +137,11 @@ export function ManualOrderSettlement({ bookingSessionId, onSettled, actionLabel
                   <span>{toPersianDigits(formatCurrency(row.allocationAmount, { currencyLabel: currencyLabel }))}</span>
                 </li>)}</ul>
             </section> : <p className="text-sm text-muted-foreground">ریز کامل تخصیص رزروهای سفارش در پاسخ سرور موجود نیست.</p>}
-          <ManualReceiptFields method={method} reference={reference} disabled={submitting}
-            onMethodChange={value => { setMethod(value); key.current = null; }}
-            onReferenceChange={value => { setReference(value); key.current = null; }} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <ManualReceiptFields method={method} reference={reference} disabled={submitting}
+              onMethodChange={value => { setMethod(value); key.current = null; }}
+              onReferenceChange={value => { setReference(value); key.current = null; }} />
+          </div>
           </>}
           {!balance.canSettle && <KoochAlert title="تسویه در دسترس نیست">{balance.unavailableReason || "علت عدم امکان تسویه در پاسخ سرور مشخص نشده است."}</KoochAlert>}
         </>}

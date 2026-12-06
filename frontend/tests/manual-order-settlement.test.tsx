@@ -30,11 +30,13 @@ it("loads authoritative balance, settles only on explicit confirmation, and prev
   render(<ManualOrderSettlement bookingSessionId={15} onSettled={onSettled} />);
   const confirm = await open();
   expect(mocks.api).toHaveBeenCalledTimes(1);
-  expect(screen.getByText(/کل مانده:/).textContent).toContain("۴۰۰");
+  expect(screen.getByLabelText("مبلغ دریافت کل سفارش").textContent).toContain("۴۰۰");
+  expect(screen.getByText(/چهارصد/)).toBeTruthy();
   expect(screen.queryByRole("spinbutton")).toBeNull();
   expect(screen.queryByText("نقدی")).toBeNull();
   fireEvent.click(confirm);
   fireEvent.click(confirm);
+  await waitFor(() => expect(mocks.api.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1));
   const calls = mocks.api.mock.calls.filter(([, options]) => options?.method === "POST");
   expect(calls).toHaveLength(1);
   expect(calls[0][0]).toBe("/admin/manual-payments/orders/15/settle");
@@ -62,7 +64,7 @@ it("preserves a failed request for idempotent retry and permits an explicit bala
   expect(screen.getByLabelText("شماره پیگیری (اختیاری)").getAttribute("value")).toBe("REF-1");
   await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "دریافت دوبارهٔ مانده" }));
-  await waitFor(() => expect(mocks.api.mock.calls.filter(([, options]) => !options)).toHaveLength(2));
+  await waitFor(() => expect(mocks.api.mock.calls.filter(([, options]) => !options)).toHaveLength(4));
 });
 
 it("does not offer settlement for a blocked order and does not turn a read error into zero balance", async () => {
@@ -73,7 +75,7 @@ it("does not offer settlement for a blocked order and does not turn a read error
   mocks.api.mockRejectedValueOnce(new Error("خطای دریافت مانده"));
   fireEvent.click(screen.getByRole("button", { name: "دریافت دوبارهٔ مانده" }));
   await screen.findByText("خطای دریافت مانده");
-  expect(screen.queryByText(/کل مانده:/)).toBeNull();
+  expect(screen.queryByLabelText("مبلغ دریافت کل سفارش")).toBeNull();
   expect(screen.queryByRole("button", { name: "تأیید دریافت کل مانده و ثبت تسویه" })).toBeNull();
 });
 
@@ -84,6 +86,22 @@ it("does not report a committed settlement as failed when list refresh fails", a
   await waitFor(() => expect(mocks.success).toHaveBeenCalledOnce());
   expect(mocks.warning).toHaveBeenCalledOnce();
   expect(screen.queryByText("refresh")).toBeNull();
+});
+
+it("requires another explicit confirmation after a changed server balance and preserves receipt fields", async () => {
+  mocks.api.mockResolvedValueOnce(balance).mockResolvedValue({ ...balance, remainingAmount: 300 });
+  render(<ManualOrderSettlement bookingSessionId={15} onSettled={vi.fn()} />);
+  const confirm = await open();
+  fireEvent.change(screen.getByLabelText("شماره پیگیری (اختیاری)"), { target: { value: "KEEP" } });
+  fireEvent.click(confirm);
+  await screen.findByText(/مانده یا واحد پول تغییر کرده/);
+  expect(mocks.api.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
+  expect(screen.getByLabelText("مبلغ دریافت کل سفارش").textContent).toContain("۳۰۰");
+  expect(screen.getByLabelText("شماره پیگیری (اختیاری)")).toHaveProperty("value", "KEEP");
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mocks.api.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1));
+  const call = mocks.api.mock.calls.find(([, options]) => options?.method === "POST")!;
+  expect(JSON.parse(call[1].body)).toMatchObject({ confirmedAmount: 300, referenceNumber: "KEEP" });
 });
 
 it("enables confirmation only after a refreshed server balance becomes eligible, without auto-approval or payment", async () => {

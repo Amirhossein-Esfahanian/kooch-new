@@ -6,6 +6,7 @@ import { createUuid } from "@/lib/uuid";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { KoochAlert } from "@/components/KoochAlert";
+import { KoochAmountInWords } from "@/components/KoochAmountInWords";
 import { KoochBadge } from "@/components/KoochBadge";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochSvgIcon } from "@/components/KoochSvgIcon";
@@ -1344,8 +1345,12 @@ function ManualPaymentCreateDialog({
   reservation: ReservationTableItem;
   orderReceiptAction?: ReactNode;
 }) {
-  const initialAmount = reservation.remainingAmount ?? reservation.finalAmount ?? reservation.totalPrice;
-  const [amount, setAmount] = useState(initialAmount?.toString() ?? "");
+  const reservationId = reservation.reservationId ?? reservation.id;
+  const [balanceSource, setBalanceSource] = useState(reservation);
+  const amount = balanceSource.remainingAmount;
+  const knownBalance = typeof amount === "number" && Number.isFinite(amount) && amount >= 0;
+  const validBalance = knownBalance && amount > 0;
+  const inFlight = useRef(false);
   const [method, setMethod] = useState<ManualPaymentMethod>("BankTransfer");
   const [paymentDate, setPaymentDate] = useState<string | null>(localIsoToday());
   const [paymentTime, setPaymentTime] = useState("");
@@ -1355,13 +1360,12 @@ function ManualPaymentCreateDialog({
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
-  const currency = reservation.currency?.trim().toUpperCase() ?? "";
-  const currencyLabel = useSiteCurrencyLabel(reservation.currencyLabel);
-  const fixedCurrencyId = useId();
+  const currency = balanceSource.currency?.trim().toUpperCase() ?? "";
+  const currencyLabel = useSiteCurrencyLabel(balanceSource.currencyLabel);
 
   useEffect(() => {
     if (!open) return;
-    setAmount(initialAmount?.toString() ?? "");
+    setBalanceSource(reservation);
     setMethod("BankTransfer");
     setPaymentDate(localIsoToday());
     setPaymentTime("");
@@ -1370,30 +1374,44 @@ function ManualPaymentCreateDialog({
     setDestinationAccountReference("");
     setNotes("");
     setErrors({});
-  }, [initialAmount, open]);
+  // Balance refreshes must not clear operator-entered receipt details.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reservationId, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (reservation.remainingAmount !== balanceSource.remainingAmount || reservation.currency !== balanceSource.currency) {
+      setBalanceSource(reservation);
+      setErrors({ submit: "مانده یا واحد پول تغییر کرده است؛ مبلغ جدید را بررسی و دوباره ثبت کنید." });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, reservation.remainingAmount, reservation.currency]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) return;
-
-    const numericAmount = Number(amount);
+    if (inFlight.current) return;
     const nextErrors: Record<string, string> = {};
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      nextErrors.amount = "مبلغ پرداخت باید بیشتر از صفر باشد.";
-    } else if (/\.\d{2}\d*[1-9]/.test(amount)) {
-      nextErrors.amount = "مبلغ پرداخت باید حداکثر دو رقم اعشار داشته باشد.";
-    } else if (typeof reservation.remainingAmount === "number" && numericAmount < reservation.remainingAmount) {
-      nextErrors.amount = "مبلغ پرداخت دستی باید تمام ماندهٔ رزرو را پوشش دهد؛ مبلغ واردشده کمتر از مانده است.";
-    }
+    if (!validBalance) nextErrors.submit = "ماندهٔ معتبر و قابل دریافت در دسترس نیست؛ اطلاعات رزرو را تازه‌سازی کنید.";
     if (!currency) nextErrors.currency = "واحد پول رزرو در دسترس نیست.";
     if (!paymentDate) nextErrors.paymentDate = "تاریخ پرداخت را انتخاب کنید.";
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0 || !paymentDate) return;
 
+    inFlight.current = true;
     setSubmitting(true);
     try {
+      const fresh = await apiRequest<ReservationTableItem>(`/admin/reservations/${reservationId}`);
+      if (fresh.remainingAmount !== amount || fresh.currency?.trim().toUpperCase() !== currency) {
+        setBalanceSource(fresh);
+        setErrors({ submit: "مانده یا واحد پول تغییر کرده است؛ مبلغ جدید را بررسی و دوباره ثبت کنید." });
+        return;
+      }
+      if (fresh.status !== "ApprovedAwaitingPayment" || !validBalance) {
+        setErrors({ submit: "این رزرو در وضعیت فعلی قابل دریافت وجه نیست؛ جزئیات رزرو را تازه‌سازی کنید." });
+        return;
+      }
       await onSubmit({
-        amount: numericAmount,
+        amount: fresh.remainingAmount!,
         currency,
         method,
         paymentDate,
@@ -1404,7 +1422,10 @@ function ManualPaymentCreateDialog({
         notes: notes.trim() || null,
       });
       onOpenChange(false);
+    } catch (caught) {
+      setErrors({ submit: caught instanceof Error ? caught.message : "ثبت رسید انجام نشد؛ دوباره تلاش کنید." });
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }
@@ -1417,7 +1438,7 @@ function ManualPaymentCreateDialog({
           <KoochButton disabled={submitting} onClick={() => onOpenChange(false)} type="button" variant="outline">
             انصراف
           </KoochButton>
-          <KoochButton form="manual-payment-form" loading={submitting} type="submit">
+          <KoochButton form="manual-payment-form" disabled={!validBalance || !currency} loading={submitting} type="submit">
             ثبت پرداخت
           </KoochButton>
         </div>
@@ -1429,33 +1450,21 @@ function ManualPaymentCreateDialog({
     >
       <div className="mb-3 grid gap-2 text-sm">
         <p>ثبت دریافت برای رزرو <bdi>{reservation.reservationNumber}</bdi></p>
-        <p>ماندهٔ این رزرو: {typeof reservation.remainingAmount === "number" ? formatCurrency(reservation.remainingAmount, {
-          currencyLabel,
-        }) : "نامشخص"}</p>
-        <p className="text-muted-foreground">این مسیر برای تسویهٔ کامل ماندهٔ این رزرو است؛ مبلغ کمتر از مانده پذیرفته نمی‌شود. این رسید برای بررسی ثبت می‌شود؛ ثبت آن به‌تنهایی تأیید پرداخت یا رزرو نیست. این اقدام از مهمان وجه برداشت نمی‌کند.</p>
+        <div className="grid gap-1 py-2">
+          <span className="text-muted-foreground">مبلغ دریافت کامل ماندهٔ این رزرو</span>
+          <output aria-label="مبلغ دریافت" className="text-xl font-bold tabular-nums">{knownBalance ? formatCurrency(amount, { currencyLabel }) : "نامشخص"}</output>
+          {knownBalance && <KoochAmountInWords value={amount} currencyLabel={currencyLabel} />}
+        </div>
+        <p className="text-muted-foreground">این رسید برای بررسی ثبت می‌شود؛ ثبت آن به‌تنهایی تأیید پرداخت یا رزرو نیست. فقط وجه قبلاً دریافت‌شده را ثبت کنید؛ این اقدام از مهمان وجه برداشت نمی‌کند.</p>
+        {errors.submit && <KoochAlert title="ثبت رسید انجام نشد" variant="destructive">{errors.submit}</KoochAlert>}
+        {errors.currency && <KoochAlert title="واحد پول در دسترس نیست" variant="destructive">{errors.currency}</KoochAlert>}
         {orderReceiptAction && <div className="grid justify-items-start gap-2 border-b border-border pb-3">
           <p className="text-muted-foreground">مسیر جداگانهٔ کل سفارش، رسید را طبق قواعد موجود به‌صورت تأییدشده ثبت می‌کند.</p>
           {orderReceiptAction}
         </div>}
       </div>
-      <form className="grid gap-4 md:grid-cols-2" id="manual-payment-form" onSubmit={submit}>
-        <div className="flex min-w-0 items-start gap-2">
-        <KoochField className="min-w-0 flex-1" error={errors.amount || errors.currency} label="مبلغ" required>
-          <KoochAmountInput
-            currencyLabel={currencyLabel}
-            error={errors.amount || errors.currency}
-            aria-describedby={fixedCurrencyId}
-            onValueChange={(value) => {
-              setAmount(value);
-              setErrors((current) => ({ ...current, amount: "" }));
-            }}
-            value={amount}
-          />
-        </KoochField>
-        <span id={fixedCurrencyId} className="mt-7 inline-flex h-10 shrink-0 items-center text-xs text-muted-foreground" aria-label="واحد پول ثابت">
-          {currencyLabel}
-        </span>
-        </div>
+      <form className="grid gap-3 sm:grid-cols-2" id="manual-payment-form" onSubmit={submit}>
+
         <KoochField label="روش پرداخت" required>
           <KoochSelect onChange={(event) => setMethod(event.target.value as ManualPaymentMethod)} value={method}>
             {manualPaymentMethodOptions.map((option) => (
@@ -1480,9 +1489,9 @@ function ManualPaymentCreateDialog({
         <KoochField label="شماره پیگیری">
           <KoochInput maxLength={200} onChange={(event) => setReferenceNumber(event.target.value)} value={referenceNumber} />
         </KoochField>
-        <details className="md:col-span-2">
+        <details className="sm:col-span-2">
           <summary className="cursor-pointer py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">جزئیات اختیاری</summary>
-          <div className="grid gap-3 pt-2 md:grid-cols-2">
+          <div className="grid gap-3 pt-2 sm:grid-cols-2">
         <KoochField label="ساعت پرداخت (اختیاری)">
           <KoochInput onChange={(event) => setPaymentTime(event.target.value)} type="time" value={paymentTime} />
         </KoochField>
