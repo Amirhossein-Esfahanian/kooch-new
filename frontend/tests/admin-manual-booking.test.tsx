@@ -93,7 +93,7 @@ it("does not disguise a failed availability request as empty inventory", async (
   expect(screen.queryByRole("button", { name: "بررسی نهایی" })).toBeNull();
   mocks.api.mockImplementation(original);
   fireEvent.click(screen.getByRole("button", { name: "تلاش دوباره برای دریافت اتاق‌ها" }));
-  expect(await screen.findByRole("button", { name: /^اتاق/ })).toBeTruthy();
+  expect(await screen.findByRole("region", { name: "اتاق‌های موجود" })).toBeTruthy();
   expect(screen.queryByText("Availability service unavailable")).toBeNull();
 });
 
@@ -127,11 +127,8 @@ async function openStay(onCreated = vi.fn(), fixedPropertyId: number | null = 10
 
 async function selectRooms() {
   fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
-  const rooms = await screen.findByRole("button", { name: /^اتاق/ });
-  await waitFor(() => expect((rooms as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(rooms);
-  fireEvent.click(await screen.findByRole("button", { name: /انتخاب همه/ }));
-  fireEvent.click(rooms);
+  const rooms = await screen.findByRole("region", { name: "اتاق‌های موجود" });
+  fireEvent.click(await within(rooms).findByRole("button", { name: /انتخاب همه/ }));
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
 }
 
@@ -164,9 +161,7 @@ it("defaults to no cancellation policy and submits only a reviewed property-scop
 });
 
 async function selectType(name: string) {
-  const picker = await screen.findByRole("button", { name: "نوع اتاق" });
-  if (picker.getAttribute("aria-expanded") !== "true") fireEvent.click(picker);
-  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${name}`) }));
+  fireEvent.click(await screen.findByRole("button", { name: `افزایش تعداد ${name}` }));
 }
 
 it("shows one prerequisite hint without field errors and clears it when step one is complete", async () => {
@@ -229,10 +224,8 @@ it("allocates the requested total across named and TypeBased rooms with one auth
   });
   await openStay(vi.fn(), 10, undefined, undefined, true);
   fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
-  const named = await screen.findByRole("button", { name: /^اتاق/ });
-  fireEvent.click(named);
+  await screen.findByRole("region", { name: "اتاق‌های موجود" });
   fireEvent.click(await screen.findByRole("button", { name: /انتخاب همه/ }));
-  fireEvent.click(named);
   expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(true);
   await selectType("سوئیت");
   fireEvent.click(screen.getByRole("button", { name: "افزایش تعداد سوئیت" }));
@@ -532,8 +525,7 @@ it("shows real loading and ignores a late response for the previous dates", asyn
   expect(screen.queryByRole("button", { name: "بررسی نهایی" })).toBeNull();
   expect(screen.getByText("در حال دریافت اتاق‌های موجود…")).toBeTruthy();
   await act(async () => finishNew(await original("/admin/reservations/available-rooms")));
-  expect(await screen.findByRole("button", { name: /^اتاق/ })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /^اتاق/ }));
+  expect(await screen.findByRole("region", { name: "اتاق‌های موجود" })).toBeTruthy();
   expect(await screen.findByRole("button", { name: /اتاق ۳۰/ })).toBeTruthy();
   expect(screen.queryByText("اتاق پاسخ منقضی")).toBeNull();
   const calls = mocks.api.mock.calls.filter(([path]) => path.includes("available-rooms"));
@@ -670,7 +662,7 @@ it("preserves guest identity, type, adults, children and ages on property/date c
   expect(await screen.findByRole("button", { name: "بررسی نهایی" })).toBeTruthy();
   expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(true);
   expect(mocks.api.mock.calls.filter(([path]) => path.includes("available-rooms")).at(-1)![0]).toContain("propertyId=11");
-  expect(screen.queryByText("اتاق ۳۰")).toBeNull();
+  expect(within(screen.getByRole("region", { name: "اتاق‌های انتخاب‌شده" })).queryByText("اتاق ۳۰")).toBeNull();
   expect(mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations")).toHaveLength(0);
 });
 
@@ -744,8 +736,7 @@ it.each([
   });
   await openStay();
   fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
-  fireEvent.click(await screen.findByRole("button", { name: "نوع اتاق" }));
-  const option = await screen.findByRole("button", { name: /^دبل/ });
+  const option = await screen.findByRole("region", { name: "اتاق‌های موجود" });
   expect(option.textContent).toContain(`ظرفیت پایه: ${values.base}`);
   expect(option.textContent).toContain(`نفر اضافه: ${values.extra}`);
   expect(option.textContent).toContain("۷ واحد موجود");
@@ -767,30 +758,33 @@ it("selects a single type without auto-selection, removes it with trash and pres
     fireEvent.click(screen.getByRole("button", { name: "کاهش بزرگسال" }));
   }
   fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
-  await screen.findByRole("button", { name: "نوع اتاق" });
-  expect(screen.queryByRole("group", { name: "انتخاب دبل" })).toBeNull();
+  await screen.findByRole("region", { name: "اتاق‌های موجود" });
+  expect(screen.getByRole("button", { name: "افزایش تعداد دبل" })).toBeTruthy();
   expect(screen.queryByRole("spinbutton")).toBeNull();
   expect(screen.queryByRole("status", { name: "تعداد دبل" })).toBeNull();
   expect(screen.queryByRole("list", { name: "خلاصه تخصیص اتاق‌ها" })).toBeNull();
   expect(screen.getByText("۰ از ۱ اتاق انتخاب شده")).toBeTruthy();
   expect(mocks.api.mock.calls.some(([path]) => path === "/admin/reservations/price-preview")).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "نوع اتاق" }));
-  const option = await screen.findByRole("button", { name: /^دبل/ });
+  const option = screen.getByRole("region", { name: "اتاق‌های موجود" });
   expect(option.textContent).toContain("ظرفیت پایه: نامشخص");
   expect(option.textContent).toContain("نفر اضافه: نامشخص");
   expect(option.textContent).toContain("۲ واحد موجود");
   await selectType("دبل");
   const increase = screen.getByRole("button", { name: "افزایش تعداد دبل" });
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
-  expect(screen.getByRole("button", { name: /^دبل/ }).textContent).toContain("ظرفیت پایه: نامشخص");
-  expect(screen.getByRole("button", { name: /^دبل/ }).textContent).toContain("نفر اضافه: نامشخص");
+  const selected = screen.getByRole("region", { name: "اتاق‌های انتخاب‌شده" });
+  expect(within(selected).getByRole("heading", { name: "خلاصه قیمت" })).toBeTruthy();
+  expect(within(selected).getByRole("button", { name: "حذف انتخاب دبل" })).toBeTruthy();
+  expect(option.nextElementSibling).toBe(selected);
+  expect(option.textContent).toContain("ظرفیت پایه: نامشخص");
+  expect(option.textContent).toContain("نفر اضافه: نامشخص");
   expect((increase as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByRole("list", { name: "خلاصه تخصیص اتاق‌ها" }).textContent).toBe("دبل × ۱");
   fireEvent.click(screen.getByRole("button", { name: "حذف دبل" }));
-  expect(screen.queryByRole("group", { name: "انتخاب دبل" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "حذف انتخاب دبل" })).toBeNull();
   expect(screen.queryByRole("status", { name: "تعداد دبل" })).toBeNull();
   expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(true);
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "نوع اتاق" })));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByPlaceholderText("جستجوی نوع اتاق...")));
   await selectType("دبل");
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
   await openReview();
@@ -819,7 +813,7 @@ it("limits mixed type counters by inventory and the shared requested total and s
   const double = screen.getByRole("button", { name: "افزایش تعداد دبل" }) as HTMLButtonElement;
   expect(double.disabled).toBe(true);
   const search = screen.getByPlaceholderText("جستجوی نوع اتاق...");
-  expect(screen.getByRole("button", { name: "نوع اتاق" }).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.queryByRole("button", { name: "نوع اتاق" })).toBeNull();
   expect(screen.queryByRole("button", { name: "انتخاب همه" })).toBeNull();
   fireEvent.change(search, { target: { value: "سوئیت" } });
   expect(screen.getByRole("status", { name: "تعداد دبل" }).textContent).toBe("۱");
@@ -830,26 +824,25 @@ it("limits mixed type counters by inventory and the shared requested total and s
   fireEvent.click(suite);
   expect(double.disabled).toBe(true); expect(suite.disabled).toBe(true);
   fireEvent.change(search, { target: { value: "تک" } });
-  expect((screen.getByRole("button", { name: /^تک/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "افزایش تعداد تک" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(suite); // Disabled controls must not over-allocate.
   expect(screen.getByRole("status", { name: "تعداد سوئیت" }).textContent).toBe("۲");
   const summary = screen.getByRole("list", { name: "خلاصه تخصیص اتاق‌ها" });
   expect(within(summary).getAllByRole("listitem").map(item => item.textContent)).toEqual(["دبل × ۱", "سوئیت × ۲"]);
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.change(search, { target: { value: "سوئیت" } });
   fireEvent.click(screen.getByRole("button", { name: "کاهش تعداد سوئیت" }));
-  expect(suite.disabled).toBe(false);
+  expect((screen.getByRole("button", { name: "افزایش تعداد سوئیت" }) as HTMLButtonElement).disabled).toBe(false);
   expect(screen.getByText("۲ از ۳ اتاق انتخاب شده")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "کاهش تعداد سوئیت" })).toBeNull();
   fireEvent.change(search, { target: { value: "سوئیت" } });
-  expect(screen.getByRole("button", { name: /^سوئیت/ }).getAttribute("aria-pressed")).toBe("true");
-  fireEvent.click(screen.getByRole("button", { name: "حذف سوئیت" }));
-  expect(screen.queryByRole("group", { name: "انتخاب سوئیت" })).toBeNull();
-  expect(screen.getByRole("button", { name: /^سوئیت/ }).getAttribute("aria-pressed")).toBe("false");
+  expect(screen.getByRole("status", { name: "تعداد سوئیت" }).textContent).toBe("۱");
+  fireEvent.click(screen.getByRole("button", { name: "حذف انتخاب سوئیت" }));
+  expect(screen.queryByRole("status", { name: "تعداد سوئیت" })).toBeNull();
   expect(screen.getByText("۱ از ۳ اتاق انتخاب شده")).toBeTruthy();
   fireEvent.change(search, { target: { value: "دبل" } });
-  fireEvent.click(screen.getByRole("button", { name: /^دبل/ }));
-  expect(screen.queryByRole("group", { name: "انتخاب دبل" })).toBeNull();
-  expect(screen.getByRole("button", { name: /^دبل/ }).getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(screen.getByRole("button", { name: "حذف انتخاب دبل" }));
+  expect(screen.queryByRole("status", { name: "تعداد دبل" })).toBeNull();
   expect(screen.getByText("۰ از ۳ اتاق انتخاب شده")).toBeTruthy();
 });
 
@@ -861,7 +854,7 @@ it("books TypeBased quantities without physical room IDs and keeps mixed missing
       reason: "MissingNightlyPricing", missingDates: ["2035-02-02"] }] }) : original(path, ...args));
   await openStay();
   fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
-  await screen.findByRole("button", { name: "نوع اتاق" });
+  await screen.findByRole("region", { name: "اتاق‌های موجود" });
   expect(screen.getByText(/قیمت معتبر برای شب‌های/).textContent).toContain("۲۰۳۵-۰۲-۰۲");
   expect(screen.queryByRole("button", { name: /^اتاق/ })).toBeNull();
   await selectType("سوئیت تعدادی");
@@ -937,10 +930,7 @@ it("keeps Step 2 compact before selection, with no second date request or large 
   expect(screen.queryByText("برای نمایش قوانین رزرو، ابتدا اتاق را انتخاب کنید.")).toBeNull();
   expect(screen.queryByRole("heading", { name: "خلاصه قیمت" })).toBeNull();
   expect(screen.queryByRole("button", { name: "انتخاب تاریخ آزمون" })).toBeNull();
-  const rooms = screen.getByRole("button", { name: /^اتاق/ });
-  fireEvent.click(rooms);
   fireEvent.click(await screen.findByRole("button", { name: /انتخاب همه/ }));
-  fireEvent.click(rooms);
   expect(await screen.findByRole("heading", { name: "خلاصه قیمت" })).toBeTruthy();
 });
 

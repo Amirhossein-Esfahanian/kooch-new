@@ -8,6 +8,35 @@ import { installNativePopoverStub } from "./helpers/native-popover";
 beforeEach(() => installNativePopoverStub());
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+it("keeps the opt-in inline list in flow with a fixed search header, bounded options and preserved selections", async () => {
+  function Picker() {
+    const [value, setValue] = useState<Array<string | number>>([]);
+    return <KoochDialog open title="فهرست اتاق‌ها" onOpenChange={vi.fn()}>
+      <KoochMultiSelect id="inline-rooms" inline value={value} onChange={setValue} showBulkActions={false}
+        placeholder="اتاق‌های موجود" searchPlaceholder="جستجوی اتاق‌ها"
+        options={Array.from({ length: 50 }, (_, index) => ({ value: index, label: `اتاق ${index}` }))} />
+      <output aria-label="انتخاب‌ها">{value.join(",")}</output>
+    </KoochDialog>;
+  }
+  render(<Picker />);
+  const panel = await screen.findByRole("region", { name: "اتاق‌های موجود" });
+  expect(panel.getAttribute("popover")).toBeNull();
+  expect(panel.style.position).toBe("");
+  expect(panel.className).not.toContain("absolute");
+  expect(screen.queryByRole("button", { name: "اتاق‌های موجود" })).toBeNull();
+  const search = within(panel).getByRole("textbox", { name: "جستجوی اتاق‌ها" });
+  const option = within(panel).getByRole("button", { name: "اتاق 0" });
+  expect(option.parentElement?.className).toContain("max-h-64");
+  expect(option.parentElement?.className).toContain("overflow-y-auto");
+  expect(option.parentElement?.contains(search)).toBe(false);
+  fireEvent.click(option);
+  fireEvent.change(search, { target: { value: "اتاق 49" } });
+  fireEvent.click(within(panel).getByRole("button", { name: "اتاق 49" }));
+  expect(screen.getByRole("status", { name: "انتخاب‌ها" }).textContent).toBe("0,49");
+  fireEvent.change(search, { target: { value: "" } });
+  expect(within(panel).getByRole("button", { name: "اتاق 0" }).getAttribute("aria-pressed")).toBe("true");
+});
+
 it.each([[360, 800, 700], [1280, 800, 700], [360, 300, 160]])("keeps a long RTL picker anchored and scrollable in the dialog focus scope (%ix%i)", async (width, height, anchorTop) => {
   vi.stubGlobal("innerWidth", width);
   vi.stubGlobal("innerHeight", height);

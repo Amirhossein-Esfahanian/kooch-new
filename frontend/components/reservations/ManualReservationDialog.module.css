@@ -3,7 +3,11 @@
 .footer.footer { padding: 0.75rem 1rem; }
 .guestFields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: .75rem; }
 .guestHint { grid-column: 1 / -1; }
-.typePickerPanel :global(.truncate) { white-space: normal; overflow: visible; }
+.roomColumns { display: grid; min-width: 0; gap: 1rem; align-items: start; }
+.availableRooms, .selectedRooms { display: grid; min-width: 0; gap: .75rem; }
+.roomOption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; min-width: 0; padding: .625rem; border-block-end: 1px solid var(--border); }
+.selectedRoom { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-width: 0; border-block-end: 1px solid var(--border); padding-block: .25rem; }
+@media (min-width: 640px) { .roomColumns { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } }
 .savedCheck { width: 3rem; height: 3rem; color: var(--theme-success); justify-self: center; stroke: currentColor; stroke-width: 2.5; }
 .savedCheck path { stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 40; animation: saved-check-draw .45s ease-out both; }
 @keyframes saved-check-draw { from { stroke-dashoffset: 40; } to { stroke-dashoffset: 0; } }

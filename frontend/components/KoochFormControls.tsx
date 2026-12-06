@@ -633,6 +633,8 @@ export type KoochMultiSelectProps = FieldStateProps &
     selectAllText?: string;
     showBulkActions?: boolean;
     floating?: boolean;
+    inline?: boolean;
+    renderInlineOption?: (option: KoochMultiSelectOption, selected: boolean) => ReactNode;
     clearText?: string;
     disabled?: boolean;
     className?: string;
@@ -1022,6 +1024,8 @@ export function KoochMultiSelect({
   selectAllText = "انتخاب همه",
   showBulkActions = true,
   floating = false,
+  inline = false,
+  renderInlineOption,
   clearText = "حذف همه",
   disabled = false,
   className = "",
@@ -1041,10 +1045,10 @@ export function KoochMultiSelect({
   const messageId = error || helperText ? `${controlId}-message` : undefined;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useAnchoredPopover(open && dropdownPresence.mounted && floating, triggerRef, panelRef, true);
+  const [position, setPosition] = useAnchoredPopover(!inline && open && dropdownPresence.mounted && floating, triggerRef, panelRef, true);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || inline) return;
 
     function handlePointerDown(event: PointerEvent) {
       if (!wrapperRef.current?.contains(event.target as Node)) {
@@ -1054,7 +1058,7 @@ export function KoochMultiSelect({
 
     document.addEventListener("pointerdown", handlePointerDown);
     return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [open]);
+  }, [inline, open]);
 
   const enabledOptions = useMemo(
     () => options.filter((option) => !option.disabled),
@@ -1114,13 +1118,13 @@ export function KoochMultiSelect({
   }
 
   return (
-    <div className="grid gap-1.5" dir="rtl" onKeyDown={floating ? event => {
+    <div className={inline ? "grid min-w-0 gap-1.5" : "grid gap-1.5"} dir="rtl" onKeyDown={!inline && floating ? event => {
       if (open && event.key === "Escape") {
         event.preventDefault(); event.stopPropagation(); setOpen(false); triggerRef.current?.focus();
       }
     } : undefined}>
-      <div className="relative" ref={wrapperRef}>
-        <button
+      <div className={inline ? "relative min-w-0" : "relative"} ref={wrapperRef}>
+        {!inline && <button
           aria-describedby={mergeAriaIds(ariaDescribedBy, messageId)}
           aria-expanded={open}
           aria-invalid={resolveAriaInvalid(error, ariaInvalid)}
@@ -1160,21 +1164,23 @@ export function KoochMultiSelect({
           <span className="flex shrink-0 items-center text-muted-foreground">
             <KoochDropdownChevron open={open} />
           </span>
-        </button>
+        </button>}
 
-        {dropdownPresence.mounted && (
+        {(inline || dropdownPresence.mounted) && (
           <div
             ref={panelRef}
             id={`${controlId}-options`}
-            popover={floating ? "manual" : undefined}
-            data-placement={floating ? position?.placement : undefined}
-            style={floating ? { position: "fixed", inset: "auto", margin: 0, top: position?.top ?? 0,
+            popover={!inline && floating ? "manual" : undefined}
+            data-placement={!inline && floating ? position?.placement : undefined}
+            style={!inline && floating ? { position: "fixed", inset: "auto", margin: 0, top: position?.top ?? 0,
               left: position?.left ?? 0, width: position?.width, maxHeight: position?.maxHeight,
               visibility: position ? "visible" : "hidden" } : undefined}
-            aria-hidden={!dropdownPresence.visible}
+            aria-hidden={inline ? undefined : !dropdownPresence.visible}
+            role={inline ? "region" : undefined}
+            aria-label={inline ? placeholder : undefined}
             className={joinClasses(
-              "absolute right-0 top-[calc(100%+0.375rem)] z-50 w-full overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-2xl transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none",
-              dropdownPresence.visible
+              inline ? "flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground" : "absolute right-0 top-[calc(100%+0.375rem)] z-50 w-full overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-2xl transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none",
+              inline || dropdownPresence.visible
                 ? "translate-y-0 opacity-100"
                 : "pointer-events-none -translate-y-1 opacity-0",
               dropdownClassName,
@@ -1183,6 +1189,10 @@ export function KoochMultiSelect({
           >
             <div className="shrink-0 border-b border-border p-2">
               <KoochInput
+                id={inline ? controlId : undefined}
+                aria-describedby={inline ? mergeAriaIds(ariaDescribedBy, messageId) : undefined}
+                aria-invalid={inline ? resolveAriaInvalid(error, ariaInvalid) : undefined}
+                disabled={inline ? disabled : undefined}
                 aria-label={searchPlaceholder}
                 className="h-9"
                 onChange={(event) => setQuery(event.target.value)}
@@ -1219,6 +1229,7 @@ export function KoochMultiSelect({
               ) : (
                 filteredOptions.map((option) => {
                   const checked = isSelected(option.value);
+                  if (inline && renderInlineOption) return <div key={optionKey(option.value)}>{renderInlineOption(option, checked)}</div>;
 
                   return (
                     <button
@@ -1237,10 +1248,10 @@ export function KoochMultiSelect({
                       type="button"
                     >
                       <span className="grid min-w-0 gap-0.5">
-                        <span className="truncate">{option.label}</span>
+                        <span className={inline ? "break-words" : "truncate"}>{option.label}</span>
 
                         {option.description && (
-                          <span className="truncate text-xs font-medium text-muted-foreground">
+                          <span className={joinClasses(!inline && "truncate", "text-xs font-medium text-muted-foreground")}>
                             {option.description}
                           </span>
                         )}

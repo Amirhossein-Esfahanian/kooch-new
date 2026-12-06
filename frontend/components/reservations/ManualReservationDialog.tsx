@@ -1864,6 +1864,20 @@ export function ManualReservationDialog({
     }
   }
 
+  const priceSummary = showRooms && (!isWizard || selectedRoomCount > 0) && <KoochCard className="grid min-w-0 gap-3" padding="sm" variant="elevated">
+    <h3 className="text-sm font-bold text-foreground">خلاصه قیمت</h3>
+    {pricePreviewLoading ? <p className="text-sm font-semibold text-muted-foreground">در حال آماده‌سازی و محاسبه قیمت...</p>
+      : pricePreview ? <div className={isWizard ? "grid gap-2 text-sm" : "grid gap-3 text-sm md:grid-cols-3"}>
+        <span>تعداد شب: {new Intl.NumberFormat("fa-IR").format(pricePreview.nightsCount)}</span>
+        <span>تعداد اتاق: {new Intl.NumberFormat("fa-IR").format(pricePreview.roomCount)}</span>
+        <span>قیمت پایه: {formatCurrency(pricePreview.baseAmount, { currencyLabel: previewCurrencyLabel })}</span>
+        <span>هزینه کودک: {formatCurrency(pricePreview.childAmount, { currencyLabel: previewCurrencyLabel })}</span>
+        <span>هزینه نفر اضافه: {formatCurrency(pricePreview.extraGuestAmount, { currencyLabel: previewCurrencyLabel })}</span>
+        <span>تخفیف پروموشن: {formatCurrency(pricePreview.discountAmount, { currencyLabel: previewCurrencyLabel })}</span>
+        <span className="font-bold">مبلغ کل: {formatCurrency(pricePreview.finalAmount, { currencyLabel: previewCurrencyLabel })}</span>
+      </div> : <p className="text-sm font-semibold text-muted-foreground">برای محاسبه قیمت، تاریخ و اتاق را انتخاب کنید.</p>}
+  </KoochCard>;
+
   return (
     <>
       {!isEditMode && context === "admin" && (
@@ -2237,11 +2251,12 @@ export function ManualReservationDialog({
                 </div>}
 
                 {showRooms && <div className={isEditMode ? "grid gap-3" : "grid gap-3 md:col-span-2"} data-edit-room-field={isEditMode || undefined} aria-busy={loadingRooms}>
-                  {isWizard && manualOptions.some(option => option.inventoryMode === "TypeBasedInventory") && <div className="grid gap-2">
-                    <KoochField label="نوع اتاق">
+                  {isWizard && <div className={styles.roomColumns}>
+                    <section className={styles.availableRooms} aria-label="اتاق‌های موجود">
+                    {manualOptions.some(option => option.inventoryMode === "TypeBasedInventory") && <KoochField label="نوع اتاق">
                       <KoochMultiSelect
                         id="manual-room-types"
-                        floating
+                        inline
                         options={manualOptions.filter(option => option.inventoryMode === "TypeBasedInventory").map(option => {
                           return { value: String(option.roomTypeId), label: option.name, searchText: option.name,
                             description: <span className="flex flex-wrap gap-x-3 gap-y-1">
@@ -2268,15 +2283,13 @@ export function ManualReservationDialog({
                         placeholder="انتخاب نوع اتاق"
                         searchPlaceholder="جستجوی نوع اتاق..."
                         emptyText="نوع اتاقی با این جستجو پیدا نشد."
-                        dropdownClassName={styles.typePickerPanel}
-                      />
-                    </KoochField>
-                    {selectedTypeOptions.map(option => {
+                        renderInlineOption={item => {
+                      const option = manualOptions.find(option => String(option.roomTypeId) === String(item.value))!;
                       const quantity = toNonNegativeInt(draft.typeQuantities[option.roomTypeId] ?? "0");
-                      return <div key={option.roomTypeId} className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2">
+                      return <div className={styles.roomOption}>
                         <div className="grid min-w-0 gap-1">
                           <p className="break-words text-sm font-semibold text-foreground">{option.name}</p>
-                          <p className="text-xs text-muted-foreground">{toPersianDigits(option.availableCount)} واحد موجود</p>
+                          <div className="grid gap-0.5 text-xs text-muted-foreground">{item.description}</div>
                         </div>
                         <div role="group" aria-label={`انتخاب ${option.name}`} className="flex shrink-0 items-center gap-2" dir="ltr">
                           {quantity > 0 && <>
@@ -2287,7 +2300,7 @@ export function ManualReservationDialog({
                               }}>
                               {quantity === 1 ? <KoochIcon name="delete" className="!h-4 !w-4" /> : <span aria-hidden="true">−</span>}
                             </KoochButton>
-                            <output aria-label={`تعداد ${option.name}`} aria-live="polite" aria-atomic="true"
+                            <output aria-label={`تعداد در فهرست ${option.name}`} aria-live="polite" aria-atomic="true"
                               className="min-w-6 text-center text-sm font-semibold tabular-nums">{toPersianDigits(quantity)}</output>
                           </>}
                           <KoochButton type="button" size="icon" variant="outline" data-room-increase aria-label={`افزایش تعداد ${option.name}`}
@@ -2297,7 +2310,37 @@ export function ManualReservationDialog({
                           </KoochButton>
                         </div>
                       </div>;
-                    })}
+                        }}
+                      />
+                    </KoochField>}
+                    {rooms.length > 0 && <KoochField label="اتاق" required>
+                      <KoochMultiSelect inline id="manual-named-rooms"
+                        disabled={!selectedPropertyId || loadingRooms || Boolean(availabilityError) || !availabilityLoaded}
+                        options={roomOptions.map(option => ({ ...option,
+                          disabled: !draft.roomIds.includes(String(option.value)) && selectedRoomCount >= requestedRoomCount }))}
+                        value={draft.roomIds} onChange={value => updateSelectedRooms(value.map(String))}
+                        placeholder="انتخاب اتاق‌ها" searchPlaceholder="جستجوی اتاق..." emptyText="اتاقی با این جستجو پیدا نشد." />
+                    </KoochField>}
+                    </section>
+                    <section className={styles.selectedRooms} aria-label="اتاق‌های انتخاب‌شده">
+                      <h3 className="text-sm font-bold">اتاق‌های انتخاب‌شده</h3>
+                      {selectedRoomCount === 0 && <p className="text-sm text-muted-foreground">هنوز اتاقی انتخاب نشده است.</p>}
+                      {selectedTypeOptions.map(option => <div key={option.roomTypeId} className={styles.selectedRoom}>
+                        <span className="min-w-0 break-words text-sm">{option.name} × <output aria-label={`تعداد ${option.name}`} aria-live="polite">{toPersianDigits(draft.typeQuantities[option.roomTypeId])}</output></span>
+                        <KoochButton type="button" size="icon" variant="ghost" aria-label={`حذف انتخاب ${option.name}`}
+                          onClick={() => { updateTypeSelection(String(option.roomTypeId), "0"); document.getElementById("manual-room-types")?.focus(); }}>
+                          <KoochIcon name="delete" className="!h-4 !w-4" />
+                        </KoochButton>
+                      </div>)}
+                      {draft.roomIds.map(id => <div key={id} className={styles.selectedRoom}>
+                        <span className="min-w-0 break-words text-sm">{rooms.find(room => String(room.roomId) === id)?.roomName}</span>
+                        <KoochButton type="button" size="icon" variant="ghost" aria-label={`حذف انتخاب ${rooms.find(room => String(room.roomId) === id)?.roomName}`}
+                          onClick={() => { updateSelectedRooms(draft.roomIds.filter(roomId => roomId !== id)); document.getElementById("manual-named-rooms")?.focus(); }}>
+                          <KoochIcon name="delete" className="!h-4 !w-4" />
+                        </KoochButton>
+                      </div>)}
+                      {priceSummary}
+                    </section>
                   </div>}
                   {!isEditMode && !isWizard && <>
                     {!selectedPropertyId || !hasValidDateRange ? <p role="status" className="text-sm text-muted-foreground">ابتدا اقامتگاه و بازهٔ معتبر اقامت را انتخاب کنید.</p>
@@ -2308,13 +2351,11 @@ export function ManualReservationDialog({
                       </KoochAlert>
                       : availabilityLoaded && rooms.length === 0 ? <p role="status" className="text-sm text-muted-foreground">برای این اقامتگاه و بازهٔ اقامت، اتاق قابل رزرو موجود نیست. تاریخ‌ها را تغییر دهید.</p> : null}
                   </>}
-                  {(!isWizard || rooms.length > 0) && <KoochField label="اتاق" required>
+                  {!isWizard && <KoochField label="اتاق" required>
                   {!isEditMode ? (
                     <KoochMultiSelect
                       disabled={!selectedPropertyId || loadingRooms || nightsCount <= 0 || Boolean(availabilityError) || !availabilityLoaded || rooms.length === 0}
-                      options={isWizard ? roomOptions.map(option => ({ ...option,
-                        disabled: !draft.roomIds.includes(String(option.value)) && selectedRoomCount >= requestedRoomCount }))
-                        : roomOptions.filter(option => !draft.roomIds.length ||
+                      options={roomOptions.filter(option => !draft.roomIds.length ||
                         rooms.find(room => room.roomId.toString() === String(option.value))?.roomTypeId.toString() === draft.roomTypeId)}
                       value={draft.roomIds}
                       onChange={value => updateSelectedRooms(value.map(String))}
@@ -2516,65 +2557,7 @@ export function ManualReservationDialog({
                 </KoochAlert>
               )}
 
-              {showRooms && (!isWizard || selectedRoomCount > 0) && <KoochCard className="grid gap-3" padding="sm" variant="elevated">
-                <h3 className="text-sm font-bold text-foreground">
-                  خلاصه قیمت
-                </h3>
-                {pricePreviewLoading ? (
-                  <p className="text-sm font-semibold text-muted-foreground">
-                    در حال آماده‌سازی و محاسبه قیمت...
-                  </p>
-                ) : pricePreview ? (
-                  <div className="grid gap-3 text-sm md:grid-cols-3">
-                    <span>
-                      تعداد شب:{" "}
-                      {new Intl.NumberFormat("fa-IR").format(
-                        pricePreview.nightsCount,
-                      )}
-                    </span>
-                    <span>
-                      تعداد اتاق:{" "}
-                      {new Intl.NumberFormat("fa-IR").format(
-                        pricePreview.roomCount,
-                      )}
-                    </span>
-                    <span>
-                      قیمت پایه:{" "}
-                      {formatCurrency(pricePreview.baseAmount, {
-                        currencyLabel: previewCurrencyLabel,
-                      })}
-                    </span>
-                    <span>
-                      هزینه کودک:{" "}
-                      {formatCurrency(pricePreview.childAmount, {
-                        currencyLabel: previewCurrencyLabel,
-                      })}
-                    </span>
-                    <span>
-                      هزینه نفر اضافه:{" "}
-                      {formatCurrency(pricePreview.extraGuestAmount, {
-                        currencyLabel: previewCurrencyLabel,
-                      })}
-                    </span>
-                    <span>
-                      تخفیف پروموشن:{" "}
-                      {formatCurrency(pricePreview.discountAmount, {
-                        currencyLabel: previewCurrencyLabel,
-                      })}
-                    </span>
-                    <span className="font-bold">
-                      مبلغ کل:{" "}
-                      {formatCurrency(pricePreview.finalAmount, {
-                        currencyLabel: previewCurrencyLabel,
-                      })}
-                    </span>
-                  </div>
-                ) : (
-                  <p className="text-sm font-semibold text-muted-foreground">
-                    برای محاسبه قیمت، تاریخ و اتاق را انتخاب کنید.
-                  </p>
-                )}
-              </KoochCard>}
+              {!isWizard && priceSummary}
               {isWizard && wizardStep === 2 && pricePreview && !pricePreviewLoading && roomPrices.length !== selectedRoomCount &&
                 <KoochAlert title="تفکیک قیمت آماده نیست" variant="warning">نسخهٔ فعلی سرور تفکیک قیمت اتاق‌ها را برنمی‌گرداند. پس از به‌روزرسانی سرور دوباره تلاش کنید.</KoochAlert>}
             </>
