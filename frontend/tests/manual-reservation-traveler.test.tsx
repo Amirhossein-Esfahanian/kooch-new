@@ -65,22 +65,23 @@ describe("manual reservation traveler compatibility", () => {
     const original = mocks.api.getMockImplementation()!;
     mocks.api.mockImplementation((path: string, ...args: unknown[]) => path.startsWith("/admin/reservations/available-rooms") ? Promise.resolve([]) : original(path, ...args));
     render(<ManualReservationDialog context="admin" mode="edit" open onCreated={vi.fn()} reservation={reservation(room)} />);
-    const control = await screen.findByLabelText(/^اتاق\s*\*/);
-    await waitFor(() => expect(control.textContent).toContain(expected));
+    const summary = await screen.findByRole("region", { name: "اطلاعات رزرو" });
+    expect(within(summary).getByText(expected)).toBeTruthy();
     expect(mocks.api.mock.calls.some(([, options]) => options?.method === "PUT")).toBe(false);
     expect(screen.queryByText(/فقط وضعیت‌های مجاز بازگشتی/)).toBeNull();
   });
 
-  it("keeps property and room adjacent and guest-type/adult/child controls in one responsive row", async () => {
-    render(<ManualReservationDialog context="admin" mode="edit" open onCreated={vi.fn()} reservation={reservation()} />);
-    const property = await screen.findByLabelText(/اقامتگاه/);
-    const room = screen.getByLabelText(/^اتاق\s*\*/).closest("[data-edit-room-field]")!;
-    expect(room.parentElement?.contains(property)).toBe(true);
-    expect(room.className).not.toContain("md:col-span-2");
-    const row = screen.getByLabelText("نوع مهمان").closest("[data-edit-guest-row]")!;
-    expect(row.className).toContain("md:grid-cols-3");
-    expect(within(row as HTMLElement).getByLabelText("بزرگسالان")).toBeTruthy();
-    expect(within(row as HTMLElement).getByLabelText("کودکان")).toBeTruthy();
+  it("shows compact read-only stay, occupancy, amount and adjacent status without lookup or pricing requests", async () => {
+    render(<ManualReservationDialog context="admin" mode="edit" open onCreated={vi.fn()} reservation={reservation({ guestType: "Iranian", allowedStatusTransitions: ["ApprovedAwaitingPayment"] })} />);
+    const summary = await screen.findByRole("region", { name: "اطلاعات رزرو" });
+    for (const label of ["اقامتگاه", "اتاق", "ورود", "خروج", "نوع مهمان", "بزرگسالان", "کودکان", "مبلغ نهایی"])
+      expect(within(summary).getByText(label)).toBeTruthy();
+    expect(within(summary).getByText("وضعیت").parentElement?.textContent).toContain("در انتظار");
+    expect(within(summary).queryByRole("combobox")).toBeNull();
+    expect(within(summary).queryByRole("spinbutton")).toBeNull();
+    expect(screen.queryByText("انتخاب وضعیت رزرو")).toBeNull();
+    expect(screen.queryByText("برای محاسبه قیمت، تاریخ و اتاق را انتخاب کنید.")).toBeNull();
+    expect(mocks.api.mock.calls.some(([path]) => /available-rooms|effective-rules|price-preview/.test(path))).toBe(false);
   });
   it.each([null, 40])("edits without Guest lookup/reassignment and preserves GuestId %s", async (guestId) => {
     const onCreated = vi.fn();
@@ -94,8 +95,6 @@ describe("manual reservation traveler compatibility", () => {
     expect(within(traveler).queryByRole("textbox")).toBeNull();
     expect(screen.queryByText("انتخاب مهمان")).toBeNull();
     expect(screen.queryByRole("button", { name: "افزودن مهمان" })).toBeNull();
-    await waitFor(() => expect(mocks.api.mock.calls.some(([path]) =>
-      path === "/admin/reservations/price-preview")).toBe(true));
     await waitFor(() => expect((screen.getByRole("button", { name: "ذخیره تغییرات" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.change(screen.getByLabelText("یادداشت داخلی"), { target: { value: "یادداشت جدید" } });
     fireEvent.submit(document.getElementById("manual-reservation-form")!);
@@ -105,29 +104,16 @@ describe("manual reservation traveler compatibility", () => {
       path === "/admin/reservations/12" && options?.method === "PUT");
     expect(update).toBeTruthy();
     const payload = JSON.parse(update![1].body);
-    expect(payload.guestId).toBe(guestId);
-    expect(payload.notes).toBe("یادداشت جدید");
-    expect(payload.roomTypeId).toBe(20);
-    expect(payload.roomIds).toEqual([30]);
-    expect(payload.adults).toBe(1);
-    expect(payload.checkInDate).toBe("2030-10-20");
-    expect(payload.checkOutDate).toBe("2030-10-22");
-    expect(Object.keys(payload).some(key => /snapshot|guestName|guestEmail|nationalCode/i.test(key))).toBe(false);
+    expect(payload).toEqual({ notes: "یادداشت جدید" });
     expect(mocks.api.mock.calls.some(([path]) => path.startsWith("/admin/guests"))).toBe(false);
     expect(mocks.error).not.toHaveBeenCalled();
   });
 
-  it("preserves genuinely selectable server-provided statuses in the labeled edit control", async () => {
+  it("does not offer status transitions inside safe editing", async () => {
     render(<ManualReservationDialog context="admin" mode="edit" open onCreated={vi.fn()}
       reservation={reservation({ allowedStatusTransitions: ["ApprovedAwaitingPayment", "Cancelled"] })} />);
-    const choices = await screen.findByRole("group", { name: "انتخاب وضعیت رزرو" });
-    const buttons = within(choices).getAllByRole("button");
-    expect(buttons).toHaveLength(2);
-    expect(buttons[0].getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(buttons[1]);
-    expect(buttons[1].getAttribute("aria-pressed")).toBe("true");
-    expect(buttons[0].getAttribute("aria-pressed")).toBe("false");
-    expect(within(choices).queryByText("لغوشده")).toBeNull();
+    expect(await screen.findByRole("region", { name: "اطلاعات رزرو" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "انتخاب وضعیت رزرو" })).toBeNull();
     expect(mocks.api.mock.calls.some(([, options]) => options?.method === "PUT")).toBe(false);
   });
 

@@ -362,44 +362,19 @@ public sealed class ManualNegotiatedPriceRequest
 
 public class ReservationUpdateRequest : IValidatableObject
 {
-    [EnumDataType(typeof(ReservationStatus))]
-    public ReservationStatus? Status { get; set; }
-
-    [Range(1, int.MaxValue)]
-    public int RoomTypeId { get; set; }
-
-    [Range(1, int.MaxValue)]
-    public int? GuestId { get; set; }
-
-    public DateOnly CheckInDate { get; set; }
-    public DateOnly CheckOutDate { get; set; }
-
-    [Range(1, 100)]
-    public int Adults { get; set; } = 1;
-
-    [Range(0, 100)]
-    public int Children { get; set; }
-
-    public IReadOnlyList<int> ChildAges { get; set; } = [];
-
-    [Range(1, 100)]
-    public int RoomCount { get; set; } = 1;
-
-    public IReadOnlyList<int> RoomIds { get; set; } = [];
-
-    public PricingGuestType GuestType { get; set; } = PricingGuestType.Iranian;
-
     [MaxLength(2000)]
     public string? Notes { get; set; }
 
+    // Reject obsolete mutation payloads rather than silently accepting financial or stay edits.
+    [JsonExtensionData]
+    public Dictionary<string, System.Text.Json.JsonElement>? AdditionalFields { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (CheckOutDate <= CheckInDate)
-        {
+        if (AdditionalFields is { Count: > 0 })
             yield return new ValidationResult(
-                "تاریخ خروج باید بعد از تاریخ ورود باشد.",
-                new[] { nameof(CheckInDate), nameof(CheckOutDate) });
-        }
+                "ویرایش رزرو فقط برای یادداشت مجاز است؛ سایر اطلاعات قابل تغییر نیست.",
+                AdditionalFields.Keys);
     }
 }
 

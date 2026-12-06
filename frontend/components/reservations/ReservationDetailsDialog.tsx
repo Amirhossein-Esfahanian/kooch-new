@@ -58,10 +58,7 @@ interface ReservationDetailsDialogProps {
   canAddInternalNote?: boolean;
   onAssignTask?: (reservation: ReservationTableItem) => void;
   loading?: boolean;
-  onAdjustPrice?: (
-    reservation: ReservationTableItem,
-    amount: number,
-  ) => void | Promise<void>;
+
   onCancel?: (
     reservation: ReservationTableItem,
     cancellation: ReservationCancellationPayload,
@@ -747,114 +744,7 @@ function OwnerActivitySection({ propertyId, reservationId }: { propertyId: numbe
   );
 }
 
-function ReservationPriceAdjustmentAlert({
-  calculatedPrice,
-  currencyLabel,
-  currentAdjustment,
-  onClose,
-  onConfirm,
-}: {
-  calculatedPrice: number;
-  currencyLabel: string;
-  currentAdjustment: number;
-  onClose: () => void;
-  onConfirm: (amount: number) => Promise<void>;
-}) {
-  const [amount, setAmount] = useState(
-    currentAdjustment === 0 ? "" : currentAdjustment.toString(),
-  );
-  const [error, setError] = useState("");
-  const [confirmationReady, setConfirmationReady] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const parsedAmount = Number(amount);
-  const nextFinalAmount = calculatedPrice + parsedAmount;
 
-  function continueAdjustment() {
-    if (!Number.isFinite(parsedAmount) || parsedAmount === 0) {
-      setError("یک مبلغ مثبت یا منفی وارد کنید.");
-      return;
-    }
-    if (nextFinalAmount < 0) {
-      setError("مبلغ نهایی رزرو نمی‌تواند منفی باشد.");
-      return;
-    }
-    if (parsedAmount === currentAdjustment) {
-      setError("مبلغ اصلاح دستی تغییری نکرده است.");
-      return;
-    }
-
-    setError("");
-    setConfirmationReady(true);
-  }
-
-  async function confirmAdjustment() {
-    if (!Number.isFinite(parsedAmount) || parsedAmount === 0) return;
-    setSubmitting(true);
-    try {
-      await onConfirm(parsedAmount);
-      onClose();
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <KoochAlert
-      title={confirmationReady ? "تایید اصلاح قیمت" : "اصلاح دستی قیمت"}
-      variant="warning"
-    >
-      {confirmationReady ? (
-        <div className="grid gap-3 pt-2">
-          <p>
-            قیمت محاسبه‌شده:{" "}
-            {toPersianDigits(formatCurrency(calculatedPrice, { currencyLabel }))}
-            <br />
-            اصلاح دستی: {toPersianDigits(formatCurrency(parsedAmount, { currencyLabel }))}
-            <br />
-            مبلغ نهایی: {toPersianDigits(formatCurrency(nextFinalAmount, { currencyLabel }))}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <KoochButton loading={submitting} onClick={confirmAdjustment}>
-              تایید اصلاح قیمت
-            </KoochButton>
-            <KoochButton
-              disabled={submitting}
-              onClick={() => setConfirmationReady(false)}
-              variant="outline"
-            >
-              بازگشت
-            </KoochButton>
-          </div>
-        </div>
-      ) : (
-        <div className="grid gap-3 pt-2">
-          <KoochField
-            error={error}
-            helperText="برای افزایش مبلغ عدد مثبت و برای کاهش عدد منفی وارد کنید."
-            label={`مبلغ اصلاح (${currencyLabel})`}
-            required
-          >
-            <KoochAmountInput
-              currencyLabel={currencyLabel}
-              error={error}
-              onValueChange={(value) => {
-                setAmount(value);
-                setError("");
-              }}
-              value={amount}
-            />
-          </KoochField>
-          <div className="flex flex-wrap gap-2">
-            <KoochButton onClick={continueAdjustment}>ادامه</KoochButton>
-            <KoochButton onClick={onClose} variant="outline">
-              انصراف
-            </KoochButton>
-          </div>
-        </div>
-      )}
-    </KoochAlert>
-  );
-}
 
 function fundingSourceLabel(source: { sourceType: string; withdrawable: boolean }) {
   return source.sourceType === "ExternalPayment" ? "پرداخت خارجی" :
@@ -1698,7 +1588,7 @@ export function ReservationDetailsDialog({
   loading = false,
   manualPayments = [],
   manualPaymentsLoading = false,
-  onAdjustPrice,
+
   onApproveManualPayment,
   onCancel,
   onCreateCancellationRequest,
@@ -1757,7 +1647,7 @@ export function ReservationDetailsDialog({
       "CapacityLost",
       "Completed",
     ].includes(reservation.status);
-  const canAdjustPrice = !isReadOnly && Boolean(onAdjustPrice);
+
   const canCancel =
     !isReadOnly && Boolean(onCancel) && statusActions.includes("Cancelled");
   const pendingCancellationRequest =
@@ -1796,9 +1686,8 @@ export function ReservationDetailsDialog({
   const [rejectRequestOpen, setRejectRequestOpen] = useState(false);
   const [rejectRequestNote, setRejectRequestNote] = useState("");
   const [refundOpen, setRefundOpen] = useState(false);
-  const [priceAdjustmentOpen, setPriceAdjustmentOpen] = useState(false);
-  const [confirmedEditWarningOpen, setConfirmedEditWarningOpen] =
-    useState(false);
+
+
   const [manualPaymentCreateOpen, setManualPaymentCreateOpen] = useState(false);
   const [orderSettlementOpen, setOrderSettlementOpen] = useState(false);
   const [orderBalance, setOrderBalance] = useState<ManualOrderBalance | null>(null);
@@ -1855,7 +1744,6 @@ export function ReservationDetailsDialog({
       setRejectRequestOpen(false);
       setRejectRequestNote("");
       setRefundOpen(false);
-      setPriceAdjustmentOpen(false);
       setManualPaymentCreateOpen(false);
       setOrderSettlementOpen(false);
       setApprovePaymentId(null);
@@ -1928,10 +1816,7 @@ export function ReservationDetailsDialog({
   const editAction = reservation && !isReadOnly && onEdit && (
               <KoochButton
                 onClick={() => {
-                  if (reservation.status === "Confirmed") {
-                    setConfirmedEditWarningOpen(true);
-                    return;
-                  }
+
                   onEdit(reservation);
                 }}
                 variant={presentation === "page" ? "ghost" : "outline"}
@@ -2006,28 +1891,7 @@ export function ReservationDetailsDialog({
   const primaryAction = primaryKind === "prepare" ? prepareAction :
     primaryKind === "status" && primaryStatus ? transitionAction(primaryStatus) : null;
 
-  const priceAdjustmentAction = canAdjustPrice && !priceAdjustmentOpen ? (
-                  <KoochButton
-                    onClick={() => setPriceAdjustmentOpen(true)}
-                    size={presentation === "page" ? "md" : "sm"}
-                    variant={presentation === "page" ? "ghost" : "outline"}
-                  >
-                    اصلاح قیمت
-                  </KoochButton>
-                ) : null;
-  const priceAdjustmentEditor = priceAdjustmentOpen && canAdjustPrice && reservation ? (
-                  <ReservationPriceAdjustmentAlert
-                    calculatedPrice={calculatedPrice}
-                    currencyLabel={currencyLabel}
-                    currentAdjustment={manualAdjustment}
-                    key={`${reservation.reservationId ?? reservation.id}-${manualAdjustment}`}
-                    onClose={() => setPriceAdjustmentOpen(false)}
-                    onConfirm={async (amount) => {
-                      if (onAdjustPrice)
-                        await onAdjustPrice(reservation, amount);
-                    }}
-                  />
-                ) : null;
+
 
   const sections = reservation ? {
     request: <>            {reservation.cancellationRequest && (
@@ -2232,8 +2096,6 @@ export function ReservationDetailsDialog({
 
 </>,
     financial: <>            <DetailSection
-              action={priceAdjustmentAction}
-              footer={priceAdjustmentEditor}
               title={presentation === "page" ? "مبالغ این رزرو" : "مالی"}
             >
               <DetailItem
@@ -2517,12 +2379,11 @@ export function ReservationDetailsDialog({
             {statusActions.filter(status => status !== "Cancelled").map(transitionAction)}
           </ReservationActionGroup>
           <ReservationActionGroup kind="cancellation" presentation={presentation}>{cancelAction}{requestAction}{refundAction}</ReservationActionGroup>
-          <KoochButton onClick={() => { setCancellationOpen(false); setPriceAdjustmentOpen(false); onOpenChange(false); }} variant="outline">بستن</KoochButton>
+          <KoochButton onClick={() => { setCancellationOpen(false); onOpenChange(false); }} variant="outline">بستن</KoochButton>
         </> : undefined}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) {
             setCancellationOpen(false);
-            setPriceAdjustmentOpen(false);
           }
           onOpenChange(nextOpen);
         }}
@@ -2604,7 +2465,7 @@ export function ReservationDetailsDialog({
                 {sections?.payments}
                 <ReservationFinancialDetails>
                   <ReservationPricingBreakdown reservation={reservation} currencyLabel={currencyLabel}
-                    action={priceAdjustmentAction} editor={priceAdjustmentEditor} />
+                    action={null} editor={null} />
                   {sections?.refund}
                   {!shouldShowPaymentCountdown && reservation.paymentExpiresAtUtc && sections?.deadline}
                 </ReservationFinancialDetails>
@@ -2665,18 +2526,7 @@ export function ReservationDetailsDialog({
           reservation={reservation} onSubmit={async (refund) => onRefund(reservation, refund)} />
       )}
 
-      {reservation && onEdit && (
-        <KoochConfirmDialog
-          cancelText="انصراف"
-          confirmText="ادامه ویرایش"
-          description="این رزرو تایید شده است. تغییر اطلاعات ممکن است روی قیمت و ظرفیت اثر بگذارد."
-          onConfirm={() => onEdit(reservation)}
-          onOpenChange={setConfirmedEditWarningOpen}
-          open={confirmedEditWarningOpen}
-          title="ویرایش رزرو تاییدشده"
-          variant="warning"
-        />
-      )}
+
       {reservation && onCreateManualPayment && (
         <ManualPaymentCreateDialog
           onOpenChange={setManualPaymentCreateOpen}

@@ -270,7 +270,6 @@ describe("reservation hardening", () => {
   ])("keeps %s reservations read-only", async (status) => {
     render(
       <ReservationDetailsDialog
-        onAdjustPrice={vi.fn()}
         onCancel={vi.fn()}
         onEdit={vi.fn()}
         onOpenChange={vi.fn()}
@@ -289,23 +288,14 @@ describe("reservation hardening", () => {
     expect(screen.queryByRole("button", { name: "تایید رزرو" })).toBeNull();
   });
 
-  it("preserves the confirmed reservation edit warning", async () => {
+  it("opens safe editing for confirmed reservations without a misleading price or capacity warning", async () => {
     const onEdit = vi.fn();
-    render(
-      <ReservationDetailsDialog
-        onEdit={onEdit}
-        onOpenChange={vi.fn()}
-        open
-        reservation={reservation({ status: "Confirmed" })}
-      />,
-    );
-
+    const item = reservation({ status: "Confirmed" });
+    render(<ReservationDetailsDialog onEdit={onEdit} onOpenChange={vi.fn()} open reservation={item} />);
     fireEvent.click(await screen.findByRole("button", { name: "ویرایش" }));
-
-    expect(onEdit).not.toHaveBeenCalled();
-    expect(
-      await screen.findByRole("alertdialog", { name: "ویرایش رزرو تاییدشده" }),
-    ).toBeTruthy();
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith(item);
+    expect(screen.queryByRole("alertdialog", { name: "ویرایش رزرو تاییدشده" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "اصلاح قیمت" })).toBeNull();
   });
 
   it("keeps the existing payment deadline presentation", async () => {

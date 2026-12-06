@@ -540,7 +540,7 @@ export function ManualReservationDialog({
   canRecordReceivedPayment,
   canNegotiatePrice,
 }: ManualReservationDialogProps) {
-  const currencyLabel = useSiteCurrencyLabel();
+  const currencyLabel = useSiteCurrencyLabel(mode === "edit" ? reservation?.currencyLabel : undefined);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<ReservationDraft>({
     ...initialDraft,
@@ -604,8 +604,8 @@ export function ManualReservationDialog({
   const isEditMode = mode === "edit";
   const isWizard = !isEditMode && context === "admin";
   const wizardAvailabilityReady = !isWizard || availabilityLoaded;
-  const showStay = !isWizard || wizardStep === 1;
-  const showRooms = !isWizard || wizardStep === 2;
+  const showStay = !isEditMode && (!isWizard || wizardStep === 1);
+  const showRooms = !isEditMode && (!isWizard || wizardStep === 2);
   const showReview = !isWizard || wizardStep === 3;
   const dialogOpen = isEditMode ? Boolean(controlledOpen) : open;
   const reservationIdentity =
@@ -623,10 +623,7 @@ export function ManualReservationDialog({
       "CapacityLost",
       "Completed",
     ].includes(reservation.status);
-  const isLockedEdit =
-    isEditMode &&
-    reservation?.status !== undefined &&
-    (reservation.status === "Paid" || isTerminalReadOnly);
+  const isLockedEdit = isEditMode;
 
   function setDialogOpen(nextOpen: boolean) {
     if (!nextOpen && isWizard) invalidateWizardAvailability();
@@ -922,97 +919,8 @@ export function ManualReservationDialog({
     before: string;
     after: string;
   }> = [];
-  if (isEditMode && reservation) {
-    const originalGuestName =
-      reservation.guestName ?? reservation.guestFullName ?? "-";
-    const updatedGuestName = selectedGuest
-      ? guestName(selectedGuest)
-      : draft.guestSearch || "-";
-    const originalRoomName = toPersianDigits(reservation.roomName ?? "-");
-    const updatedRoomName =
-      confirmationRoomNames.length > 0
-        ? toPersianDigits(confirmationRoomNames.join("، "))
-        : "-";
-    const originalGuestCount = `${toPersianDigits(reservation.adults ?? 0)} بزرگسال، ${toPersianDigits(reservation.children ?? 0)} کودک`;
-    const updatedGuestCount = `${toPersianDigits(toPositiveInt(draft.adults, 1))} بزرگسال، ${toPersianDigits(toNonNegativeInt(draft.children))} کودک`;
-    const originalCalculatedPrice =
-      reservation.calculatedPrice ?? reservation.totalPrice;
-    const originalTotal =
-      reservation.finalAmount ??
-      (originalCalculatedPrice !== undefined && originalCalculatedPrice !== null
-        ? originalCalculatedPrice + existingManualAdjustment
-        : null);
-
-    if (draft.guestId !== (reservation.guestId?.toString() ?? "")) {
-      editChangeSummary.push({
-        label: "مهمان",
-        before: originalGuestName,
-        after: updatedGuestName,
-      });
-    }
-    if (
-      draft.roomIds.join(",") !==
-      (reservation.roomId ? reservation.roomId.toString() : "")
-    ) {
-      editChangeSummary.push({
-        label: "اتاق",
-        before: originalRoomName,
-        after: updatedRoomName,
-      });
-    }
-    if (draft.checkInDate !== reservation.checkInDate) {
-      editChangeSummary.push({
-        label: "تاریخ ورود",
-        before: toPersianDigits(reservation.checkInDate),
-        after: toPersianDigits(draft.checkInDate),
-      });
-    }
-    if (draft.checkOutDate !== reservation.checkOutDate) {
-      editChangeSummary.push({
-        label: "تاریخ خروج",
-        before: toPersianDigits(reservation.checkOutDate),
-        after: toPersianDigits(draft.checkOutDate),
-      });
-    }
-    if (
-      toPositiveInt(draft.adults, 1) !== (reservation.adults ?? 0) ||
-      toNonNegativeInt(draft.children) !== (reservation.children ?? 0)
-    ) {
-      editChangeSummary.push({
-        label: "تعداد مهمان",
-        before: originalGuestCount,
-        after: updatedGuestCount,
-      });
-    }
-    if (
-      pricePreview &&
-      originalTotal !== undefined &&
-      originalTotal !== null &&
-      pricePreview.finalAmount + existingManualAdjustment !== originalTotal
-    ) {
-      editChangeSummary.push({
-        label: "مبلغ کل",
-        before: formatCurrency(originalTotal, { currencyLabel }),
-        after: formatCurrency(
-          pricePreview.finalAmount + existingManualAdjustment,
-          { currencyLabel },
-        ),
-      });
-    }
-    if (draft.notes.trim() !== (reservation.notes ?? "").trim()) {
-      editChangeSummary.push({
-        label: "یادداشت داخلی",
-        before: reservation.notes?.trim() || "-",
-        after: draft.notes.trim() || "-",
-      });
-    }
-    if (selectedStatus !== reservation.status) {
-      editChangeSummary.push({
-        label: "وضعیت",
-        before: statusLabels[reservation.status] ?? reservation.status,
-        after: statusLabels[selectedStatus] ?? selectedStatus,
-      });
-    }
+  if (isEditMode && reservation && draft.notes.trim() !== (reservation.notes ?? "").trim()) {
+    editChangeSummary.push({ label: "یادداشت داخلی", before: reservation.notes?.trim() || "—", after: draft.notes.trim() || "—" });
   }
   const propertyOptions = useMemo(
     () =>
@@ -1781,6 +1689,15 @@ export function ManualReservationDialog({
         throw new Error("Reservation id is missing.");
       }
 
+      if (isEditMode) {
+        await apiRequest(endpoint, { method: "PUT", body: JSON.stringify({ notes: draft.notes.trim() || null }) });
+        toast.success("یادداشت رزرو به‌روز شد.");
+        setConfirmCreateOpen(false);
+        setDialogOpen(false);
+        await onCreated();
+        return;
+      }
+
       const payload = buildReservationMutationPayload({
             ...(isWizard && selectedCancellationPolicy ? {
               cancellationPolicyId: selectedCancellationPolicy.id,
@@ -2053,7 +1970,7 @@ export function ManualReservationDialog({
               </ul>
             </KoochAlert>}
           </>}
-          {showReview && (!isWizard || (!isTerminalReadOnly && !willRecordReceived && statusSelectionOptions.length > 1)) && <KoochCard className="grid gap-3" padding="sm" variant="muted">
+          {showReview && !isEditMode && (!isWizard || (!isTerminalReadOnly && !willRecordReceived && statusSelectionOptions.length > 1)) && <KoochCard className="grid gap-3" padding="sm" variant="muted">
             {!isWizard && <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-bold text-muted-foreground">
@@ -2091,7 +2008,7 @@ export function ManualReservationDialog({
           {isEditMode && (
             <section aria-label="اطلاعات مهمان ثبت‌شده" className="grid gap-2">
               <h3 className="text-sm font-semibold text-foreground">مهمان ثبت‌شده</h3>
-              <dl className="grid gap-2 text-sm sm:grid-cols-2">
+              <dl className="grid gap-2 text-sm sm:grid-cols-2 [&>div]:grid [&>div]:gap-1 sm:[&>div]:grid-cols-[auto_1fr] sm:[&>div]:gap-3">
                 <div className="min-w-0">
                   <dt className="text-muted-foreground">نام مهمان</dt>
                   <dd className="break-words text-foreground">
@@ -2117,21 +2034,25 @@ export function ManualReservationDialog({
                   </div>
                 )}
               </dl>
-              <p className="text-xs text-muted-foreground">
-                اطلاعات مهمان ثبت‌شده در این فرم قابل تغییر نیست.
-              </p>
+
             </section>
           )}
 
           {isLockedEdit ? (
-            <KoochAlert
-              title={isTerminalReadOnly ? "رزرو نهایی‌شده" : "رزرو پرداخت‌شده"}
-              variant={isTerminalReadOnly ? "destructive" : "warning"}
-            >
-              {isTerminalReadOnly
-                ? "این رزرو فقط قابل مشاهده است و امکان ویرایش آن وجود ندارد."
-                : "اتاق، تاریخ، تعداد مهمان و قیمت این رزرو قابل تغییر نیست. فقط یادداشت داخلی را می‌توانید ویرایش کنید."}
-            </KoochAlert>
+            <section aria-label="اطلاعات رزرو" className="grid gap-3">
+              <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 [&>div]:flex [&>div]:flex-wrap [&>div]:items-center [&>div]:gap-2 [&_dt]:text-muted-foreground [&_dd]:min-w-0 [&_dd]:break-words">
+                <div><dt>وضعیت</dt><dd><KoochBadge variant={statusVariant(reservation?.status ?? "Pending")}>{statusLabels[reservation?.status ?? "Pending"]}</KoochBadge></dd></div>
+                <div><dt>اقامتگاه</dt><dd>{reservation?.propertyName || "—"}</dd></div>
+                <div><dt>اتاق</dt><dd>{reservation?.roomName || reservation?.roomTypeName || "—"}</dd></div>
+                <div><dt>نوع مهمان</dt><dd>{reservation?.guestType === "Foreign" ? "خارجی" : reservation?.guestType === "Iranian" ? "ایرانی" : "نامشخص"}</dd></div>
+                <div><dt>ورود</dt><dd>{reservation?.checkInDate ? displayDateParts(reservation.checkInDate, "jalali").date : "—"}</dd></div>
+                <div><dt>خروج</dt><dd>{reservation?.checkOutDate ? displayDateParts(reservation.checkOutDate, "jalali").date : "—"}</dd></div>
+                <div><dt>بزرگسالان</dt><dd>{reservation?.adults != null ? toPersianDigits(reservation.adults) : "نامشخص"}</dd></div>
+                <div><dt>کودکان</dt><dd>{reservation?.children != null ? toPersianDigits(reservation.children) : "نامشخص"}</dd></div>
+                <div><dt>مبلغ نهایی</dt><dd>{formatCurrency(confirmationTotal, { currencyLabel })}</dd></div>
+              </dl>
+              {isTerminalReadOnly && <KoochAlert title="رزرو نهایی‌شده" variant="warning">این رزرو فقط قابل مشاهده است.</KoochAlert>}
+            </section>
           ) : (
             <>
               <div className="grid gap-4 md:grid-cols-2">

@@ -703,8 +703,6 @@ public partial class ReservationService(
         (int UserId, UserRole Role) currentUser,
         CancellationToken cancellationToken = default)
     {
-        ValidateDateRange(request.CheckInDate, request.CheckOutDate);
-
         var reservation = await dbContext.Reservations
             .Include(item => item.Property)
             .Include(item => item.RoomType)
@@ -725,140 +723,17 @@ public partial class ReservationService(
             throw new InvalidOperationException("Terminal reservations cannot be edited.");
         }
 
-        if (reservation.TravelerSnapshotKind.HasValue)
-        {
-            if (request.GuestId.HasValue && request.GuestId != reservation.GuestId)
-                throw new ArgumentException("A captured traveler's Guest association cannot be changed.");
-        }
-        else if (request.GuestId is null or <= 0)
-        {
-            throw new ArgumentException("Guest is required for a legacy reservation.");
-        }
+        if (request.AdditionalFields is { Count: > 0 })
+            throw new ArgumentException("ویرایش رزرو فقط برای یادداشت مجاز است؛ اطلاعات اقامت، مهمان، وضعیت و مبالغ قابل تغییر نیست.");
 
-        if (IsLockedForFullEdit(reservation.Status))
-        {
-            EnsureLockedReservationOnlyNotes(reservation, request);
-            var lockedStatusNotification = await ApplyRequestedStatusTransitionAsync(
-                reservation,
-                request.Status,
-                currentUser,
-                cancellationToken);
-            reservation.GuestNote = request.Notes;
-            reservation.UpdatedAtUtc = DateTime.UtcNow;
-            reservation.UpdatedByUserId = currentUser.UserId;
-            await using var lockedTransaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await SendStatusNotificationAsync(
-                reservation,
-                lockedStatusNotification,
-                cancellationToken);
-            await lockedTransaction.CommitAsync(cancellationToken);
-            return ToResponse(reservation, reservation.Property, reservation.RoomType, reservation.Guest);
-        }
+        if (request.Notes?.Length > 2000)
+            throw new ArgumentException("یادداشت نباید بیشتر از ۲۰۰۰ نویسه باشد.");
 
-        var roomType = await dbContext.RoomTypes.AsNoTracking()
-            .SingleOrDefaultAsync(item =>
-                    item.Id == request.RoomTypeId &&
-                    item.PropertyId == reservation.PropertyId &&
-                    item.IsActive,
-                cancellationToken)
-            ?? throw new KeyNotFoundException("Room type not found.");
-
-        var guest = reservation.TravelerSnapshotKind.HasValue
-            ? reservation.Guest
-            : await dbContext.Guests.AsNoTracking()
-                .SingleOrDefaultAsync(item => item.Id == request.GuestId, cancellationToken)
-                ?? throw new KeyNotFoundException("Guest not found.");
-
-        var selectedRoomIds = request.RoomIds.Distinct().ToList();
-        var roomCount = selectedRoomIds.Count > 0 ? selectedRoomIds.Count : request.RoomCount;
-
-        if (selectedRoomIds.Count > 0)
-        {
-            var validRoomCount = await dbContext.Rooms.AsNoTracking()
-                .CountAsync(room =>
-                        selectedRoomIds.Contains(room.Id) &&
-                        room.RoomTypeId == request.RoomTypeId &&
-                        room.IsActive,
-                    cancellationToken);
-
-            if (validRoomCount != selectedRoomIds.Count)
-            {
-                throw new ArgumentException("One or more selected rooms are invalid.");
-            }
-        }
-
-        var availability = await availabilityService.GetAvailabilityAsync(
-            reservation.PropertyId,
-            request.RoomTypeId,
-            request.CheckInDate,
-            request.CheckOutDate,
-            roomCount,
-            excludedReservationId: reservationId,
-            cancellationToken: cancellationToken);
-        ValidateAvailabilityForCreate(availability, roomCount);
-        await ValidateFinalCapacityAsync(
-            request.RoomTypeId,
-            request.CheckInDate,
-            request.CheckOutDate,
-            selectedRoomIds,
-            excludedReservationId: reservationId,
-            cancellationToken: cancellationToken);
-
-        var pricePreview = await pricingService.PreviewReservationPriceAsync(
-            new ReservationPricePreviewRequest
-            {
-                PropertyId = reservation.PropertyId,
-                RoomTypeId = request.RoomTypeId,
-                CheckInDate = request.CheckInDate,
-                CheckOutDate = request.CheckOutDate,
-                Adults = request.Adults,
-                Children = request.Children,
-                ChildAges = request.ChildAges,
-                RoomCount = roomCount,
-                GuestType = request.GuestType
-            },
-            cancellationToken);
-
-        if (!reservation.TravelerSnapshotKind.HasValue)
-            reservation.GuestId = request.GuestId;
-        reservation.RoomTypeId = request.RoomTypeId;
-        reservation.RoomId = selectedRoomIds.Count > 0 ? selectedRoomIds[0] : null;
-        reservation.CheckInDate = request.CheckInDate;
-        reservation.CheckOutDate = request.CheckOutDate;
-        reservation.AdultCount = pricePreview.Adults;
-        reservation.ChildCount = pricePreview.Children;
-        reservation.TotalPrice = pricePreview.FinalAmount;
-        reservation.BaseAmount = pricePreview.BaseAmount;
-        reservation.DiscountAmount = pricePreview.DiscountAmount;
-        reservation.ExtraGuestAmount = pricePreview.ExtraGuestAmount;
-        reservation.ServiceFeeAmount = pricePreview.ServiceFeeAmount;
-        reservation.FinalAmount = pricePreview.FinalAmount + reservation.ManualAdjustment;
-        reservation.Currency = pricePreview.Currency;
         reservation.GuestNote = request.Notes;
         reservation.UpdatedAtUtc = DateTime.UtcNow;
         reservation.UpdatedByUserId = currentUser.UserId;
-
-        var statusNotification = await ApplyRequestedStatusTransitionAsync(
-            reservation,
-            request.Status,
-            currentUser,
-            cancellationToken);
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
-        if (reservation.Status == ReservationStatus.Rejected)
-        {
-            await AppendManualRejectionActivityAsync(reservation.Id, currentUser.UserId, cancellationToken);
-        }
-        await SendStatusNotificationAsync(reservation, statusNotification, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-
-        var response = ToResponse(reservation, reservation.Property, roomType, guest);
-        response.GuestType = request.GuestType;
-        response.RoomCount = pricePreview.RoomCount;
-        response.ChildAmount = pricePreview.ChildAmount;
-        response.TaxAmount = pricePreview.TaxAmount;
-        return response;
+        return ToResponse(reservation, reservation.Property, reservation.RoomType, reservation.Guest);
     }
 
     public async Task<ReservationResponse> ApproveAsync(
@@ -1282,11 +1157,6 @@ public partial class ReservationService(
         (int UserId, UserRole Role) currentUser,
         CancellationToken cancellationToken = default)
     {
-        if (request.Amount == 0)
-        {
-            throw new ArgumentException("Manual adjustment must be positive or negative.");
-        }
-
         var reservation = await ReservationQuery()
             .SingleOrDefaultAsync(item => item.Id == reservationId, cancellationToken)
             ?? throw new KeyNotFoundException("Reservation not found.");
@@ -1296,44 +1166,7 @@ public partial class ReservationService(
             "bookings.edit",
             cancellationToken);
 
-        if (IsTerminalReadOnly(reservation.Status))
-        {
-            throw new InvalidOperationException("Terminal reservations are read-only.");
-        }
-
-        var finalAmount = reservation.TotalPrice + request.Amount;
-        if (finalAmount < 0 || finalAmount > MaximumStoredAmount)
-        {
-            throw new ArgumentException("Final reservation amount is outside the supported range.");
-        }
-
-        var oldValue = reservation.ManualAdjustment;
-        if (oldValue == request.Amount)
-        {
-            throw new ArgumentException("Manual adjustment has not changed.");
-        }
-
-        reservation.ManualAdjustment = request.Amount;
-        reservation.FinalAmount = finalAmount;
-        reservation.UpdatedByUserId = currentUser.UserId;
-        auditLogService.Add(
-            currentUser.UserId,
-            AuditAction.PriceChanged,
-            nameof(Reservation),
-            reservation.Id,
-            reservation.PropertyId,
-            reservation.ReservationNumber,
-            JsonSerializer.Serialize(new ManualAdjustmentAuditEntry(oldValue, request.Amount)));
-
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        var response = ToResponse(
-            reservation,
-            reservation.Property,
-            reservation.RoomType,
-            reservation.Guest);
-        response.Timeline = await BuildTimelineAsync(reservation, cancellationToken);
-        return response;
+        throw new InvalidOperationException("تغییر قیمت پس از ایجاد رزرو مجاز نیست. نرخ توافقی فقط هنگام ثبت رزرو قابل تعیین است.");
     }
 
     public Task<bool> ExpirePaymentWindowAsync(
@@ -1559,32 +1392,6 @@ public partial class ReservationService(
             .SingleAsync(item => item.Id == reservation.Id, cancellationToken);
     }
 
-    private async Task<(NotificationEventType EventType, string Message)?> ApplyRequestedStatusTransitionAsync(
-        Reservation reservation,
-        ReservationStatus? requestedStatus,
-        (int UserId, UserRole Role) currentUser,
-        CancellationToken cancellationToken)
-    {
-        if (!requestedStatus.HasValue ||
-            ReservationStatusNormalizer.Normalize(requestedStatus.Value) ==
-            ReservationStatusNormalizer.Normalize(reservation.Status))
-        {
-            return null;
-        }
-
-        if (ReservationStatusNormalizer.Normalize(requestedStatus.Value) ==
-            ReservationStatus.ApprovedAwaitingPayment)
-        {
-            throw new InvalidOperationException(
-                "Use the reservation approval endpoint to approve a reservation.");
-        }
-
-        return await ApplyStatusTransitionAsync(
-            reservation,
-            ReservationStatusNormalizer.Normalize(requestedStatus.Value),
-            currentUser,
-            cancellationToken);
-    }
 
     private async Task<(NotificationEventType EventType, string Message)?> ApplyStatusTransitionAsync(
         Reservation reservation,
@@ -2186,38 +1993,12 @@ public partial class ReservationService(
         }
     }
 
-    private static bool IsLockedForFullEdit(ReservationStatus status) =>
-        status == ReservationStatus.Paid;
-
     private static bool IsTerminalReadOnly(ReservationStatus status) =>
         status is ReservationStatus.Cancelled or
             ReservationStatus.Rejected or
             ReservationStatus.PaymentExpired or
             ReservationStatus.CapacityLost or
             ReservationStatus.Completed;
-
-    private static void EnsureLockedReservationOnlyNotes(
-        Reservation reservation,
-        ReservationUpdateRequest request)
-    {
-        var selectedRoomIds = request.RoomIds.Distinct().ToList();
-        var selectedRoomId = selectedRoomIds.Count > 0 ? selectedRoomIds[0] : (int?)null;
-
-        var changesRestrictedFields =
-            (!reservation.TravelerSnapshotKind.HasValue && request.GuestId != reservation.GuestId) ||
-            request.RoomTypeId != reservation.RoomTypeId ||
-            selectedRoomId != reservation.RoomId ||
-            request.CheckInDate != reservation.CheckInDate ||
-            request.CheckOutDate != reservation.CheckOutDate ||
-            request.Adults != reservation.AdultCount ||
-            request.Children != reservation.ChildCount;
-
-        if (changesRestrictedFields)
-        {
-            throw new InvalidOperationException("Paid or confirmed reservations can only update notes.");
-        }
-    }
-
 
     private IQueryable<Reservation> ReservationQuery() =>
         dbContext.Reservations

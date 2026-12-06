@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { KoochAmountInput, KoochField } from "@/components/KoochFormControls";
@@ -58,30 +58,10 @@ describe("reservation manual price adjustment", () => {
     currency: "IRR", currencyLabel: "واحد زمان رزرو",
   };
 
-  it.each([
-    ["۱٬۲۵۰٬۰۰۰", 1_250_000, "یک میلیون و دویست و پنجاه هزار واحد زمان رزرو"],
-    ["-۱٬۲۵۰٬۰۰۰", -1_250_000, "منفی یک میلیون و دویست و پنجاه هزار واحد زمان رزرو"],
-    ["١٢٥٠٫٢٥", 1250.25, null],
-  ])("keeps the snapshot title and submits the exact signed adjustment: %s", async (typed, numeric, words) => {
-    const onAdjustPrice = vi.fn().mockResolvedValue(undefined);
-    render(<ReservationDetailsDialog open onOpenChange={vi.fn()} reservation={reservation} onAdjustPrice={onAdjustPrice} />);
-    fireEvent.click(await screen.findByRole("button", { name: "اصلاح قیمت" }));
-    const input = screen.getByLabelText(/مبلغ اصلاح \(واحد زمان رزرو\)/);
-    fireEvent.change(input, { target: { value: typed } });
-    if (words) expect(screen.getByText(words)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "ادامه" }));
-    expect(onAdjustPrice).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "تایید اصلاح قیمت" }));
-    await waitFor(() => expect(onAdjustPrice).toHaveBeenCalledExactlyOnceWith(reservation, numeric));
-  });
-
-  it("preserves the final amount floor instead of dropping a negative sign", async () => {
-    const onAdjustPrice = vi.fn();
-    render(<ReservationDetailsDialog open onOpenChange={vi.fn()} reservation={reservation} onAdjustPrice={onAdjustPrice} />);
-    fireEvent.click(await screen.findByRole("button", { name: "اصلاح قیمت" }));
-    fireEvent.change(screen.getByLabelText(/مبلغ اصلاح/), { target: { value: "-۶٬۰۰۰٬۰۰۰" } });
-    fireEvent.click(screen.getByRole("button", { name: "ادامه" }));
-    expect(screen.getByText("مبلغ نهایی رزرو نمی‌تواند منفی باشد.")).toBeTruthy();
-    expect(onAdjustPrice).not.toHaveBeenCalled();
+  it("does not offer post-creation price adjustment", async () => {
+    render(<ReservationDetailsDialog open onOpenChange={vi.fn()} reservation={reservation} />);
+    expect(await screen.findByText("R-12")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "اصلاح قیمت" })).toBeNull();
+    expect(screen.queryByLabelText(/مبلغ اصلاح/)).toBeNull();
   });
 });

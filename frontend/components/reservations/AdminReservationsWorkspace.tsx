@@ -798,37 +798,6 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
     }
   }
 
-  async function adjustReservationPrice(
-    reservation: ReservationTableItem,
-    amount: number,
-  ) {
-    const reservationId = reservation.reservationId ?? reservation.id;
-    if (!reservationId) return;
-
-    setStatusChangingId(reservationId);
-    setError("");
-
-    try {
-      const updated = await apiRequest<ReservationTableItem>(
-        `/admin/reservations/${reservationId}/price-adjustment`,
-        {
-          method: "PUT",
-          body: JSON.stringify({ amount }),
-        },
-      );
-      setSelectedReservation(updated);
-      await loadReservations();
-      toast.success("اصلاح قیمت رزرو ذخیره شد.");
-    } catch (caught) {
-      const message =
-        caught instanceof Error ? caught.message : "خطا در اصلاح قیمت رزرو.";
-      setError(message);
-      toast.error(message);
-      throw caught;
-    } finally {
-      setStatusChangingId(null);
-    }
-  }
 
   async function sendPaymentLink(reservation: ReservationTableItem, orderQuoteHash?: string) {
     const reservationId = reservation.reservationId ?? reservation.id;
@@ -1438,7 +1407,6 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
           loading={detailsLoading}
           manualPayments={manualPayments}
           manualPaymentsLoading={detailsLoading && canManagePayments}
-          onAdjustPrice={adjustReservationPrice}
           onApproveManualPayment={canManagePayments ? approveManualPayment : undefined}
           onCancel={cancelReservation}
           onCreateCancellationRequest={createCancellationRequest}

@@ -529,7 +529,7 @@ public sealed class ReservationServiceHardeningTests
     }
 
     [Fact]
-    public async Task FullUpdateRejection_AppendsOneActivityWithAdminActor()
+    public async Task DedicatedStatusRejection_AppendsOneActivityWithAdminActor()
     {
         await using var harness = await ReservationTestHarness.CreateAsync(useAuthoritativePricing: true);
         var pending = await harness.AddReservationAsync(ReservationStatus.PendingApproval);
@@ -538,15 +538,9 @@ public sealed class ReservationServiceHardeningTests
             new RoomDailyPrice { RoomTypeId = 20, Date = harness.CheckIn.AddDays(1), BasePrice = 100 });
         await harness.DbContext.SaveChangesAsync();
 
-        await harness.Service.UpdateAsync(pending.Id, new ReservationUpdateRequest
+        await harness.Service.UpdateStatusAsync(pending.Id, new ReservationStatusUpdateRequest
         {
-            Status = ReservationStatus.Rejected,
-            GuestId = 40,
-            RoomTypeId = 20,
-            RoomIds = [30],
-            CheckInDate = harness.CheckIn,
-            CheckOutDate = harness.CheckOut,
-            Adults = 1
+            Status = ReservationStatus.Rejected
         }, harness.SuperAdmin);
 
         var activity = Assert.Single(await harness.DbContext.ReservationActivities.ToListAsync());
@@ -688,17 +682,7 @@ public sealed class ReservationServiceHardeningTests
     {
         await using var harness = await ReservationTestHarness.CreateAsync();
         var reservation = await harness.AddReservationAsync(status);
-        var update = new ReservationUpdateRequest
-        {
-            GuestId = 40,
-            RoomTypeId = 20,
-            RoomIds = [30],
-            RoomCount = 1,
-            CheckInDate = harness.CheckIn,
-            CheckOutDate = harness.CheckOut,
-            Adults = 1,
-            Children = 0
-        };
+        var update = new ReservationUpdateRequest { Notes = "Note" };
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             harness.Service.UpdateAsync(reservation.Id, update, harness.SuperAdmin));

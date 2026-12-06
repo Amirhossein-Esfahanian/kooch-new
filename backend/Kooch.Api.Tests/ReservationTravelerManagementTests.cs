@@ -25,9 +25,6 @@ public sealed class ReservationTravelerManagementTests
         await harness.DbContext.SaveChangesAsync();
         var before = Snapshot(reservation);
         var request = Update(reservation);
-        var json = JsonSerializer.Serialize(request).TrimEnd('}') +
-            ",\"TravelerFirstNameSnapshot\":\"Attacker\",\"TravelerSnapshotKind\":null}";
-        request = JsonSerializer.Deserialize<ReservationUpdateRequest>(json)!;
         Assert.True(Validator.TryValidateObject(request, new ValidationContext(request), [], true));
         var result = await FullEditService(harness).UpdateAsync(reservation.Id, request, harness.SuperAdmin);
         harness.DbContext.ChangeTracker.Clear();
@@ -51,7 +48,7 @@ public sealed class ReservationTravelerManagementTests
         await harness.DbContext.SaveChangesAsync();
         var before = Snapshot(reservation);
         var request = Update(reservation);
-        request.GuestId = 99;
+        request.AdditionalFields = new() { ["guestId"] = JsonSerializer.SerializeToElement(99) };
         await Assert.ThrowsAsync<ArgumentException>(() =>
             harness.Service.UpdateAsync(reservation.Id, request, harness.SuperAdmin));
         Assert.Equal(before, Snapshot(await harness.DbContext.Reservations.SingleAsync()));
@@ -64,6 +61,12 @@ public sealed class ReservationTravelerManagementTests
         await using var harness = await ReservationTestHarness.CreateAsync();
         var reservation = await harness.AddReservationAsync(ReservationStatus.PendingApproval);
         Capture(reservation, null);
+        for (var date = harness.CheckIn; date < harness.CheckOut; date = date.AddDays(1))
+            harness.DbContext.Availabilities.Add(new Availability
+            {
+                RoomTypeId = reservation.RoomTypeId, Date = date, AvailableCount = 1,
+                Status = AvailabilityStatus.OnRequest
+            });
         await harness.DbContext.SaveChangesAsync();
         var before = Snapshot(reservation);
         var guest = await harness.DbContext.Guests.SingleAsync();
@@ -95,15 +98,11 @@ public sealed class ReservationTravelerManagementTests
     }
 
     [Fact]
-    public async Task LegacyUpdate_StillRequiresAndSupportsCanonicalGuest()
+    public async Task LegacyUpdate_PreservesCanonicalGuest()
     {
         await using var harness = await ReservationTestHarness.CreateAsync();
         var reservation = await harness.AddReservationAsync(ReservationStatus.Pending);
-        var request = Update(reservation);
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            FullEditService(harness).UpdateAsync(reservation.Id, request, harness.SuperAdmin));
-        request.GuestId = 40;
-        await FullEditService(harness).UpdateAsync(reservation.Id, request, harness.SuperAdmin);
+        await FullEditService(harness).UpdateAsync(reservation.Id, Update(reservation), harness.SuperAdmin);
         Assert.Equal(40, reservation.GuestId);
         Assert.Null(reservation.TravelerSnapshotKind);
     }
@@ -118,9 +117,7 @@ public sealed class ReservationTravelerManagementTests
 
     private static ReservationUpdateRequest Update(Reservation reservation) => new()
     {
-        RoomTypeId = reservation.RoomTypeId, RoomIds = reservation.RoomId is int id ? [id] : [],
-        CheckInDate = reservation.CheckInDate, CheckOutDate = reservation.CheckOutDate,
-        Adults = reservation.AdultCount, Children = reservation.ChildCount, Notes = "Management note"
+        Notes = "Management note"
     };
 
     private static ReservationService FullEditService(ReservationTestHarness harness) => new(
