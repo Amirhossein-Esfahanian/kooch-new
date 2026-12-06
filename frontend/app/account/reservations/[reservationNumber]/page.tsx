@@ -26,6 +26,7 @@ import { KoochPageHeader } from "@/components/KoochPageHeader";
 import { BookingSupportContact, useBookingSupportPhone } from "@/components/booking/BookingSupportContact";
 import { PropertyPhoto } from "@/components/booking/PropertyPhoto";
 import { GuestVoucherAction } from "@/components/reservations/vouchers/GuestVoucherAction";
+import { GuestReservationPaymentAction } from "@/components/account/GuestReservationPaymentAction";
 import {
   type AccountCancellationReason,
   type AccountCancellationRequest,
@@ -406,7 +407,7 @@ export default function AccountReservationDetailsPage() {
               {!historical && eligible && paymentHref ? (
                 <Link className={styles.primaryLink} href={paymentHref}>ادامه پرداخت</Link>
               ) : !historical && eligible ? (
-                <p className={styles.muted}>برای پرداخت از لینک ارسال‌شده استفاده کنید. لینک پرداخت در این صفحه موجود نیست.</p>
+                <GuestReservationPaymentAction key={reservationNumber} reservationNumber={reservationNumber} />
               ) : !historical && financial?.canPayOrder && reservation.guestOrder ? (
                 <Link className={styles.primaryLink}
                   href={"/account/booking-sessions/" + encodeURIComponent(reservation.guestOrder.orderCode)}>

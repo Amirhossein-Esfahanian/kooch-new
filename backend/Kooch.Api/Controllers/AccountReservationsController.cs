@@ -45,6 +45,14 @@ public class AccountReservationsController(
             user.UserId, reservationNumber, cancellationToken));
     }
 
+    [HttpPost("{reservationNumber}/payment-link")]
+    public async Task<ActionResult<ReservationPaymentLinkResponse>> CreatePaymentLink(
+        string reservationNumber, CancellationToken cancellationToken)
+    {
+        return Ok(await reservationService.GenerateGuestPaymentLinkAsync(
+            GetCurrentUser().UserId, reservationNumber, cancellationToken));
+    }
+
     [HttpPost("{reservationNumber}/cancellation-request")]
     [ProducesResponseType<ReservationCancellationRequestResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ReservationCancellationRequestResponse>> CreateCancellationRequest(

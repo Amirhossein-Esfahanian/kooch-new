@@ -235,7 +235,21 @@ public partial class ReservationService(
         ReservationListQuery query,
         CancellationToken cancellationToken = default)
     {
-        return await SearchInternalAsync(query, null, userId, null, cancellationToken);
+        var result = await SearchInternalAsync(query, null, userId, null, cancellationToken);
+        var ids = result.Items.Select(row => row.ReservationId).ToArray();
+        var owned = await dbContext.Reservations.AsNoTracking().ForGuestUser(userId)
+            .Where(row => ids.Contains(row.Id)).ToDictionaryAsync(row => row.Id, cancellationToken);
+        foreach (var row in result.Items)
+        {
+            var reservation = owned[row.ReservationId];
+            row.PaidAmount = await ReservationPaymentBalance.PaidAsync(dbContext, row.ReservationId, cancellationToken);
+            row.RemainingAmount = Math.Max(0, row.FinalAmount - row.PaidAmount);
+            row.IsPaymentEligible =
+                !reservation.PaidAtUtc.HasValue && row.PaidAmount == 0 &&
+                IsPaymentEligible(row.Status, row.PaymentExpiresAtUtc, row.RemainingAmount, DateTime.UtcNow) &&
+                await ReservationLinkPayment.CollectionBlockAsync(dbContext, row.ReservationId, cancellationToken) is null;
+        }
+        return result;
     }
 
     public async Task<ReservationResponse> GetByIdForGuestUserAsync(
@@ -1769,6 +1783,27 @@ public partial class ReservationService(
             ?? throw new KeyNotFoundException("Reservation not found.");
         await EnsurePaymentLinkManagerAsync(currentUser, reservation.PropertyId, cancellationToken);
 
+        return await CreateReservationPaymentLinkAsync(reservation, currentUser.UserId, cancellationToken);
+    }
+
+    public async Task<ReservationPaymentLinkResponse> GenerateGuestPaymentLinkAsync(
+        int userId, string reservationNumber, CancellationToken cancellationToken = default)
+    {
+        var reservation = await dbContext.Reservations.ForGuestUser(userId)
+            .Include(row => row.Payments)
+            .SingleOrDefaultAsync(row => row.ReservationNumber == reservationNumber.Trim(), cancellationToken)
+            ?? throw new KeyNotFoundException("Reservation not found.");
+        var paid = await ReservationPaymentBalance.PaidAsync(dbContext, reservation.Id, cancellationToken);
+        if (paid > 0) throw new InvalidOperationException("این رزرو پرداخت یا تأمین مالی قبلی دارد؛ بررسی مالی لازم است.");
+        var blocker = await ReservationLinkPayment.CollectionBlockAsync(dbContext, reservation.Id, cancellationToken);
+        if (blocker is not null) throw new InvalidOperationException(blocker);
+        return await CreateReservationPaymentLinkAsync(reservation, userId, cancellationToken);
+    }
+
+    private async Task<ReservationPaymentLinkResponse> CreateReservationPaymentLinkAsync(
+        Reservation reservation, int actorUserId, CancellationToken cancellationToken)
+    {
+
         if (ReservationPaymentFlow.RequiresSessionPayment(reservation))
         {
             throw new InvalidOperationException(
@@ -1812,7 +1847,7 @@ public partial class ReservationService(
         {
             token.UsedAtUtc = now;
             token.UpdatedAtUtc = now;
-            token.UpdatedByUserId = currentUser.UserId;
+            token.UpdatedByUserId = actorUserId;
         }
 
         var rawToken = CreateRawToken();
@@ -1821,7 +1856,7 @@ public partial class ReservationService(
             ReservationId = reservation.Id,
             TokenHash = HashToken(rawToken),
             ExpiresAtUtc = reservation.PaymentExpiresAtUtc.Value,
-            CreatedByUserId = currentUser.UserId
+            CreatedByUserId = actorUserId
         };
 
         dbContext.ReservationPaymentLinkTokens.Add(paymentLinkToken);

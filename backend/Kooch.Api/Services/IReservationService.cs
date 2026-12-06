@@ -109,6 +109,9 @@ public interface IReservationService
         (int UserId, UserRole Role) currentUser,
         CancellationToken cancellationToken = default);
 
+    Task<ReservationPaymentLinkResponse> GenerateGuestPaymentLinkAsync(
+        int userId, string reservationNumber, CancellationToken cancellationToken = default);
+
     Task<ReservationPaymentLinkResponse> SendPaymentLinkAsync(
         int reservationId,
         (int UserId, UserRole Role) currentUser,

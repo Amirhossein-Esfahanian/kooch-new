@@ -13,6 +13,20 @@ internal static class ReservationLinkPayment
     internal static bool IsAttempt(Payment payment) => payment.ReservationId.HasValue && !payment.BookingSessionId.HasValue &&
         payment.Channel == PaymentChannel.Online && payment.IdempotencyKey?.StartsWith(KeyPrefix, StringComparison.Ordinal) == true;
 
+    internal static async Task<string?> CollectionBlockAsync(KoochDbContext db, int reservationId, CancellationToken ct)
+    {
+        if (await db.Payments.AnyAsync(payment => payment.Channel == PaymentChannel.Online &&
+            (payment.BookingSessionId.HasValue &&
+                (payment.Status == PaymentStatus.Pending || payment.ProviderConfirmedAtUtc.HasValue && !payment.AppliedAtUtc.HasValue) &&
+                payment.Items.Any(item => item.ReservationId == reservationId) ||
+             payment.ReservationId == reservationId && payment.IdempotencyKey != null &&
+                payment.IdempotencyKey.StartsWith(KeyPrefix) && payment.ProviderConfirmedAtUtc.HasValue && !payment.AppliedAtUtc.HasValue), ct))
+            return "یک پرداخت در جریان یا نیازمند پیگیری مالی وجود دارد؛ پیش از پرداخت دوباره، آن را تعیین تکلیف کنید.";
+        if (await ManualPaymentReviewProtection.PendingReceipts(db).AnyAsync(payment => payment.ReservationId == reservationId, ct))
+            return "رسید دستی این رزرو هنوز تعیین تکلیف نشده است؛ برای جلوگیری از دریافت دوبارهٔ وجه، ابتدا نتیجهٔ بررسی رسید را پیگیری کنید.";
+        return null;
+    }
+
     internal static Task<ReservationPaymentLinkToken?> ReadTokenAsync(KoochDbContext db, string number, string? rawToken, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(rawToken) || string.IsNullOrWhiteSpace(number)) return Task.FromResult<ReservationPaymentLinkToken?>(null);

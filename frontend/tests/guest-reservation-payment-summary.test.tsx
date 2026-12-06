@@ -242,6 +242,17 @@ describe("Guest reservation financial read model presentation", () => {
     expect(api.mock.calls.some(([, init]) => init?.method && init.method !== "GET")).toBe(false);
   });
 
+  it("offers explicit account payment without requiring an incoming payment token", async () => {
+    const data = { ...base(), status: "ApprovedAwaitingPayment", isPaymentEligible: true,
+      paidAmount: 0, remainingAmount: 1000, paymentExpiresAtUtc: "2030-10-01T12:00:00Z" };
+    respond(data); render(<Page />);
+    expect(await screen.findByRole("button", { name: "ادامه پرداخت" })).toBeTruthy();
+    expect(api.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    api.mockResolvedValueOnce({ paymentLink: "/account/reservations/R-1/payment?token=account-token" });
+    fireEvent.click(screen.getByRole("button", { name: "ادامه پرداخت" }));
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith("/account/reservations/R-1/payment?token=account-token"));
+  });
+
   it("keeps guest, room, note and actual timeline data in secondary disclosures", async () => {
     const data = { ...base(), guestFullName: "مهمان آزمایشی", guestMobile: "09120000000",
       guestEmail: "guest@example.test", ratePlanName: "طرح اقامت آزمایشی", mealPlanName: "صبحانه",

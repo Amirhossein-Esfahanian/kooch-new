@@ -59,16 +59,9 @@ public partial class PaymentService
         if (response.PaymentState == "financial_follow_up")
             return MarkInvalid(response, "نتیجهٔ یک پرداخت دریافت شده و نیازمند پیگیری مالی است؛ دوباره پرداخت نکنید.");
         response.IsValid = true;
-        if (await dbContext.Payments.AnyAsync(payment => payment.BookingSessionId.HasValue && payment.Channel == PaymentChannel.Online &&
-            (payment.Status == PaymentStatus.Pending || payment.ProviderConfirmedAtUtc.HasValue && !payment.AppliedAtUtc.HasValue) &&
-            payment.Items.Any(item => item.ReservationId == reservation.Id), ct))
+        if (await ReservationLinkPayment.CollectionBlockAsync(dbContext, reservation.Id, ct) is { } blocker)
         {
-            response.Message = "یک پرداخت سفارش شامل این رزرو در جریان است؛ برای جلوگیری از دریافت تکراری، ابتدا آن را تعیین تکلیف کنید.";
-            return response;
-        }
-        if (await ManualPaymentReviewProtection.PendingReceipts(dbContext).AnyAsync(payment => payment.ReservationId == reservation.Id, ct))
-        {
-            response.Message = "رسید دستی این رزرو هنوز تعیین تکلیف نشده است؛ برای جلوگیری از دریافت دوبارهٔ وجه، ابتدا نتیجهٔ بررسی رسید را پیگیری کنید.";
+            response.Message = blocker;
             return response;
         }
         response.CanInitiate = LinkProviderEnabled;

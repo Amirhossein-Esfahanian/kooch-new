@@ -8,6 +8,7 @@ import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { GuestBookingListSkeleton } from "./GuestBookingListSkeleton";
 import { GuestVoucherAction } from "@/components/reservations/vouchers/GuestVoucherAction";
+import { GuestReservationPaymentAction } from "./GuestReservationPaymentAction";
 import styles from "./GuestBookingLists.module.css";
 import {
   type AccountReservation,
@@ -131,6 +132,7 @@ export function GuestReservationsList({ page: controlledPage, onPageChange }: Gu
         <section aria-label="فهرست رزروها" className={styles.list}>
           {reservations.map(reservation => {
             const eligible = isPaymentEligible(reservation);
+            const reservationCurrencyLabel = reservation.currencyLabel || currencyLabel;
             return <KoochCard key={reservation.reservationId} className={styles.card}>
               <div className={styles.cardHeader}>
                 <div className={styles.identity}>
@@ -145,8 +147,8 @@ export function GuestReservationsList({ page: controlledPage, onPageChange }: Gu
               <dl className={styles.facts}>
                 <div><dt>ورود</dt><dd><time dateTime={reservation.checkInDate}>{formatDate(reservation.checkInDate)}</time></dd></div>
                 <div><dt>خروج</dt><dd><time dateTime={reservation.checkOutDate}>{formatDate(reservation.checkOutDate)}</time></dd></div>
-                <div><dt>مبلغ کل ({currencyLabel})</dt><dd>{formatCurrency(reservation.finalAmount ?? reservation.totalPrice, { showCurrency: false })}</dd></div>
-                <div><dt>باقی‌مانده ({currencyLabel})</dt><dd>{formatCurrency(reservation.remainingAmount, { showCurrency: false })}</dd></div>
+                <div><dt>مبلغ کل ({reservationCurrencyLabel})</dt><dd>{formatCurrency(reservation.finalAmount ?? reservation.totalPrice, { showCurrency: false })}</dd></div>
+                <div><dt>باقی‌مانده ({reservationCurrencyLabel})</dt><dd>{formatCurrency(reservation.remainingAmount, { showCurrency: false })}</dd></div>
               </dl>
               <div className={styles.cardFooter}>
                 {reservation.status === "ApprovedAwaitingPayment" && <div className={styles.deadline}>
@@ -156,7 +158,9 @@ export function GuestReservationsList({ page: controlledPage, onPageChange }: Gu
                 <div className={styles.actions}>
                   <Link className={styles.detailLink} href={`/account/reservations/${encodeURIComponent(reservation.reservationNumber)}`}>جزئیات</Link>
                   <GuestVoucherAction compact reservationNumber={reservation.reservationNumber} className={styles.detailLink} />
-                  {eligible && <Link className={styles.paymentLink} href={`/account/reservations/${encodeURIComponent(reservation.reservationNumber)}`}>پرداخت</Link>}
+                  {eligible && (reservation.bookingSessionId && reservation.source !== "AdminCreated"
+                    ? <Link className={styles.paymentLink} href={`/account/reservations/${encodeURIComponent(reservation.reservationNumber)}`}>پرداخت</Link>
+                    : <GuestReservationPaymentAction key={reservation.reservationNumber} compact reservationNumber={reservation.reservationNumber} />)}
                 </div>
               </div>
             </KoochCard>;

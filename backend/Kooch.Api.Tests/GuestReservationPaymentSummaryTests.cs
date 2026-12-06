@@ -8,6 +8,80 @@ namespace Kooch.Api.Tests;
 
 public sealed class GuestReservationPaymentSummaryTests
 {
+    [Fact]
+    public async Task AdminCreatedLinkedGuest_CanListAndEnterExistingPaymentFlow_OtherGuestCannot()
+    {
+        await using var h = await ReservationTestHarness.CreateAsync();
+        var row = await h.AddReservationAsync(ReservationStatus.ApprovedAwaitingPayment,
+            paymentExpiresAtUtc: DateTime.UtcNow.AddHours(1));
+        row.Source = ReservationSource.AdminCreated;
+        row.ClientId = 1;
+        var session = await Group(h, row);
+        session.ClientId = 1;
+        await h.DbContext.SaveChangesAsync();
+        var page = await h.Service.SearchByGuestUserAsync(3, new ReservationListQuery());
+        var item = Assert.Single(page.Items);
+        Assert.Equal(1, page.TotalCount);
+        Assert.Equal(row.Id, item.ReservationId);
+        Assert.True(item.IsPaymentEligible);
+        Assert.Equal(0, item.PaidAmount);
+        Assert.Equal(100, item.RemainingAmount);
+        Assert.Empty((await h.Service.SearchByGuestUserAsync(2, new ReservationListQuery())).Items);
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => h.Service.GenerateGuestPaymentLinkAsync(2, row.ReservationNumber!));
+        Assert.Empty(h.DbContext.ReservationPaymentLinkTokens);
+        var link = await h.Service.GenerateGuestPaymentLinkAsync(3, row.ReservationNumber!);
+        Assert.Contains($"/account/reservations/{row.ReservationNumber}/payment?token=", link.PaymentLink);
+        var token = Assert.Single(h.DbContext.ReservationPaymentLinkTokens);
+        Assert.Equal(row.PaymentExpiresAtUtc, token.ExpiresAtUtc);
+        Assert.Equal(3, token.CreatedByUserId);
+        Assert.Empty(h.DbContext.Payments);
+    }
+
+    [Theory]
+    [InlineData(ManualPaymentVerificationStatus.PendingVerification, 0, false)]
+    [InlineData(ManualPaymentVerificationStatus.Approved, 100, false)]
+    [InlineData(ManualPaymentVerificationStatus.Rejected, 0, true)]
+    public async Task GuestList_ReusesConfirmedFinancialBalance_AndPendingReceiptProtection(
+        ManualPaymentVerificationStatus verification, decimal paid, bool eligible)
+    {
+        await using var h = await ReservationTestHarness.CreateAsync();
+        var row = await h.AddReservationAsync(ReservationStatus.ApprovedAwaitingPayment,
+            paymentExpiresAtUtc: DateTime.UtcNow.AddHours(1));
+        row.Source = ReservationSource.AdminCreated; row.ClientId = 1;
+        var payment = Receipt(row, 100, PaymentChannel.Manual, verification);
+        payment.Status = verification == ManualPaymentVerificationStatus.PendingVerification ? PaymentStatus.Pending :
+            verification == ManualPaymentVerificationStatus.Approved ? PaymentStatus.Successful : PaymentStatus.Failed;
+        h.DbContext.Payments.Add(payment);
+        await h.DbContext.SaveChangesAsync();
+        var item = Assert.Single((await h.Service.SearchByGuestUserAsync(3, new ReservationListQuery())).Items);
+        var detail = await h.Service.GetByNumberForGuestUserAsync(3, row.ReservationNumber!);
+        Assert.Equal(paid, item.PaidAmount);
+        Assert.Equal(detail.PaidAmount, item.PaidAmount);
+        Assert.Equal(detail.RemainingAmount, item.RemainingAmount);
+        Assert.Equal(eligible, item.IsPaymentEligible);
+        Assert.Equal(eligible, detail.IsPaymentEligible);
+        if (!eligible)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => h.Service.GenerateGuestPaymentLinkAsync(3, row.ReservationNumber!));
+            Assert.Empty(h.DbContext.ReservationPaymentLinkTokens);
+        }
+    }
+
+    [Fact]
+    public async Task GuestEntry_PreservesExpiredAndOnlineOrderGuards()
+    {
+        await using var h = await ReservationTestHarness.CreateAsync();
+        var expired = await h.AddReservationAsync(ReservationStatus.PaymentExpired,
+            paymentExpiresAtUtc: DateTime.UtcNow.AddHours(-1));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => h.Service.GenerateGuestPaymentLinkAsync(3, expired.ReservationNumber!));
+        var online = await h.AddReservationAsync(ReservationStatus.ApprovedAwaitingPayment,
+            paymentExpiresAtUtc: DateTime.UtcNow.AddHours(1));
+        online.Source = ReservationSource.Website;
+        await Group(h, online);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => h.Service.GenerateGuestPaymentLinkAsync(3, online.ReservationNumber!));
+        Assert.Empty(h.DbContext.ReservationPaymentLinkTokens);
+    }
+
     [Theory]
     [InlineData(PaymentChannel.Online)]
     [InlineData(PaymentChannel.Manual)]
@@ -46,6 +120,8 @@ public sealed class GuestReservationPaymentSummaryTests
             if (channel == PaymentChannel.Manual)
                 Assert.Equal(100, Assert.Single(detail.GuestPaymentSummary!.ManualReceipts).Amount);
         }
+        var list = await h.Service.SearchByGuestUserAsync(3, new ReservationListQuery());
+        Assert.All(list.Items, item => { Assert.Equal(100, item.PaidAmount); Assert.Equal(0, item.RemainingAmount); Assert.False(item.IsPaymentEligible); });
     }
 
     [Fact]
@@ -74,7 +150,7 @@ public sealed class GuestReservationPaymentSummaryTests
         h.DbContext.Payments.Add(payment);
         await h.DbContext.SaveChangesAsync();
         var detail = await h.Service.GetByIdForGuestUserAsync(3, row.Id);
-        AssertSummary(detail, 0, pending, 100, 100);
+        AssertSummary(detail, 0, pending, 100, pending > 0 ? 0 : 100);
         var receipt = Assert.Single(detail.GuestPaymentSummary!.ManualReceipts);
         Assert.Equal("…5678", receipt.Reference);
         Assert.Equal(payment.CreatedAtUtc, receipt.RegisteredAtUtc);

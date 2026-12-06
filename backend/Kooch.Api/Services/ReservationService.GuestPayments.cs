@@ -59,7 +59,9 @@ public partial class ReservationService
         response.PaidAmount = paid;
         response.RemainingAmount = unpaid;
         response.IsPaymentEligible = !ReservationPaymentFlow.RequiresSessionPayment(reservation) &&
-            IsPaymentEligible(reservation.Status, reservation.PaymentExpiresAtUtc, unpaid, now);
+            !reservation.PaidAtUtc.HasValue && paid == 0 &&
+            IsPaymentEligible(reservation.Status, reservation.PaymentExpiresAtUtc, unpaid, now) &&
+            await ReservationLinkPayment.CollectionBlockAsync(dbContext, reservation.Id, ct) is null;
         var summary = new GuestReservationPaymentSummary
         {
             ConfirmedPaidAmount = paid, UnpaidAmount = unpaid,
