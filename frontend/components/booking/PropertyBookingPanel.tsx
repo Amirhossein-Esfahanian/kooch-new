@@ -440,8 +440,15 @@ function PropertyBookingPanelContent({
       guests.adults, guests.children, guests.childAges,
     ]);
     if (currentContextKey !== autoCheckInitialContextKey) return;
-    attemptedAutoCheckKey.current = autoCheckInitialContextKey;
-    void checkAvailability();
+    let cancelled = false;
+    // Let effect replay finish before marking this context as attempted: the
+    // context-reset effect invalidates requests started by a discarded setup.
+    void Promise.resolve().then(() => {
+      if (cancelled || attemptedAutoCheckKey.current === autoCheckInitialContextKey) return;
+      attemptedAutoCheckKey.current = autoCheckInitialContextKey;
+      void checkAvailability();
+    });
+    return () => { cancelled = true; };
   }, [autoCheckInitialContextKey, checkAvailability, dates.startDate, dates.endDate, guests, propertySlug]);
 
   function addToCart(option: PublicBookingRoomTypeOption, ratePlan?: PublicBookingRatePlanOption) {

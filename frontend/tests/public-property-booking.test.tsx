@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -923,6 +924,32 @@ describe("public property booking integration", () => {
 
     render(<PublicPropertyPage />);
     await screen.findByText("نرخ استاندارد");
+    expect(api.fetchOptions).toHaveBeenCalledTimes(2);
+  });
+
+  it("loads search-result availability once under StrictMode effect replay", async () => {
+    searchParams.set("children", "0");
+    render(<StrictMode><PublicPropertyPage /></StrictMode>);
+    expect(await screen.findByText("نرخ استاندارد")).toBeTruthy();
+    expect(api.fetchOptions).toHaveBeenCalledTimes(1);
+  });
+
+  it("discards an automatic search response after the guest changes the stay", async () => {
+    searchParams.set("children", "0");
+    let resolveInitial!: (value: typeof availableOptions) => void;
+    api.fetchOptions.mockImplementationOnce(() => new Promise(resolve => { resolveInitial = resolve; }));
+    render(<StrictMode><PublicPropertyPage /></StrictMode>);
+    await waitFor(() => expect(api.fetchOptions).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "تغییر تاریخ آزمایشی" }));
+    api.fetchOptions.mockResolvedValueOnce({ ...availableOptions,
+      checkInDate: "2030-08-20", checkOutDate: "2030-08-22",
+      roomTypes: [{ ...availableOptions.roomTypes[0], finalAmount: 5_000_000 }],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "بررسی موجودی" }));
+    expect(await screen.findByText("۵٬۰۰۰٬۰۰۰ تومان")).toBeTruthy();
+    await act(async () => { resolveInitial(availableOptions); });
+    expect(screen.queryByText("۴٬۰۰۰٬۰۰۰ تومان")).toBeNull();
+    expect(screen.getByText("۵٬۰۰۰٬۰۰۰ تومان")).toBeTruthy();
     expect(api.fetchOptions).toHaveBeenCalledTimes(2);
   });
 
