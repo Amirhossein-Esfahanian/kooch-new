@@ -81,7 +81,8 @@ it("reuses the link copy control after creation without another submit button", 
 it("offers the new scope only from the authorized Admin variant, not the shared Owner dialog", async () => {
   const view = render(<ReservationDetailsDialog presentation="page" allowOrderPaymentLink open reservation={reservation}
     onOpenChange={vi.fn()} onSendPaymentLink={vi.fn()} />);
-  fireEvent.click(screen.getByRole("button", { name: "ارسال لینک پرداخت" }));
+  fireEvent.click(screen.getByRole("tab", { name: "پرداخت و بازپرداخت" }));
+  fireEvent.click(screen.getByRole("button", { name: "لینک پرداخت سفارش" }));
   const dialog = await screen.findByRole("dialog", { name: "دامنهٔ لینک پرداخت" });
   expect(within(dialog).getByRole("radio", { name: "کل ماندهٔ قابل پرداخت سفارش" })).toBeTruthy();
   view.unmount();

@@ -1,4 +1,6 @@
 .summary { display: grid; gap: .5rem; }
+.summaryLayout { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .75rem; min-width: 0; }
+.summaryActions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 .summary h3, .sectionHeading h3 { font-size: .875rem; font-weight: 600; }
 .amounts { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
 .amounts > div { display: grid; gap: .25rem; min-width: 0; }
@@ -31,6 +33,8 @@
 .paymentActions { display: flex; flex-wrap: wrap; gap: .5rem; grid-column: 2; grid-row: 1; }
 .paymentDetails > summary:focus-visible, .breakdown > summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: .25rem; }
 @media (max-width: 639px) {
+  .summaryLayout { align-items: stretch; flex-direction: column; }
+  .summaryActions { align-items: stretch; flex-direction: column; }
   .calculationValues, .paymentMetadata { grid-template-columns: 1fr; }
   .amounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
   .paymentTop { gap: .5rem .75rem; }

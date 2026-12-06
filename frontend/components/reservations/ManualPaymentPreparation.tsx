@@ -16,10 +16,11 @@ export type ManualPreparationPreview = {
     currencyLabel?: string | null; eligible: boolean; exclusionReason: string | null }[];
 };
 
-export function ManualPaymentPreparation({ reservation, onPrepare, primary }: {
+export function ManualPaymentPreparation({ reservation, onPrepare, primary, actionLabel = "آماده‌سازی برای پرداخت" }: {
   reservation: ReservationTableItem;
   onPrepare: (reservation: ReservationTableItem, reservationIds?: number[]) => Promise<void>;
   primary: boolean;
+  actionLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"current" | "order">("current");
@@ -68,7 +69,7 @@ export function ManualPaymentPreparation({ reservation, onPrepare, primary }: {
   }
 
   return <>
-    <KoochButton type="button" variant={primary ? "primary" : "outline"} onClick={() => setOpen(true)}>آماده‌سازی برای پرداخت</KoochButton>
+    <KoochButton type="button" variant={primary ? "primary" : "outline"} onClick={() => setOpen(true)}>{actionLabel}</KoochButton>
     <KoochDialog open={open} onOpenChange={value => { if (!inFlight.current) setOpen(value); }}
       title="آماده‌سازی برای پرداخت" size="sm" closeDisabled={submitting} footer={<>
         <KoochButton type="button" variant="outline" disabled={submitting} onClick={() => setOpen(false)}>انصراف</KoochButton>

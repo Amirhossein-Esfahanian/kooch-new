@@ -5,6 +5,7 @@ import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
 import { toPersianDigits } from "@/lib/persian-digits";
 import type { ReservationCancellationFinancialState, ReservationTableItem } from "./ReservationTable";
 import type { AdminManualPayment } from "./ReservationDetailsDialog";
+import type { ManualOrderBalance } from "./ManualOrderSettlement";
 import styles from "./ReservationFinancialTab.module.css";
 
 function money(amount: number | null | undefined, currencyLabel: string) {
@@ -20,8 +21,9 @@ export function cancellationCashStatus(financial: ReservationCancellationFinanci
   return "وضعیت اجرای بازپرداخت در دسترس نیست.";
 }
 
-export function ReservationFinancialSummary({ reservation, currencyLabel, collectible, refundAction }: {
+export function ReservationFinancialSummary({ reservation, currencyLabel, collectible, refundAction, actions }: {
   reservation: ReservationTableItem; currencyLabel: string; collectible: boolean; refundAction: ReactNode;
+  actions?: ReactNode;
 }) {
   const cancelled = reservation.status === "Cancelled";
   const financial = reservation.cancellationFinancial;
@@ -29,7 +31,7 @@ export function ReservationFinancialSummary({ reservation, currencyLabel, collec
   const pending = cancelled && financial?.refundPending === true;
   return <KoochCard padding="sm" className={styles.summary} aria-label="خلاصه مالی این رزرو">
     <h3>خلاصه مالی این رزرو</h3>
-    <dl className={styles.amounts}>
+    <div className={styles.summaryLayout}><dl className={styles.amounts}>
       {!cancelled && <div><dt>مبلغ این رزرو</dt><dd>{money(reservation.finalAmount ?? reservation.totalPrice, currencyLabel)}</dd></div>}
       <div><dt>{cancelled ? "وجه دریافت‌شده (سابقه)" : "وجه دریافت‌شده"}</dt>
         <dd>{money(cancelled ? financial?.grossPaidAmount ?? reservation.paidAmount : reservation.paidAmount,
@@ -40,7 +42,7 @@ export function ReservationFinancialSummary({ reservation, currencyLabel, collec
         <dd>{money(financial.cashRefundExecutedAmount, refundCurrency)}</dd></div>}
       {cancelled && financial?.mode === "ManualFundingV2" && financial.guestWalletRestoreAmount != null &&
         <div><dt>بازگردانی به منابع اصلی کیف پول</dt><dd>{money(financial.guestWalletRestoreAmount, refundCurrency)}</dd></div>}
-    </dl>
+    </dl>{actions && <div className={styles.summaryActions}>{actions}</div>}</div>
     {cancelled && <div className={styles.refundStatus}>
       <div>
         <p className={styles.statusLabel}>{cancellationCashStatus(financial)}</p>
@@ -49,6 +51,23 @@ export function ReservationFinancialSummary({ reservation, currencyLabel, collec
       {pending && refundAction}
     </div>}
     {cancelled && <p className={styles.caption}>این مبالغ سوابق مالی رزرو لغوشده‌اند؛ ماندهٔ تاریخی قابل وصول نیست. تخصیص بازپرداخت به معنی اجرای آن نیست.</p>}
+  </KoochCard>;
+}
+
+export function ReservationOrderFinancialSummary({ balance, orderCode, currencyLabel: fallbackLabel, children }: {
+  balance: ManualOrderBalance | null; orderCode: string; currencyLabel: string; children: ReactNode;
+}) {
+  const currencyLabel = useSiteCurrencyLabel(balance?.currencyLabel ?? fallbackLabel);
+  return <KoochCard padding="sm" className={styles.summary} aria-label="خلاصه مالی سفارش">
+    <h3>خلاصه مالی سفارش <bdi>{orderCode}</bdi></h3>
+    <div className={styles.summaryLayout}>
+      <dl className={styles.amounts}>
+        <div><dt>مبلغ کل سفارش</dt><dd>{money(balance?.totalAmount, currencyLabel)}</dd></div>
+        <div><dt>ماندهٔ کل سفارش</dt><dd>{money(balance?.remainingAmount, currencyLabel)}</dd></div>
+      </dl>
+      <div className={styles.summaryActions}>{children}</div>
+    </div>
+    {balance && !balance.canSettle && <p className={styles.caption} role="status">{balance.unavailableReason || "علت در پاسخ سرور مشخص نشده است."}</p>}
   </KoochCard>;
 }
 

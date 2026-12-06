@@ -19,6 +19,7 @@ const balance = { bookingSessionId: 9, sessionCode: "O-9", currency: "IRR", tota
 function show(item = reservation, payment = vi.fn().mockResolvedValue(undefined), settled = vi.fn()) {
   render(<ReservationDetailsDialog presentation="page" open onOpenChange={vi.fn()} reservation={item}
     onCreateManualPayment={payment} onOrderSettled={settled} />);
+  fireEvent.click(screen.getByRole("tab", { name: "پرداخت و بازپرداخت" }));
   return { payment, settled };
 }
 beforeEach(() => { api.mockReset(); api.mockResolvedValue(balance); });
@@ -71,7 +72,8 @@ it("distinguishes multi-reservation scope and displays only the server's positiv
   expect(screen.getByText(/این رزرو یکی از ۳ رزرو سفارش/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "ثبت دریافت برای این رزرو" })).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: "پرداخت و بازپرداخت" }));
-  expect(screen.getByText(/دریافت تک‌رزرو فقط برای/).textContent).toContain("R-37");
+  expect(within(screen.getByLabelText("خلاصه مالی این رزرو")).getByRole("button", { name: "ثبت دریافت برای این رزرو" })).toBeTruthy();
+  expect(within(screen.getByLabelText("خلاصه مالی سفارش")).getByRole("button", { name: "ثبت دریافت کل ماندهٔ سفارش" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "ثبت دریافت کل ماندهٔ سفارش" }));
   const order = await screen.findByRole("dialog", { name: "ثبت دریافت کل ماندهٔ سفارش" });
   const allocations = await within(order).findByRole("region", { name: "تخصیص دریافت به رزروها" });
@@ -108,6 +110,7 @@ it.each(["manual approval", "verified link payment"])("removes collection action
   const settled = vi.fn();
   const view = render(<ReservationDetailsDialog presentation="page" open onOpenChange={vi.fn()} reservation={reservation}
     onCreateManualPayment={payment} onOrderSettled={settled} />);
+  fireEvent.click(screen.getByRole("tab", { name: "پرداخت و بازپرداخت" }));
   expect(screen.getByRole("button", { name: "ثبت دریافت وجه" })).toBeTruthy();
   api.mockResolvedValue({ ...balance, canSettle: false, remainingAmount: 0 });
   view.rerender(<ReservationDetailsDialog presentation="page" open onOpenChange={vi.fn()}

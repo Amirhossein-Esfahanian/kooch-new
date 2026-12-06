@@ -17,7 +17,7 @@ import { ManualOrderSettlement, type ManualOrderBalance } from "./ManualOrderSet
 import { ManualPaymentPreparation } from "./ManualPaymentPreparation";
 import { ReservationPaymentLinkScope } from "./ReservationPaymentLinkScope";
 import { ReservationPaymentLinkValue, validPaymentLinkUrl } from "./ReservationPaymentLinkValue";
-import { cancellationCashStatus, ReservationFinancialSummary, ReservationFinancialDetails, ReservationPricingBreakdown, ReservationPaymentRow } from "./ReservationFinancialTab";
+import { cancellationCashStatus, ReservationFinancialSummary, ReservationOrderFinancialSummary, ReservationFinancialDetails, ReservationPricingBreakdown, ReservationPaymentRow } from "./ReservationFinancialTab";
 import { ReservationDetailsSurface, ReservationDetailsTabs, type ReservationDetailsTab } from "./ReservationDetailsSurface";
 import {
   KoochCheckbox,
@@ -1899,11 +1899,13 @@ export function ReservationDetailsDialog({
   const primaryStatus = !isReadOnly && onStatusChange
     ? statusActions.find(status => ["ApprovedAwaitingPayment", "Confirmed", "Completed"].includes(status)) : undefined;
   const canPrepareManualPayment = !isReadOnly &&
-    (reservation?.canPrepareManualPayment === true || reservation?.canPrepareManualOrderPayment === true) && Boolean(onPrepareManualPayment);
+    reservation?.canPrepareManualPayment === true && Boolean(onPrepareManualPayment);
   const primaryPaymentLink = !canPrepareManualPayment && !primaryStatus && Boolean(onSendPaymentLink) && canSendPaymentLink;
   const verifiedOrder = Boolean(reservation?.bookingSessionId && reservation.bookingSessionCode &&
     Number.isSafeInteger(reservation.linkedReservationCount) && reservation.linkedReservationCount! > 0);
   const singleReservationOrder = verifiedOrder && reservation?.linkedReservationCount === 1;
+  const prepareSiblingsOnly = !isReadOnly && !canPrepareManualPayment && verifiedOrder &&
+    reservation!.linkedReservationCount! > 1 && reservation?.canPrepareManualOrderPayment === true && Boolean(onPrepareManualPayment);
   const canOfferOrderLink = allowOrderPaymentLink && verifiedOrder && reservation!.linkedReservationCount! > 1 &&
     reservation?.source === "AdminCreated" && !isReadOnly && orderBalance?.remainingAmount !== 0;
 
@@ -1946,9 +1948,9 @@ export function ReservationDetailsDialog({
   const linkAction = reservation &&
               !isReadOnly &&
               onSendPaymentLink &&
-              (canSendPaymentLink || canOfferOrderLink) && (canOfferOrderLink
+              (canSendPaymentLink || canOfferOrderLink) && (canOfferOrderLink && presentation !== "page"
                 ? <ReservationPaymentLinkScope key={reservation.reservationId ?? reservation.id} reservation={reservation}
-                    paymentLink={paymentLink} canLinkCurrent={canSendPaymentLink} primary={presentation === "page" && primaryKind === "link"} onCreate={onSendPaymentLink} />
+                    paymentLink={paymentLink} canLinkCurrent={canSendPaymentLink} primary={false} onCreate={onSendPaymentLink} />
                 : <KoochConfirmDialog
                   cancelText="انصراف"
                   confirmText="ارسال لینک پرداخت"
@@ -1972,6 +1974,9 @@ export function ReservationDetailsDialog({
               description="فقط این رزرو برای پرداخت آماده می‌شود، ظرفیت نگه داشته می‌شود و مهلت پرداخت آغاز می‌شود. هیچ وجهی دریافت و رزرو نهایی تأیید نمی‌شود."
               onConfirm={() => onPrepareManualPayment(reservation)}
               trigger={<KoochButton variant={presentation === "page" ? "primary" : "outline"}>آماده‌سازی برای پرداخت</KoochButton>} />);
+  const siblingPreparationAction = prepareSiblingsOnly && reservation && onPrepareManualPayment &&
+    <ManualPaymentPreparation reservation={reservation} onPrepare={onPrepareManualPayment} primary={false}
+      actionLabel="آماده‌سازی سایر رزروهای سفارش" />;
   const manualPaymentAction = canRegisterPayment && <KoochButton type="button"
     variant={presentation === "page" && primaryKind === "manual" ? "primary" : "outline"}
     onClick={() => setManualPaymentCreateOpen(true)} size="sm">{presentation !== "page" ? "ثبت پرداخت دستی" :
@@ -1994,8 +1999,8 @@ export function ReservationDetailsDialog({
     <KoochButton onClick={() => setSupportRequestOpen(true)} variant="outline">ثبت درخواست لغو از طرف مهمان</KoochButton>;
   const refundAction = reservation && canRefund &&
     <KoochButton onClick={() => setRefundOpen(true)} variant="outline">ثبت بازپرداخت</KoochButton>;
-  const primaryAction = primaryKind === "prepare" ? prepareAction : primaryKind === "manual" ? manualPaymentAction :
-    primaryKind === "status" && primaryStatus ? transitionAction(primaryStatus) : primaryKind === "link" ? linkAction : null;
+  const primaryAction = primaryKind === "prepare" ? prepareAction :
+    primaryKind === "status" && primaryStatus ? transitionAction(primaryStatus) : null;
 
   const priceAdjustmentAction = canAdjustPrice && !priceAdjustmentOpen ? (
                   <KoochButton
@@ -2293,7 +2298,7 @@ export function ReservationDetailsDialog({
               <KoochCard className={presentation === "page" ? "grid gap-2" : "grid gap-3"} padding="sm" variant={presentation === "page" ? "default" : "elevated"}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-foreground">پرداخت‌های دستی</h3>
-                  {(presentation === "dialog" || primaryKind !== "manual") && manualPaymentAction}
+                  {presentation === "dialog" && manualPaymentAction}
                 </div>
                 {manualPaymentsLoading ? (
                   <p className="text-sm font-semibold text-muted-foreground">در حال دریافت پرداخت‌ها...</p>
@@ -2490,14 +2495,14 @@ export function ReservationDetailsDialog({
           </div>
           <div className={detailsStyles.headerActions}>
             {primaryAction}
-            {(cancelAction || requestAction) && <details className={detailsStyles.moreActions} onKeyDown={event => {
+            {(cancelAction || requestAction || siblingPreparationAction) && <details className={detailsStyles.moreActions} onKeyDown={event => {
               if (event.key === "Escape") {
                 event.preventDefault(); event.currentTarget.open = false;
                 event.currentTarget.querySelector("summary")?.focus();
               }
             }}>
               <summary>اقدامات بیشتر<KoochDropdownChevron open={false} /></summary>
-              <div className={detailsStyles.moreActionsPanel} role="group" aria-label="اقدامات بیشتر">{requestAction}{cancelAction}</div>
+              <div className={detailsStyles.moreActionsPanel} role="group" aria-label="اقدامات بیشتر">{siblingPreparationAction}{requestAction}{cancelAction}</div>
             </details>}
           </div>
         </> : <h1>جزئیات رزرو</h1>}
@@ -2579,13 +2584,18 @@ export function ReservationDetailsDialog({
               <section className={detailsStyles.panel} data-reservation-financial role="tabpanel" id={`${tabsId}-financial-panel`}
                 aria-labelledby={`${tabsId}-financial-tab`} hidden={activeTab !== "financial"} tabIndex={0}>
                 <ReservationFinancialSummary reservation={reservation} currencyLabel={currencyLabel}
-                  collectible={(canRegisterPayment || canSendPaymentLink) && remainingPaymentSeconds !== 0} refundAction={refundAction} />
+                  collectible={(canRegisterPayment || canSendPaymentLink) && remainingPaymentSeconds !== 0} refundAction={refundAction}
+                  actions={<>{manualPaymentAction}{canSendPaymentLink && linkAction}{!verifiedOrder || singleReservationOrder ? orderAction : null}</>} />
+                {verifiedOrder && !singleReservationOrder && (orderAction || canOfferOrderLink) &&
+                  <ReservationOrderFinancialSummary balance={orderBalance} orderCode={reservation.bookingSessionCode!} currencyLabel={currencyLabel}>
+                    {orderAction}
+                    {canOfferOrderLink && onSendPaymentLink && <ReservationPaymentLinkScope reservation={reservation}
+                      paymentLink={paymentLink} canLinkCurrent={false} primary={false} orderOnly onCreate={onSendPaymentLink} />}
+                  </ReservationOrderFinancialSummary>}
                 <div className={detailsStyles.sectionActions}>
-                  {orderAction}{primaryKind !== "link" && linkAction}
                   {statusActions.filter(status => status !== "Cancelled" && !(primaryKind === "status" && status === primaryStatus)).map(transitionAction)}
                 </div>
-                {canRegisterPayment && <p className="text-xs text-muted-foreground">دریافت تک‌رزرو فقط برای <bdi>{reservation.reservationNumber}</bdi> است؛ رسید پس از ثبت، نیازمند بررسی است.</p>}
-                {orderBalance && !orderBalance.canSettle && <KoochAlert title={`دریافت کل ماندهٔ سفارش ${orderBalance.sessionCode} در دسترس نیست`}>{orderBalance.unavailableReason || "علت در پاسخ سرور مشخص نشده است."}</KoochAlert>}
+                {(!verifiedOrder || singleReservationOrder) && orderBalance && !orderBalance.canSettle && <KoochAlert title={`دریافت کل ماندهٔ سفارش ${orderBalance.sessionCode} در دسترس نیست`}>{orderBalance.unavailableReason || "علت در پاسخ سرور مشخص نشده است."}</KoochAlert>}
                 {sections?.payments}
                 <ReservationFinancialDetails>
                   <ReservationPricingBreakdown reservation={reservation} currencyLabel={currencyLabel}

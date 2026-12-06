@@ -18,10 +18,11 @@ export type OrderLinkQuote = {
     currencyLabel: string; exclusionReason: string | null }[];
 };
 
-export function ReservationPaymentLinkScope({ reservation, canLinkCurrent, primary, onCreate, paymentLink }: {
+export function ReservationPaymentLinkScope({ reservation, canLinkCurrent, primary, onCreate, paymentLink, orderOnly = false }: {
   reservation: ReservationTableItem; canLinkCurrent: boolean; primary: boolean;
   onCreate: (reservation: ReservationTableItem, quoteHash?: string) => void | Promise<void>;
   paymentLink?: { reservationId: number; paymentLink: string; expiresAtUtc: string } | null;
+  orderOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"current" | "order">("current");
@@ -61,7 +62,7 @@ export function ReservationPaymentLinkScope({ reservation, canLinkCurrent, prima
     finally { inFlight.current = false; setBusy(false); }
   }
   return <>
-    <KoochButton type="button" variant={primary ? "primary" : "outline"} onClick={() => setOpen(true)}>ارسال لینک پرداخت</KoochButton>
+    <KoochButton type="button" variant={primary ? "primary" : "outline"} onClick={() => setOpen(true)}>{orderOnly ? "لینک پرداخت سفارش" : "ارسال لینک پرداخت"}</KoochButton>
     <KoochDialog open={open} onOpenChange={value => { if (!inFlight.current) setOpen(value); }} title="دامنهٔ لینک پرداخت"
       size="sm" closeDisabled={busy} footer={<>
         <KoochButton type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>{created ? "بستن" : "انصراف"}</KoochButton>
@@ -76,8 +77,8 @@ export function ReservationPaymentLinkScope({ reservation, canLinkCurrent, prima
         </section> : <>
         <fieldset className="grid gap-1" disabled={busy}>
           <legend className="mb-1 font-semibold">پرداخت برای</legend>
-          <label className="flex min-h-11 items-center gap-2"><input type="radio" name="link-scope" checked={mode === "current"}
-            disabled={!canLinkCurrent} onChange={() => setMode("current")} />فقط این رزرو</label>
+          {!orderOnly && <label className="flex min-h-11 items-center gap-2"><input type="radio" name="link-scope" checked={mode === "current"}
+            disabled={!canLinkCurrent} onChange={() => setMode("current")} />فقط این رزرو</label>}
           <label className="flex min-h-11 items-center gap-2"><input type="radio" name="link-scope" checked={mode === "order"}
             onChange={() => setMode("order")} />کل ماندهٔ قابل پرداخت سفارش</label>
         </fieldset>

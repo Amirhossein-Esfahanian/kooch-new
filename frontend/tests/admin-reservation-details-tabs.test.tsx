@@ -192,6 +192,21 @@ describe("Admin reservation details tabbed page", () => {
     expect(screen.queryByRole("button", { name: "آماده‌سازی برای پرداخت" })).toBeNull();
   });
 
+  it("hides all preparation actions when neither the current reservation nor its siblings are eligible", () => {
+    show({ onPrepareManualPayment: vi.fn(), reservation: { ...item, canPrepareManualPayment: false,
+      canPrepareManualOrderPayment: false, bookingSessionId: 9, bookingSessionCode: "O-9", linkedReservationCount: 2 } });
+    expect(screen.queryByRole("button", { name: /آماده‌سازی/, hidden: true })).toBeNull();
+  });
+
+  it("places current and aggregate payment links beside their own financial summaries", () => {
+    show({ allowOrderPaymentLink: true, onSendPaymentLink: vi.fn(), reservation: { ...item,
+      status: "ApprovedAwaitingPayment", isPaymentExpired: false, bookingSessionId: 9,
+      bookingSessionCode: "O-9", linkedReservationCount: 2 } });
+    tab("پرداخت و بازپرداخت");
+    expect(within(screen.getByLabelText("خلاصه مالی این رزرو")).getByRole("button", { name: "ارسال لینک پرداخت" })).toBeTruthy();
+    expect(within(screen.getByLabelText("خلاصه مالی سفارش")).getByRole("button", { name: "لینک پرداخت سفارش" })).toBeTruthy();
+  });
+
   it("offers group preparation from a verified order even when this member is already prepared", async () => {
     request.mockImplementation(async (path: string) => path.endsWith("/prepare-payment/order") ? {
       orderCode: "O-group", eligibleCount: 1, eligibleAmount: 1000, canPrepare: true,
@@ -203,7 +218,9 @@ describe("Admin reservation details tabbed page", () => {
     show({ onPrepareManualPayment: vi.fn(), reservation: { ...item, status: "ApprovedAwaitingPayment",
       canPrepareManualPayment: false, canPrepareManualOrderPayment: true,
       bookingSessionId: 9, bookingSessionCode: "O-group", linkedReservationCount: 2 } });
-    fireEvent.click(screen.getByRole("button", { name: "آماده‌سازی برای پرداخت" }));
+    expect(screen.queryByRole("button", { name: "آماده‌سازی برای پرداخت" })).toBeNull();
+    fireEvent.click(screen.getByText("اقدامات بیشتر", { selector: "summary" }));
+    fireEvent.click(screen.getByRole("button", { name: "آماده‌سازی سایر رزروهای سفارش" }));
     await screen.findByRole("radio", { name: /تمام رزروهای واجد شرایط سفارش/ });
     expect((screen.getByRole("radio", { name: "فقط این رزرو" }) as HTMLInputElement).disabled).toBe(true);
   });
@@ -224,9 +241,10 @@ describe("Admin reservation details tabbed page", () => {
       paymentExpiresAtUtc: "2099-01-01T00:00:00Z", remainingPaymentSeconds: 3600,
     } });
     const header = screen.getByRole("heading", { level: 1 }).closest("header")!;
-    expect(within(header).getByRole("button", { name: "ثبت دریافت برای این رزرو" }).className).toContain("bg-primary");
+    expect(within(header).queryByRole("button", { name: "ثبت دریافت برای این رزرو" })).toBeNull();
     tab("پرداخت و بازپرداخت");
     expect(screen.getAllByRole("button", { name: "ثبت دریافت برای این رزرو" })).toHaveLength(1);
+    expect(within(screen.getByLabelText("خلاصه مالی این رزرو")).getByRole("button", { name: "ثبت دریافت برای این رزرو" })).toBeTruthy();
     const sendLink = screen.getByRole("button", { name: "ارسال لینک پرداخت" });
     expect(sendLink.className).not.toContain("bg-primary");
     fireEvent.click(sendLink);
