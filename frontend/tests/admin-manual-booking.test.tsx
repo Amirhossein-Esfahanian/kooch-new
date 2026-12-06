@@ -103,10 +103,10 @@ function openGuestCounts() {
 }
 
 async function openStay(onCreated = vi.fn(), fixedPropertyId: number | null = 10, onReviewCreatedReservation?: (id: number) => void,
-  canReviewCreatedReservation = (_propertyId: number) => true, canReceive = false) {
+  canReviewCreatedReservation = (_propertyId: number) => true, canReceive = false, canNegotiate = false) {
   render(<ManualReservationDialog context="admin" fixedPropertyId={fixedPropertyId ?? undefined} onCreated={onCreated}
     onReviewCreatedReservation={onReviewCreatedReservation} canReviewCreatedReservation={canReviewCreatedReservation}
-    canRecordReceivedPayment={() => canReceive} />);
+    canRecordReceivedPayment={() => canReceive} canNegotiatePrice={() => canNegotiate} />);
   fireEvent.click(screen.getByRole("button", { name: "افزودن رزرو" }));
   if (fixedPropertyId === null) {
     fireEvent.click(await screen.findByRole("button", { name: /^اقامتگاه/ }));
@@ -136,6 +136,48 @@ async function openReview() {
   fireEvent.click(screen.getByRole("button", { name: "بررسی نهایی" }));
   await waitFor(() => expect(screen.queryByText("در حال دریافت شرایط لغو...")).toBeNull());
 }
+
+it.each([false, true])("negotiated pricing requires a reason and explicit confirmation; immediate receipt: %s", async receive => {
+  await openStay(vi.fn(), 10, undefined, () => true, receive, true);
+  await selectRooms(); await openReview();
+  const amount = screen.getAllByLabelText(/^مبلغ نهایی توافقی/)[0];
+  fireEvent.change(amount, { target: { value: "۱۵۰" } });
+  expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(true);
+  const confirm = screen.getByRole("button", { name: /^تأیید نرخ توافقی اتاق/ });
+  expect((confirm as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText(/^دلیل نرخ توافقی/), { target: { value: "توافق با مهمان" } });
+  fireEvent.click(confirm);
+  const dialog = await screen.findByRole("alertdialog", { name: "تأیید نرخ توافقی" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "تأیید مبلغ توافقی" }));
+  expect(await screen.findByText("نرخ توافقی تأیید شد.")).toBeTruthy();
+  if (receive) fireEvent.click(screen.getByRole("radio", { name: "ثبت دریافت کامل و تأیید رزرو" }));
+  fireEvent.click(screen.getByRole("button", { name: receive ? "ثبت دریافت کامل و تأیید رزرو" : "ثبت رزرو بدون دریافت وجه" }));
+  await waitFor(() => expect(mocks.api.mock.calls.some(([path, init]) => path === "/admin/reservations" && init?.method === "POST")).toBe(true));
+  const payload = JSON.parse(mocks.api.mock.calls.find(([path, init]) => path === "/admin/reservations" && init?.method === "POST")![1].body);
+  expect(payload.negotiatedPrices).toEqual([{ unitIndex: 0, roomTypeId: 20, roomId: 30, originalAmount: 200,
+    finalAmount: 150, currency: "IRR", reason: "توافق با مهمان", confirmed: true }]);
+  expect(payload.reviewedRoomAmounts).toEqual([200, 200, 200]);
+  if (receive) expect(payload.receivedPayment.confirmedAmount).toBe(550);
+  else { expect(payload.receivedPayment).toBeUndefined(); expect(payload.idempotencyKey).toMatch(/^[a-f0-9-]{36}$/); }
+});
+
+it("negotiated pricing rejects zero and requires renewed confirmation after editing", async () => {
+  await openStay(vi.fn(), 10, undefined, () => true, false, true);
+  await selectRooms(); await openReview();
+  const amount = screen.getAllByLabelText(/^مبلغ نهایی توافقی/)[0];
+  fireEvent.change(amount, { target: { value: "0" } });
+  expect(screen.getByText("مبلغ باید مثبت و حداکثر دارای دو رقم اعشار باشد.")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(amount, { target: { value: "150" } });
+  fireEvent.change(screen.getByLabelText(/^دلیل نرخ توافقی/), { target: { value: "دلیل" } });
+  fireEvent.click(screen.getByRole("button", { name: /^تأیید نرخ توافقی اتاق/ }));
+  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "تأیید مبلغ توافقی" }));
+  fireEvent.change(amount, { target: { value: "160" } });
+  expect(screen.queryByText("نرخ توافقی تأیید شد.")).toBeNull();
+  expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(amount, { target: { value: "" } });
+  expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(false);
+});
 
 it("defaults to no cancellation policy and submits only a reviewed property-scoped selection", async () => {
   const original = mocks.api.getMockImplementation()!;

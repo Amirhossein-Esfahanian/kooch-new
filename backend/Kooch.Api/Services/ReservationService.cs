@@ -327,6 +327,16 @@ public partial class ReservationService(
             throw new ArgumentException("Guest counts and child ages are invalid.");
 
         var received = request.ReceivedPayment;
+        var negotiated = request.NegotiatedPrices ?? throw new ArgumentException("Negotiated prices are invalid.");
+        if (negotiated.Count > 0)
+        {
+            await EnsureAdminReservationPermissionAsync(currentUser, request.PropertyId, "bookings.edit", cancellationToken);
+            if (negotiated.Count > 100 || negotiated.Any(item => item is null || item.UnitIndex < 0 || item.UnitIndex > 99 ||
+                !item.Confirmed || string.IsNullOrWhiteSpace(item.Reason) || item.Reason.Trim().Length > 100 ||
+                item.FinalAmount <= 0 || item.FinalAmount > MaximumStoredAmount || decimal.Round(item.FinalAmount, 2) != item.FinalAmount) ||
+                negotiated.Select(item => item.UnitIndex).Distinct().Count() != negotiated.Count)
+                throw new ArgumentException("نرخ توافقی باید مثبت، دارای دلیل حداکثر ۱۰۰ نویسه و صریحاً تأییدشده باشد.");
+        }
         string? submissionKey = null;
         string? submissionHash = null;
         if (received is not null)
@@ -334,11 +344,18 @@ public partial class ReservationService(
             if (receivedPaymentService is null)
                 throw new InvalidOperationException("Manual received-payment creation is not configured.");
             await receivedPaymentService.EnsureReceivedPaymentAccessAsync(currentUser.UserId, request.PropertyId, cancellationToken);
-            submissionKey = BookingSessionService.NormalizeIdempotencyKey(received.IdempotencyKey);
+        }
+        if (received is not null || negotiated.Count > 0)
+        {
+            submissionKey = BookingSessionService.NormalizeIdempotencyKey(received?.IdempotencyKey ?? request.IdempotencyKey);
             if (submissionKey is null || submissionKey.Length > 200)
                 throw new ArgumentException("A submission idempotency key of up to 200 characters is required.");
+            var hashRequest = JsonSerializer.SerializeToNode(request)!.AsObject();
+            // Preserve hashes of received-payment submissions made before negotiated pricing existed.
+            if (negotiated.Count == 0) hashRequest.Remove(nameof(request.NegotiatedPrices));
+            if (request.IdempotencyKey is null) hashRequest.Remove(nameof(request.IdempotencyKey));
             submissionHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-                JsonSerializer.Serialize(new { Purpose = "AdminManualReceivedPaymentV1", Request = request }))));
+                JsonSerializer.Serialize(new { Purpose = "AdminManualReceivedPaymentV1", Request = hashRequest }))));
         }
 
         // Use the same room-type lock order as checkout. All validation, authoritative
@@ -370,7 +387,7 @@ public partial class ReservationService(
                 var saved = await ReservationQuery().Where(reservation => reservation.BookingSessionId == previous.Id)
                     .OrderBy(reservation => reservation.Id).ToListAsync(cancellationToken);
                 if (saved.Count == 0 || saved.Any(reservation => reservation.Source != ReservationSource.AdminCreated) ||
-                    !await dbContext.Payments.AsNoTracking().AnyAsync(payment => payment.BookingSessionId == previous.Id &&
+                    received is not null && !await dbContext.Payments.AsNoTracking().AnyAsync(payment => payment.BookingSessionId == previous.Id &&
                         payment.Channel == PaymentChannel.Manual && payment.Status == PaymentStatus.Successful &&
                         payment.IdempotencyKey == submissionKey, cancellationToken))
                     throw new InvalidOperationException("اطلاعات ثبت قبلی نیاز به بررسی دارد؛ دوباره ثبت نکنید.");
@@ -407,6 +424,9 @@ public partial class ReservationService(
         orderedRooms = await ResolveManualUnitsAsync(request, property.Id, cancellationToken);
         if (!identities.SequenceEqual(orderedRooms.Select(unit => (unit.RoomTypeId, unit.Id))))
             throw new InvalidOperationException("Selected rooms changed. Please select them again.");
+        if (negotiated.Any(item => item.UnitIndex >= orderedRooms.Length ||
+            orderedRooms[item.UnitIndex].RoomTypeId != item.RoomTypeId || orderedRooms[item.UnitIndex].Id != item.RoomId))
+            throw new ManualBookingReviewChangedException();
         var guest = await dbContext.Guests.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == request.GuestId, cancellationToken)
             ?? throw new KeyNotFoundException("Guest not found.");
@@ -441,6 +461,7 @@ public partial class ReservationService(
             CreatedByUserId = currentUser.UserId, IdempotencyKey = submissionKey, RequestHash = submissionHash
         };
         var responses = new List<ReservationResponse>();
+        var originalAmounts = new List<decimal>();
         for (var index = 0; index < orderedRooms.Length; index++)
         {
             var room = orderedRooms[index];
@@ -458,6 +479,12 @@ public partial class ReservationService(
             if (index == 0) session.Currency = price.Currency;
             if (!string.Equals(session.Currency, price.Currency, StringComparison.Ordinal))
                 throw new InvalidOperationException("All rooms in an order must use the same currency.");
+            originalAmounts.Add(price.FinalAmount);
+            var agreement = negotiated.SingleOrDefault(item => item.UnitIndex == index);
+            if (agreement is not null && (agreement.OriginalAmount != price.FinalAmount || agreement.Currency != price.Currency))
+                throw new ManualBookingReviewChangedException();
+            var adjustment = agreement is null ? 0 : agreement.FinalAmount - price.FinalAmount;
+            if (Math.Abs(adjustment) > MaximumStoredAmount) throw new ArgumentException("Manual adjustment is outside the supported range.");
             var status = request.Status ?? (onRequest[room.RoomTypeId]
                 ? ReservationStatus.PendingApproval : ReservationStatus.Pending);
             statusWorkflow.ValidateManualCreationStatus(onRequest[room.RoomTypeId], status);
@@ -469,7 +496,8 @@ public partial class ReservationService(
                 AdultCount = price.Adults, ChildCount = price.Children,
                 TotalPrice = price.FinalAmount, BaseAmount = price.BaseAmount,
                 DiscountAmount = price.DiscountAmount, ExtraGuestAmount = price.ExtraGuestAmount,
-                ServiceFeeAmount = price.ServiceFeeAmount, FinalAmount = price.FinalAmount,
+                ServiceFeeAmount = price.ServiceFeeAmount, ManualAdjustment = adjustment,
+                FinalAmount = agreement?.FinalAmount ?? price.FinalAmount,
                 Currency = price.Currency, Status = ReservationStatusNormalizer.Normalize(status),
                 CurrencyLabel = session.CurrencyLabel,
                 ApprovalExpiresAtUtc = status == ReservationStatus.PendingApproval
@@ -485,8 +513,10 @@ public partial class ReservationService(
             responses.Add(response);
         }
 
-        if (received is not null && (request.ReviewedRoomAmounts is null ||
-                !request.ReviewedRoomAmounts.SequenceEqual(session.Reservations.Select(item => item.FinalAmount)) ||
+        if ((received is not null || negotiated.Count > 0) && (request.ReviewedRoomAmounts is null ||
+                !request.ReviewedRoomAmounts.SequenceEqual(originalAmounts)))
+            throw new ManualBookingReviewChangedException();
+        if (received is not null && (
                 received.ConfirmedAmount != session.Reservations.Sum(item => item.FinalAmount) ||
                 !string.Equals(received.Currency?.Trim(), session.Currency, StringComparison.OrdinalIgnoreCase)))
             throw new ManualBookingReviewChangedException();
@@ -498,6 +528,16 @@ public partial class ReservationService(
             session.Reservations.ElementAt(index).ReservationNumber = numbers[index];
         dbContext.BookingSessions.Add(session);
         await codeGenerator.SaveWithSessionCodeRetryAsync(dbContext, reservationNumberGenerator, cancellationToken);
+        foreach (var agreement in negotiated)
+        {
+            var row = session.Reservations.ElementAt(agreement.UnitIndex);
+            auditLogService.Add(currentUser.UserId, AuditAction.PriceChanged, nameof(Reservation), row.Id, row.PropertyId,
+                row.ReservationNumber, JsonSerializer.Serialize(new {
+                    OldValue = 0m, NewValue = row.ManualAdjustment, Kind = "ManualCreationNegotiatedPrice",
+                    Reason = agreement.Reason.Trim(), agreement.OriginalAmount, agreement.FinalAmount
+                }));
+        }
+        if (negotiated.Count > 0) await dbContext.SaveChangesAsync(cancellationToken);
         if (received is not null)
         {
             await receivedPaymentService!.RecordCreationReceivedPaymentAsync(session, received, currentUser.UserId, cancellationToken);

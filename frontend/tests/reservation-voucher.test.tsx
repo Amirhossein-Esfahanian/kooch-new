@@ -33,6 +33,16 @@ beforeEach(() => { request.mockReset(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("read-only reservation vouchers", () => {
+  it("shows the saved final amount and negotiated label without internal pricing metadata", async () => {
+    request.mockResolvedValue({ ...voucher, grossAmount: 750000, hasNegotiatedPrice: true,
+      reason: "PRIVATE-REASON", originalAmount: 1000000 });
+    render(<GuestVoucherView reservationNumber="R-271946" />);
+    await screen.findByRole("article", { name: "سند ووچر رزرو" });
+    expect(within(doc()).getByText("نرخ توافقی")).toBeTruthy();
+    expect(within(doc()).getByText(money(750000))).toBeTruthy();
+    expect(doc().textContent).not.toContain("PRIVATE-REASON");
+    expect(doc().textContent).not.toContain(money(1000000));
+  });
   it.each(["guest", "owner", "admin"])("shows historical RatePlan and MealPlan in the %s document", async (mode) => {
     request.mockResolvedValue({ ...voucher, hasExplicitRatePlan: true,
       ratePlanName: "بدون صبحانه", mealPlanName: "فقط اقامت" });

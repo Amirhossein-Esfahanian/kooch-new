@@ -432,14 +432,14 @@ public sealed partial class AdminManualBookingSqlServerTests(SqlServerWalletData
             .AddInterceptors(interceptors).Options);
     }
 
-    private static ReservationService Reservations(KoochDbContext db, bool canCreate = true, bool canPay = true, bool canAccess = true)
+    private static ReservationService Reservations(KoochDbContext db, bool canCreate = true, bool canPay = true, bool canAccess = true, IAuditLogService? audit = null)
     {
         var effective = new EffectiveAvailabilityService(db);
         var children = new ChildPricingRuleResolver(db);
         return new(db, new ReservationAvailabilityService(db, effective),
             new ReservationPricingService(db, new PricingService(), children, new ReservationRulesResolver(db, children)),
             new ReservationNumberGenerator(db), new RecordingNotificationService(), new RecordingReservationNotificationDispatcher(),
-            new RecordingAuditLogService(), new StubPermissionService(canCreate), new StubPropertyAuthorizationService(canAccess),
+            audit ?? new RecordingAuditLogService(), new StubPermissionService(canCreate), new StubPropertyAuthorizationService(canAccess),
             new ReservationStatusWorkflow(), effective, new TestHostEnvironment(),
             new CancellationFinancialResolutionService(db, new SettlementService(db, TimeProvider.System), TimeProvider.System),
             Payments(db, canPay, canAccess));

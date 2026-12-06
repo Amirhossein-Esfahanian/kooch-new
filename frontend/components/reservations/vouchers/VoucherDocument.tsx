@@ -10,6 +10,7 @@ import { fetchPublicSiteSettings, settingValue } from "@/lib/site-settings";
 import styles from "./VoucherDocument.module.css";
 
 interface VoucherStay {
+  hasNegotiatedPrice?: boolean;
   voucherNumber: string;
   reservationNumber: string;
   issuedAtUtc: string;
@@ -122,6 +123,7 @@ export function VoucherDocument({ voucher, children, audience = "guest" }: {
       </section>
       <section className={styles.section}>
         <h3>{audience === "financial" ? "خلاصه مالی رزرو" : "اطلاعات مالی"}</h3>
+        {voucher.hasNegotiatedPrice && <p className="text-sm font-semibold">نرخ توافقی</p>}
         <dl className={styles.financialFields}>{children}</dl>
       </section>
       {audience === "guest" && <section className={styles.section}>

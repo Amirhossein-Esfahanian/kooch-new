@@ -290,6 +290,9 @@ public class PagedResult<T>
 
 public class ReservationCreateRequest : IValidatableObject
 {
+    [MaxLength(200)]
+    public string? IdempotencyKey { get; set; }
+    public IReadOnlyList<ManualNegotiatedPriceRequest> NegotiatedPrices { get; set; } = [];
     [Range(1, int.MaxValue)]
     public int? CancellationPolicyId { get; set; }
     [MaxLength(64)]
@@ -343,6 +346,18 @@ public class ReservationCreateRequest : IValidatableObject
                 new[] { nameof(CheckInDate), nameof(CheckOutDate) });
         }
     }
+}
+
+public sealed class ManualNegotiatedPriceRequest
+{
+    [Range(0, 99)] public int UnitIndex { get; set; }
+    [Range(1, int.MaxValue)] public int RoomTypeId { get; set; }
+    public int? RoomId { get; set; }
+    public decimal OriginalAmount { get; set; }
+    [Required, StringLength(3, MinimumLength = 3)] public string Currency { get; set; } = string.Empty;
+    [Range(typeof(decimal), "0.01", "9999999999999999.99")] public decimal FinalAmount { get; set; }
+    [Required, MaxLength(100)] public string Reason { get; set; } = string.Empty;
+    public bool Confirmed { get; set; }
 }
 
 public class ReservationUpdateRequest : IValidatableObject

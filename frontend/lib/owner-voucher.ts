@@ -1,6 +1,7 @@
 import { apiRequest } from "@/lib/owner-api";
 
 export interface OwnerVoucher {
+  hasNegotiatedPrice?: boolean;
   voucherNumber: string;
   reservationNumber: string;
   issuedAtUtc: string;

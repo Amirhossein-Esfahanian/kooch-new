@@ -18,6 +18,7 @@ import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { KoochDialog } from "@/components/KoochDialog";
 import {
   KoochField,
+  KoochAmountInput,
   KoochInput,
   KoochMultiSelect,
   KoochSearchableSelect,
@@ -56,6 +57,7 @@ interface ManualReservationDialogProps {
   onReviewCreatedReservation?: (reservationId: number) => void;
   canReviewCreatedReservation?: (propertyId: number) => boolean;
   canRecordReceivedPayment?: (propertyId: number) => boolean;
+  canNegotiatePrice?: (propertyId: number) => boolean;
 }
 
 type GuestDraft = {
@@ -86,6 +88,9 @@ type ReservationDraft = {
 };
 
 export type ReservationMutationPayload = {
+  idempotencyKey?: string;
+  negotiatedPrices?: Array<{ unitIndex: number; roomTypeId: number; roomId: number | null;
+    originalAmount: number; finalAmount: number; currency: string; reason: string; confirmed: boolean }>;
   cancellationPolicyId?: number;
   cancellationPolicyReviewHash?: string;
   receivedPayment?: {
@@ -533,6 +538,7 @@ export function ManualReservationDialog({
   onReviewCreatedReservation,
   canReviewCreatedReservation,
   canRecordReceivedPayment,
+  canNegotiatePrice,
 }: ManualReservationDialogProps) {
   const currencyLabel = useSiteCurrencyLabel();
   const [open, setOpen] = useState(false);
@@ -566,6 +572,7 @@ export function ManualReservationDialog({
     useState<ReservationPricePreviewResponse | null>(null);
   const [pricePreviewLoading, setPricePreviewLoading] = useState(false);
   const [pricePreviewError, setPricePreviewError] = useState("");
+  const [negotiatedDraft, setNegotiatedDraft] = useState<{ key: string; values: Record<number, { amount: string; reason: string; confirmed: boolean }> }>({ key: "", values: {} });
   const [effectiveRules, setEffectiveRules] =
     useState<EffectiveReservationRules | null>(null);
   const [wizardRules, setWizardRules] = useState<EffectiveReservationRules[]>([]);
@@ -782,10 +789,6 @@ export function ManualReservationDialog({
     ? childAgeToggleOptions(effectiveRules)
     : [];
   const existingManualAdjustment = reservation?.manualAdjustment ?? 0;
-  const confirmationTotal =
-    pricePreview !== null
-      ? pricePreview.finalAmount + existingManualAdjustment
-      : (reservation?.finalAmount ?? reservation?.totalPrice ?? null);
   const stayInputChecks = [
     { valid: Boolean(selectedPropertyId), hint: "اقامتگاه را انتخاب کنید." },
     { valid: Boolean(draft.guestId), hint: "مهمان را انتخاب کنید." },
@@ -800,6 +803,25 @@ export function ManualReservationDialog({
   const roomPrices = pricePreview
     ? selectedRoomCount === 1 ? [pricePreview] : pricePreview.roomPrices ?? []
     : [];
+  const negotiatedContext = JSON.stringify([selectedPropertyId, draft.guestId, draft.checkInDate, draft.checkOutDate,
+    draft.roomIds, typeSelections, draft.adults, draft.children, draft.childAges, draft.guestType, roomPrices]);
+  const negotiatedValues = negotiatedDraft.key === negotiatedContext ? negotiatedDraft.values : {};
+  const negotiatedEnabled = isWizard && Boolean(canNegotiatePrice?.(selectedPropertyId));
+  const negotiatedEntries = Object.entries(negotiatedValues).filter(([, value]) => value.amount !== "");
+  const validNegotiatedAmount = (value: string) => /^\d+(?:\.\d{1,2})?$/.test(value) && Number(value) > 0 && Number(value) <= 9999999999999999.99;
+  const negotiatedValid = negotiatedEntries.length === 0 || (negotiatedEnabled && negotiatedEntries.every(([index, value]) =>
+    Number(index) < roomPrices.length && validNegotiatedAmount(value.amount) && value.reason.trim().length > 0 && value.reason.trim().length <= 100 && value.confirmed));
+  const finalRoomAmounts = roomPrices.map((price, index) => validNegotiatedAmount(negotiatedValues[index]?.amount ?? "")
+    ? Number(negotiatedValues[index].amount) : price.finalAmount);
+  const confirmationTotal = isWizard && pricePreview ? Math.round(finalRoomAmounts.reduce((sum, amount) => sum + amount, 0) * 100) / 100
+    : pricePreview ? pricePreview.finalAmount + existingManualAdjustment : reservation?.finalAmount ?? reservation?.totalPrice ?? null;
+  const reviewUnits = [...draft.roomIds.map(id => ({ roomId: Number(id), roomTypeId: rooms.find(room => String(room.roomId) === id)?.roomTypeId ?? 0 })),
+    ...typeSelections.flatMap(item => Array.from({ length: item.quantity }, () => ({ roomId: null as number | null, roomTypeId: item.roomTypeId })))];
+  function updateNegotiated(index: number, patch: Partial<{ amount: string; reason: string; confirmed: boolean }>) {
+    const previous = negotiatedValues[index] ?? { amount: "", reason: "", confirmed: false };
+    setNegotiatedDraft({ key: negotiatedContext, values: { ...negotiatedValues,
+      [index]: { ...previous, confirmed: false, ...patch } } });
+  }
   const selectionsValid = draft.roomIds.every(id => rooms.some(room => String(room.roomId) === id)) &&
     Object.entries(draft.typeQuantities).every(([id, quantity]) => /^\d+$/.test(quantity) &&
       (Number(quantity) === 0 || selectedTypeOptions.some(option => String(option.roomTypeId) === id && Number(quantity) <= option.availableCount)));
@@ -809,7 +831,7 @@ export function ManualReservationDialog({
     roomPrices.length === selectedRoomCount && roomPrices.every(price => price.currency === pricePreview.currency) &&
     Math.abs(roomPrices.reduce((sum, price) => sum + price.finalAmount, 0) - pricePreview.finalAmount) < 0.01);
   const canReceiveFull = Boolean(isWizard && roomsReady && !hasOnRequest &&
-    canRecordReceivedPayment?.(selectedPropertyId) && roomPrices.every(price => price.finalAmount > 0));
+    canRecordReceivedPayment?.(selectedPropertyId) && finalRoomAmounts.every(amount => amount > 0));
   const willRecordReceived = recordReceived && canReceiveFull;
 
   useEffect(() => { if (!canReceiveFull) setRecordReceived(false); }, [canReceiveFull]);
@@ -1288,6 +1310,7 @@ export function ManualReservationDialog({
     setWizardStep(1);
     setCreatedOrder(null);
     setRecordReceived(false);
+    setNegotiatedDraft({ key: "", values: {} });
     setReceiptMethod("BankTransfer");
     setReceiptReference("");
     receivedSubmission.current = null;
@@ -1736,6 +1759,7 @@ export function ManualReservationDialog({
   }
 
   async function createReservation() {
+    if (isWizard && !negotiatedValid) return;
     if (isWizard && (wizardStep !== 3 || !stayInputsValid || !roomsReady)) return;
     if (isWizard && (policiesLoading || policiesError || (cancellationPolicyId && !selectedCancellationPolicy))) return;
     if (createdOrder || submissionInFlightRef.current || submitting || pricePreviewLoading)
@@ -1781,15 +1805,22 @@ export function ManualReservationDialog({
             guestType: draft.guestType,
             notes: draft.notes.trim() || null,
           });
-      if (willRecordReceived && pricePreview) {
-        const fingerprint = JSON.stringify({ payload, amount: pricePreview.finalAmount, currency: pricePreview.currency,
+      if (isWizard && negotiatedEntries.length > 0 && pricePreview) {
+        payload.negotiatedPrices = negotiatedEntries.map(([index, value]) => ({ unitIndex: Number(index),
+          ...reviewUnits[Number(index)], originalAmount: roomPrices[Number(index)].finalAmount,
+          finalAmount: Number(value.amount), currency: pricePreview.currency, reason: value.reason.trim(), confirmed: value.confirmed }));
+        payload.reviewedRoomAmounts = roomPrices.map(price => price.finalAmount);
+      }
+      if ((willRecordReceived || negotiatedEntries.length > 0) && pricePreview) {
+        const fingerprint = JSON.stringify({ payload, amount: confirmationTotal, currency: pricePreview.currency,
           roomAmounts: roomPrices.map(price => price.finalAmount), method: receiptMethod, reference: receiptReference.trim() });
         if (receivedSubmission.current?.fingerprint !== fingerprint) receivedSubmission.current = {
           fingerprint, key: createUuid(), date: new Intl.DateTimeFormat("en-CA", {
             timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit",
           }).format(new Date()),
         };
-        payload.receivedPayment = { idempotencyKey: receivedSubmission.current.key, confirmedAmount: pricePreview.finalAmount,
+        if (!willRecordReceived) payload.idempotencyKey = receivedSubmission.current.key;
+        else payload.receivedPayment = { idempotencyKey: receivedSubmission.current.key, confirmedAmount: confirmationTotal!,
           currency: pricePreview.currency, method: receiptMethod, referenceNumber: receiptReference.trim() || null,
           paymentDate: receivedSubmission.current.date };
         payload.reviewedRoomAmounts = roomPrices.map(price => price.finalAmount);
@@ -1912,7 +1943,7 @@ export function ManualReservationDialog({
               onClick={() => wizardStep === 1 ? void checkWizardAvailability() : goToStep(3)}>
               {wizardStep === 1 ? "انتخاب اتاق‌ها" : "بررسی نهایی"}
             </KoochButton> : <KoochButton type="button" loading={submitting}
-              disabled={!stayInputsValid || !roomsReady || submitting || policiesLoading || !!policiesError || !!cancellationPolicyId && !selectedCancellationPolicy}
+              disabled={!stayInputsValid || !roomsReady || !negotiatedValid || submitting || policiesLoading || !!policiesError || !!cancellationPolicyId && !selectedCancellationPolicy}
               onClick={async () => {
                 if (wizardStep !== 3 || !stayInputsValid || !roomsReady) return;
                 try { await createReservation(); }
@@ -2574,10 +2605,30 @@ export function ManualReservationDialog({
             <ul aria-label="قیمت اتاق‌های انتخاب‌شده" className="divide-y divide-border rounded-lg border border-border">
               {selectedRoomNames.map((name, index) => <li key={draft.roomIds[index] ?? `${draft.roomTypeId}-${index}`} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
                 <span>{name}</span>
-                <strong>{roomPrices[index] ? formatCurrency(roomPrices[index].finalAmount, { currencyLabel: currencyLabel }) : "قیمت آماده نیست"}</strong>
+                <strong>{roomPrices[index] ? formatCurrency(finalRoomAmounts[index], { currencyLabel }) : "قیمت آماده نیست"}</strong>
+                {negotiatedEnabled && roomPrices[index] && <div className="grid w-full gap-2 sm:grid-cols-2">
+                  <KoochField label={`مبلغ نهایی توافقی — ${name}`} helperText={`قیمت محاسبه‌شده: ${formatCurrency(roomPrices[index].finalAmount, { currencyLabel })}؛ برای حفظ قیمت، خالی بگذارید.`}
+                    error={negotiatedValues[index]?.amount && !validNegotiatedAmount(negotiatedValues[index].amount) ? "مبلغ باید مثبت و حداکثر دارای دو رقم اعشار باشد." : undefined}>
+                    <KoochAmountInput currencyLabel={currencyLabel} disabled={submitting} value={negotiatedValues[index]?.amount ?? ""}
+                      onValueChange={amount => updateNegotiated(index, { amount })} />
+                  </KoochField>
+                  {negotiatedValues[index]?.amount !== undefined && negotiatedValues[index].amount !== "" && <>
+                    <KoochField label={`دلیل نرخ توافقی — ${name}`} required>
+                      <KoochTextarea rows={2} maxLength={100} disabled={submitting} value={negotiatedValues[index].reason}
+                        onChange={event => updateNegotiated(index, { reason: event.target.value })} />
+                    </KoochField>
+                    {negotiatedValues[index].confirmed ? <p role="status">نرخ توافقی تأیید شد.</p>
+                      : <KoochConfirmDialog title="تأیید نرخ توافقی" confirmText="تأیید مبلغ توافقی" cancelText="بازگشت" variant="warning"
+                        description={`مبلغ نهایی ${name}: ${formatCurrency(finalRoomAmounts[index], { currencyLabel })}. این مبلغ مبنای دریافت وجه خواهد بود.`}
+                        onConfirm={() => updateNegotiated(index, { confirmed: true })}
+                        trigger={<KoochButton type="button" size="sm" variant="outline"
+                          disabled={!validNegotiatedAmount(negotiatedValues[index].amount) || !negotiatedValues[index].reason.trim()}
+                          aria-label={`تأیید نرخ توافقی ${name}`}>تأیید نرخ توافقی</KoochButton>} />}
+                  </>}
+                </div>}
               </li>)}
             </ul>
-            <p className="flex flex-wrap justify-between gap-2 border-t border-border pt-3 font-bold"><span>مبلغ کل سفارش</span><span>{pricePreview ? formatCurrency(pricePreview.finalAmount, { currencyLabel: currencyLabel }) : "قیمت آماده نیست"}</span></p>
+            <p className="flex flex-wrap justify-between gap-2 border-t border-border pt-3 font-bold"><span>مبلغ کل سفارش</span><span>{confirmationTotal !== null ? formatCurrency(confirmationTotal, { currencyLabel }) : "قیمت آماده نیست"}</span></p>
             <div className="grid gap-2">
               <KoochField label="شرایط لغو" error={policiesError || undefined}>
                 <KoochSelect value={cancellationPolicyId} disabled={policiesLoading || submitting}

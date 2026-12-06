@@ -876,6 +876,9 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
           actions={
             <ManualReservationDialog
               context="admin"
+              canNegotiatePrice={propertyId => platformRole === "SuperAdmin" || Boolean(propertyMemberships?.some(membership =>
+                membership.propertyId === propertyId && membership.isActive && membership.membershipStatus === "Active" &&
+                membership.effectivePermissions.Bookings?.edit))}
               canRecordReceivedPayment={propertyId => canManageReservations && canManagePayments && (platformRole === "SuperAdmin" || Boolean(propertyMemberships?.some(membership =>
                 membership.propertyId === propertyId && membership.isActive && membership.membershipStatus === "Active" &&
                 membership.effectivePermissions.Bookings?.create)))}

@@ -45,6 +45,9 @@ public sealed class ReservationVoucherQueryService(
                 AdultCount = voucher.AdultCountSnapshot,
                 ChildCount = voucher.ChildCountSnapshot,
                 GrossAmount = voucher.GrossAmount,
+                HasNegotiatedPrice = dbContext.AuditLogs.Any(log => log.EntityType == nameof(Reservation) &&
+                    log.EntityId == voucher.ReservationId && log.Action == AuditAction.PriceChanged && log.Description != null &&
+                    log.Description.Contains("\"Kind\":\"ManualCreationNegotiatedPrice\"")),
                 CurrencyLabel = voucher.Reservation.CurrencyLabel,
                 Currency = voucher.Currency
             })
@@ -83,7 +86,7 @@ public sealed class ReservationVoucherQueryService(
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new KeyNotFoundException("Voucher not found.");
 
-    private static IQueryable<OwnerReservationVoucherResponse> FinancialProjection(
+    private IQueryable<OwnerReservationVoucherResponse> FinancialProjection(
         IQueryable<ReservationVoucher> vouchers, bool propertyFacing = false) =>
         vouchers.Select(voucher => new OwnerReservationVoucherResponse
             {
@@ -106,6 +109,9 @@ public sealed class ReservationVoucherQueryService(
                 AdultCount = voucher.AdultCountSnapshot,
                 ChildCount = voucher.ChildCountSnapshot,
                 GrossAmount = voucher.GrossAmount,
+                HasNegotiatedPrice = dbContext.AuditLogs.Any(log => log.EntityType == nameof(Reservation) &&
+                    log.EntityId == voucher.ReservationId && log.Action == AuditAction.PriceChanged && log.Description != null &&
+                    log.Description.Contains("\"Kind\":\"ManualCreationNegotiatedPrice\"")),
                 CurrencyLabel = voucher.Reservation.CurrencyLabel,
                 Currency = voucher.Currency,
                 CommissionRate = voucher.CommissionRate,
