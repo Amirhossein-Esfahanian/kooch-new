@@ -9,6 +9,46 @@ namespace Kooch.Api.Tests;
 
 public sealed partial class AdminManualBookingTests
 {
+    [Fact]
+    public async Task Occupancy_EvaluationClassifiesWithoutConsentButCannotAuthorizeCreation()
+    {
+        await using var h = await Setup();
+        var service = NegotiatedService(h);
+        var request = await OccupancyRequest(h);
+        request.UnitGuestAllocations = request.UnitGuestAllocations!.Select(unit => unit with {
+            ApproveOverride = false, Reason = null, OwnerGuestSafetyConfirmed = false }).ToArray();
+        var preview = ManualOccupancyTestData.Preview(request);
+        preview.EvaluateOccupancyOnly = true;
+        var evaluated = await service.PreviewManualBookingPriceAsync(preview, default, h.SuperAdmin);
+        Assert.Equal("Exceptional", evaluated.OccupancyEvaluation!.Status);
+        Assert.Equal(new[] { "Exceptional", "Normal" }, evaluated.OccupancyEvaluation.Units.Select(unit => unit.Status));
+        Assert.Equal(2, evaluated.OccupancyEvaluation.Units[0].MaxAdults);
+        Assert.Equal(3, evaluated.OccupancyEvaluation.Units[0].AdultCapacity);
+        Assert.Equal(1, evaluated.OccupancyEvaluation.Units[0].AdultEquivalentChildren);
+        Assert.Equal(450m, evaluated.FinalAmount);
+        Assert.Null(evaluated.OccupancyReviewHash);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(request, h.SuperAdmin));
+        Assert.Empty(await h.DbContext.Reservations.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Occupancy_EvaluationKeepsInvalidUnitsUnbookableAndRejectsOwner()
+    {
+        await using var h = await Setup();
+        var request = await OccupancyRequest(h);
+        request.Adults++;
+        request.UnitGuestAllocations = [request.UnitGuestAllocations![0] with { Adults = 4 }, request.UnitGuestAllocations[1]];
+        var preview = ManualOccupancyTestData.Preview(request);
+        preview.EvaluateOccupancyOnly = true;
+        var service = NegotiatedService(h);
+        var evaluated = await service.PreviewManualBookingPriceAsync(preview, default, h.SuperAdmin);
+        Assert.Equal("Invalid", evaluated.OccupancyEvaluation!.Status);
+        Assert.Equal("Invalid", evaluated.OccupancyEvaluation.Units[0].Status);
+        Assert.Null(evaluated.RoomPrices);
+        Assert.Null(evaluated.OccupancyReviewHash);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.PreviewManualBookingPriceAsync(preview, default, h.Owner));
+    }
+
     private static async Task<ReservationCreateRequest> OccupancyRequest(ReservationTestHarness h)
     {
         var type = await h.DbContext.RoomTypes.FindAsync(20);
@@ -124,6 +164,11 @@ public sealed partial class AdminManualBookingTests
         await ManualOccupancyTestData.Review(service, request, actor);
         access.PermissionMatrixJson = Matrix(false);
         await db.SaveChangesAsync();
+        var evaluationRequest = ManualOccupancyTestData.Preview(request);
+        evaluationRequest.EvaluateOccupancyOnly = true;
+        var deniedEvaluation = await service.PreviewManualBookingPriceAsync(evaluationRequest, default, actor);
+        Assert.Equal("Invalid", deniedEvaluation.OccupancyEvaluation!.Status);
+        Assert.Null(deniedEvaluation.OccupancyReviewHash);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.CreateAsync(request, actor));
         Assert.Empty(await db.Reservations.ToListAsync());
         access.PermissionMatrixJson = Matrix(true);

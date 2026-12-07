@@ -132,7 +132,7 @@ public class AdminReservationsController(
         CancellationToken cancellationToken)
     {
         await EnsurePropertyPermissionAsync(request.PropertyId, "bookings.create", cancellationToken);
-        return Ok(request.RoomCount == 1 && !request.ForManualCreation && request.UnitGuestAllocations is null
+        return Ok(request.RoomCount == 1 && !request.ForManualCreation && request.UnitGuestAllocations is null && !request.EvaluateOccupancyOnly
             ? await reservationPricingService.PreviewReservationPriceAsync(request, cancellationToken)
             : await reservationService.PreviewManualBookingPriceAsync(request, cancellationToken, GetCurrentUser()));
     }

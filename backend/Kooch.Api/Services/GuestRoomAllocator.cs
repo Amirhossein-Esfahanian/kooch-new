@@ -48,7 +48,8 @@ public static class GuestRoomAllocator
     // No API accepts overrideAuthorized; the manual server boundary resolves it from property authorization.
     internal static ManualGuestAllocationResult ValidateManualAllocation(ChildOccupancyRules rules,
         int totalAdults, IReadOnlyList<int> childAges, IReadOnlyList<GuestRoomTypeSelection> selections,
-        IReadOnlyList<ExplicitRoomGuestAllocation>? explicitAllocations = null, bool overrideAuthorized = false)
+        IReadOnlyList<ExplicitRoomGuestAllocation>? explicitAllocations = null, bool overrideAuthorized = false,
+        bool evaluationOnly = false)
     {
         if (totalAdults is < 1 or > 100 || childAges is null || childAges.Count > 100 ||
             childAges.Any(age => age is < 0 or > 17) || selections is null || selections.Count is < 1 or > 100 ||
@@ -81,7 +82,7 @@ public static class GuestRoomAllocator
         foreach (var unit in explicitAllocations.OrderBy(a => a.SelectedRoomIndex))
         {
             void Error(ManualAllocationFailure reason) => errors.Add(new(reason, unit.SelectedRoomIndex));
-            if (unit.ApproveOverride)
+            if (unit.ApproveOverride && !evaluationOnly)
             {
                 if (!overrideAuthorized) Error(ManualAllocationFailure.PermissionDenied);
                 if (!unit.OwnerGuestSafetyConfirmed) Error(ManualAllocationFailure.OverrideConfirmationRequired);
@@ -89,8 +90,8 @@ public static class GuestRoomAllocator
                     Error(ManualAllocationFailure.OverrideReasonRequired);
             }
             var occupancy = ChildOccupancyEvaluator.EvaluateManualUnit(rules, types[unit.SelectedRoomIndex].Capacity,
-                unit.Adults, unit.ChildAges, unit.ApproveOverride && overrideAuthorized && unit.OwnerGuestSafetyConfirmed &&
-                    !string.IsNullOrWhiteSpace(unit.Reason) && unit.Reason.Trim().Length <= 100);
+                unit.Adults, unit.ChildAges, overrideAuthorized && (evaluationOnly || unit.ApproveOverride && unit.OwnerGuestSafetyConfirmed &&
+                    !string.IsNullOrWhiteSpace(unit.Reason) && unit.Reason.Trim().Length <= 100));
             units.Add(new(unit.SelectedRoomIndex, occupancy));
             if (unit.Adults < 1) Error(ManualAllocationFailure.ActualAdultRequired);
             else if (occupancy.Status == OccupancyAllocationStatus.Invalid) Error(ManualAllocationFailure.CapacityExceeded);

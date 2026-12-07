@@ -30,7 +30,8 @@ internal static class ReservationOccupancyOverride
     internal static async Task<ManualGuestAllocationResult> ValidateAllocationAsync(KoochDbContext db,
         IPropertyAuthorizationService authorization, int propertyId, int actorUserId, int adults,
         IReadOnlyList<int> childAges, IReadOnlyList<int> selectedRoomTypeIds,
-        IReadOnlyList<ExplicitRoomGuestAllocation>? explicitAllocations = null, CancellationToken ct = default)
+        IReadOnlyList<ExplicitRoomGuestAllocation>? explicitAllocations = null, CancellationToken ct = default,
+        bool evaluationOnly = false)
     {
         if (!await IsAdminAsync(db, actorUserId, ct) ||
             !await authorization.HasPropertyPermissionAsync(actorUserId, propertyId, "bookings.create", ct))
@@ -48,9 +49,9 @@ internal static class ReservationOccupancyOverride
             property.MaxFreeChildren, property.ChildPrice, await resolver.GetGlobalDefaultsAsync(ct)));
         var selections = selectedRoomTypeIds.Select(id => types[id]).Select(t => new GuestRoomTypeSelection(t.Id,
             new(t.MaxAdults, t.MaxChildren, t.AllowExtraGuest, t.MaxExtraGuests), 1)).ToArray();
-        var authorized = explicitAllocations?.Any(a => a?.ApproveOverride == true) == true &&
+        var authorized = (evaluationOnly || explicitAllocations?.Any(a => a?.ApproveOverride == true) == true) &&
             await IsOverrideAuthorizedAsync(db, authorization, propertyId, actorUserId, ct);
-        return GuestRoomAllocator.ValidateManualAllocation(rules, adults, childAges, selections, explicitAllocations, authorized);
+        return GuestRoomAllocator.ValidateManualAllocation(rules, adults, childAges, selections, explicitAllocations, authorized, evaluationOnly);
     }
 
     internal static async Task EnsureAccessAsync(KoochDbContext db, IPropertyAuthorizationService authorization,

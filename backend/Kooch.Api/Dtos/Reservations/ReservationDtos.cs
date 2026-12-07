@@ -496,6 +496,7 @@ public class ReservationPaymentLinkResponse
 
 public class ReservationPricePreviewRequest : IValidatableObject
 {
+    public bool EvaluateOccupancyOnly { get; set; }
     public bool ForManualCreation { get; set; }
     public IReadOnlyList<ExplicitRoomGuestAllocation>? UnitGuestAllocations { get; set; }
     public IReadOnlyList<int> RoomIds { get; set; } = [];
@@ -537,6 +538,8 @@ public class ReservationPricePreviewRequest : IValidatableObject
 
 public class ReservationPricePreviewResponse
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ManualOccupancyEvaluation? OccupancyEvaluation { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OccupancyReviewHash { get; set; }
     // Only the Admin manual multi-room preview populates this, in allocation order.

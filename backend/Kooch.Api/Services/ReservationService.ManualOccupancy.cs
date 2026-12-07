@@ -7,6 +7,15 @@ namespace Kooch.Api.Services;
 
 public partial class ReservationService
 {
+    private static ManualOccupancyEvaluation MapOccupancyEvaluation(ManualGuestAllocationResult evaluation, IReadOnlyList<RoomType> types) =>
+        new(evaluation.Status.ToString(), evaluation.Units.Select(unit => {
+            var type = types[unit.SelectedRoomIndex];
+            var result = unit.Occupancy.StandardResult;
+            return new ManualOccupancyUnitEvaluation(unit.SelectedRoomIndex, type.Id, unit.Occupancy.Status.ToString(),
+                type.MaxAdults, type.MaxChildren, type.AllowExtraGuest, type.MaxExtraGuests,
+                result.AdultCapacity, result.ChildCapacity, result.FreeChildren, result.ChildRateChildren, result.AdultEquivalentChildren);
+        }).ToArray(), evaluation.Errors.Select(e => e.Reason.ToString()).Distinct().ToArray());
+
     private async Task<ManualGuestAllocationResult> ValidateControlledAllocationAsync(Property property,
         IReadOnlyList<RoomType> types, int adults, IReadOnlyList<int> ages,
         IReadOnlyList<ExplicitRoomGuestAllocation> units, int actorUserId, CancellationToken ct)
