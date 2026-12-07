@@ -24,6 +24,22 @@ const days: RoomPricingCalendarRoom["days"] = [
 ];
 
 describe("shared RoomType pricing calendar presentation", () => {
+  it("mutes past operator dates and prices without fading capacity or status indicators", () => {
+    render(<RoomPricingCalendar rooms={[{
+      id: 7, name: "Past room", days: [{ ...days[0], isPast: true, isHoliday: true }],
+    }]} startOffset={0} />);
+
+    const cell = screen.getByRole("group");
+    expect(cell.className).toContain("bg-muted");
+    expect(within(cell).getByText(days[0].dayLabel).className).toContain("text-muted-foreground");
+    const price = within(cell).getByText(days[0].priceLabel);
+    expect(price.className).toContain("text-muted-foreground");
+    expect(price.className).toContain("font-medium");
+    expect(cell.querySelector('[title]')?.className).toContain("--theme-success");
+    expect(cell.className).not.toContain("opacity-");
+    expect(cell.textContent).toContain("۲/۳");
+  });
+
   it("keeps Saturday-Friday headers, leading offset, price and inventory display", () => {
     render(<RoomPricingCalendar monthTitle="مهر ۱۴۰۵" rooms={[{ id: 7, name: "اتاق تست", days }]} startOffset={2} />);
 

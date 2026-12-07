@@ -516,7 +516,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
                                 {formatPrice(basePrice)}
                               </div>
                               <div
-                                className={`truncate text-[9px] leading-3 ${disabled ? "text-muted-foreground/70" : "text-muted-foreground"}`}
+                                className="truncate text-[9px] leading-3 text-muted-foreground"
                                 title="موجودی روز / ظرفیت کل"
                               >
                                 {inventoryLabel}

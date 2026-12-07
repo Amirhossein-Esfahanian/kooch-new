@@ -115,13 +115,13 @@ export function RoomPricingCalendar({
               ) : (
                 <>
                   <div className="flex items-start justify-between gap-0.5">
-                    <span className={`text-[11px] font-bold ${day.isHoliday ? "text-destructive" : ""}`}>{day.dayLabel}</span>
+                    <span className={`text-[11px] font-bold ${day.isPast ? "text-muted-foreground" : day.isHoliday ? "text-destructive" : ""}`}>{day.dayLabel}</span>
                     {day.status !== "Unavailable" && day.availableUnits > 0 && (
                       <span aria-hidden="true" className={`text-[10px] leading-none ${bookingIconClass}`} title={bookingLabel}>⚡</span>
                     )}
                   </div>
                   <div className="text-center">
-                    <div className="min-w-0 break-words text-[11px] font-bold leading-tight tabular-nums text-foreground">{day.priceLabel}</div>
+                    <div className={`min-w-0 break-words text-[11px] leading-tight tabular-nums ${day.isPast ? "font-medium text-muted-foreground" : "font-bold text-foreground"}`}>{day.priceLabel}</div>
                   </div>
                   <div className="text-left text-[9px] font-semibold leading-none tabular-nums text-muted-foreground">
                     {day.availabilityLabel ?? <>{persianNumber(day.availableUnits)}{day.totalInventory == null ? null : `/${persianNumber(day.totalInventory)}`}</>}
