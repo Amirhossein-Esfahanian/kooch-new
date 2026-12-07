@@ -15,6 +15,30 @@ public sealed class PropertyAuthorizationServiceTests
     private const int LegacyOnlyPropertyId = 303;
 
     [Fact]
+    public async Task OccupancyOverride_IsExplicitAdminOnlyAndPropertyScoped()
+    {
+        await using var db = await CreateContextAsync();
+        var service = new PropertyAccessService(db);
+        const string key = "bookings.override-occupancy";
+        Assert.False(await service.HasPropertyPermissionAsync(7, FirstPropertyId, key));
+        var membership = await db.UserPropertyAccesses.SingleAsync(a => a.Id == 106);
+        membership.PermissionMatrixJson = PropertyMatrix(("Bookings", new PermissionActionsDto { OverrideOccupancy = true }));
+        db.UserPermissions.Add(new UserPermission { UserId = 7, PermissionKey = PermissionKey.ManageReservations, IsAllowed = true });
+        await db.SaveChangesAsync();
+        Assert.True(await service.HasPropertyPermissionAsync(7, FirstPropertyId, key));
+        Assert.False(await service.HasPropertyPermissionAsync(7, OtherPropertyId, key));
+        Assert.Equal(new[] { FirstPropertyId }, await service.GetPropertyIdsWithPermissionAsync(7, key));
+        var owner = await db.UserPropertyAccesses.SingleAsync(a => a.Id == 100);
+        owner.PermissionMatrixJson = membership.PermissionMatrixJson;
+        await db.SaveChangesAsync();
+        Assert.False(await service.HasPropertyPermissionAsync(2, FirstPropertyId, key));
+        Assert.Empty(await service.GetPropertyIdsWithPermissionAsync(2, key));
+        Assert.True(await service.HasPropertyPermissionAsync(1, FirstPropertyId, key));
+        Assert.False(await service.HasPropertyPermissionAsync(1, FirstPropertyId, "rooms.override-occupancy"));
+        Assert.All(PropertyPermissionMatrixDefaults.CreateOwner().Values, a => Assert.False(a.OverrideOccupancy));
+    }
+
+    [Fact]
     public async Task Owner_ResolvesOnlyThroughCanonicalPropertyOwnerMembership()
     {
         await using var dbContext = await CreateContextAsync();

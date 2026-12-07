@@ -4217,6 +4217,10 @@ namespace Kooch.Api.Migrations
                         .HasMaxLength(170)
                         .HasColumnType("nvarchar(170)");
 
+                    b.Property<string>("OccupancyOverrideSnapshotJson")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.Property<DateTime?>("PaidAtUtc")
                         .HasColumnType("datetime2");
 

@@ -57,6 +57,11 @@ public class PropertyAccessService(KoochDbContext dbContext)
             return false;
         }
 
+        if (normalizedKey.Value.Action == "override-occupancy" && !await dbContext.Users.AsNoTracking()
+                .AnyAsync(user => user.Id == userId && user.IsActive &&
+                    (user.Role == UserRole.SuperAdmin || user.Role == UserRole.AdminAssistant), cancellationToken))
+            return false;
+
         var effective = await GetEffectivePropertyPermissionsAsync(userId, propertyId, cancellationToken);
         if (effective is null)
         {
@@ -91,6 +96,9 @@ public class PropertyAccessService(KoochDbContext dbContext)
         {
             return [];
         }
+
+        if (normalizedKey.Value.Action == "override-occupancy" &&
+            user.Role is not (UserRole.SuperAdmin or UserRole.AdminAssistant)) return [];
 
         if (user.Role == UserRole.SuperAdmin)
         {
@@ -368,7 +376,8 @@ public class PropertyAccessService(KoochDbContext dbContext)
             var matrix = JsonSerializer.Deserialize<PermissionMatrixDto>(value, JsonOptions);
             return matrix is not null &&
                    matrix.Count > 0 &&
-                   matrix.All(item => PropertyPermissionMatrixDefaults.Groups.Contains(item.Key) && item.Value is not null)
+                   matrix.All(item => PropertyPermissionMatrixDefaults.Groups.Contains(item.Key) && item.Value is not null &&
+                       (item.Key == "Bookings" || !item.Value.OverrideOccupancy))
                 ? matrix
                 : null;
         }
@@ -412,7 +421,7 @@ public class PropertyAccessService(KoochDbContext dbContext)
         };
 
     private static bool HasAnyAction(PermissionActionsDto actions) =>
-        actions.View || actions.Create || actions.Edit || actions.Delete || actions.Export;
+        actions.View || actions.Create || actions.Edit || actions.Delete || actions.Export || actions.OverrideOccupancy;
 
     private static bool HasAction(PermissionActionsDto actions, string action) =>
         action switch
@@ -422,6 +431,7 @@ public class PropertyAccessService(KoochDbContext dbContext)
             "edit" => actions.Edit,
             "delete" => actions.Delete,
             "export" => actions.Export,
+            "override-occupancy" => actions.OverrideOccupancy,
             _ => false
         };
 
@@ -459,7 +469,8 @@ public class PropertyAccessService(KoochDbContext dbContext)
             "reply" => "edit",
             _ => parts[1]
         };
-        return action is "view" or "create" or "edit" or "delete" or "export"
+        return action is "view" or "create" or "edit" or "delete" or "export" ||
+               (group == "Bookings" && action == "override-occupancy")
             ? (group, action)
             : null;
     }

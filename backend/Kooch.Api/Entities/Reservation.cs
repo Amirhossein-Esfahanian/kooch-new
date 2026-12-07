@@ -31,6 +31,7 @@ public class Reservation : BaseEntity
     public DateOnly CheckInDate { get; set; }
     public DateOnly CheckOutDate { get; set; }
     public int AdultCount { get; set; }
+    public string? OccupancyOverrideSnapshotJson { get; set; }
     public int ChildCount { get; set; }
     public decimal TotalPrice { get; set; }
     public decimal BaseAmount { get; set; }

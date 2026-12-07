@@ -59,7 +59,8 @@ public enum AuditAction
     ReviewReplySubmitted,
     ReviewReplyEdited,
     ReviewReplyApproved,
-    ReviewReplyRejected
+    ReviewReplyRejected,
+    ReservationOccupancyOverridden
 }
 public enum PermissionKey
 {

@@ -78,6 +78,7 @@ public class PermissionService(
             if (actions.Edit) keys.Add($"{groupKey}.edit");
             if (actions.Delete) keys.Add(groupKey == "bookings" ? "bookings.cancel" : $"{groupKey}.delete");
             if (actions.Export) keys.Add($"{groupKey}.export");
+            if (groupKey == "bookings" && actions.OverrideOccupancy) keys.Add("bookings.override-occupancy");
         }
         return keys;
     }

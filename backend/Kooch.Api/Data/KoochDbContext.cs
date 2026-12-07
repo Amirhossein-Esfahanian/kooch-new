@@ -457,7 +457,16 @@ public class KoochDbContext(DbContextOptions<KoochDbContext> options) : DbContex
                 (key is not null && (string.IsNullOrWhiteSpace(key) || fingerprint?.Length != 64)))
                 throw new InvalidOperationException("Reservation cancellation idempotency key and fingerprint must be a valid pair.");
 
+            if (entry.State == EntityState.Added && entry.Entity.OccupancyOverrideSnapshotJson is { } occupancySnapshot)
+            {
+                if (entry.Entity.Source != ReservationSource.AdminCreated || occupancySnapshot.Length > 4000)
+                    throw new InvalidOperationException("Occupancy override snapshots require a new manual reservation.");
+                Kooch.Api.Services.ReservationOccupancyOverride.Validate(
+                    Kooch.Api.Services.ReservationOccupancyOverride.Read(occupancySnapshot));
+            }
             if (entry.State != EntityState.Modified) continue;
+            if (entry.Property(r => r.OccupancyOverrideSnapshotJson).IsModified)
+                throw new InvalidOperationException("Reservation occupancy override snapshots are immutable after creation.");
             if (entry.Property(reservation => reservation.CurrencyLabel).IsModified)
                 throw new InvalidOperationException("Reservation currency display titles are immutable after creation.");
             if (entry.Property(r => r.CancellationPolicyNameSnapshot).IsModified ||
@@ -1705,6 +1714,7 @@ public class KoochDbContext(DbContextOptions<KoochDbContext> options) : DbContex
                 "CK_Reservations_TravelerSnapshot",
                 "([TravelerSnapshotKind] IS NULL AND [TravelerFirstNameSnapshot] IS NULL AND [TravelerLastNameSnapshot] IS NULL AND [TravelerMobileSnapshot] IS NULL AND [TravelerEmailSnapshot] IS NULL AND [TravelerNationalCodeSnapshot] IS NULL AND [TravelerSnapshotCapturedAtUtc] IS NULL) OR ([TravelerSnapshotKind] IS NOT NULL AND [TravelerSnapshotKind] IN (1, 2) AND [TravelerSnapshotCapturedAtUtc] IS NOT NULL AND [TravelerFirstNameSnapshot] IS NOT NULL AND LEN(LTRIM(RTRIM([TravelerFirstNameSnapshot]))) > 0 AND [TravelerLastNameSnapshot] IS NOT NULL AND LEN(LTRIM(RTRIM([TravelerLastNameSnapshot]))) > 0)"));
             entity.Property(reservation => reservation.RatePlanNameSnapshot).HasMaxLength(150);
+            entity.Property(reservation => reservation.OccupancyOverrideSnapshotJson).HasMaxLength(4000);
             entity.Property(r => r.CancellationPolicyNameSnapshot).HasMaxLength(150);
             entity.Property(r => r.CancellationPolicyDescriptionSnapshot).HasMaxLength(3000);
             entity.Property(r => r.CancellationPenaltyPercentageSnapshot).HasPrecision(5, 2);

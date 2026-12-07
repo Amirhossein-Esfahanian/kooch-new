@@ -647,6 +647,7 @@ public class PropertyUserService(
                 groupKey == "bookings" ? "bookings.cancel" : $"{groupKey}.delete",
                 actions.Delete);
             yield return ($"{groupKey}.export", actions.Export);
+            if (groupKey == "bookings") yield return ("bookings.override-occupancy", actions.OverrideOccupancy);
         }
     }
 
@@ -686,7 +687,8 @@ public class PropertyUserService(
                 Create = actions.Create,
                 Edit = actions.Edit,
                 Delete = actions.Delete,
-                Export = actions.Export
+                Export = actions.Export,
+                OverrideOccupancy = group == "Bookings" && actions.OverrideOccupancy
             };
         }
         return normalized;

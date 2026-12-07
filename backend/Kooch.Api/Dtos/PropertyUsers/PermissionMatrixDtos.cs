@@ -10,6 +10,8 @@ public class PermissionActionsDto
     public bool Edit { get; set; }
     public bool Delete { get; set; }
     public bool Export { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OverrideOccupancy { get; set; }
 }
 
 public class PermissionMatrixDto : Dictionary<string, PermissionActionsDto>
