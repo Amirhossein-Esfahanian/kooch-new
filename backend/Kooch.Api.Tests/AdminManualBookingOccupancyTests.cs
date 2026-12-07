@@ -10,6 +10,71 @@ namespace Kooch.Api.Tests;
 public sealed partial class AdminManualBookingTests
 {
     [Fact]
+    public async Task Occupancy_ChangedValidAllocationRequiresRenewedReview_ThenCreatesUpdatedUnits()
+    {
+        await using var h = await Setup();
+        var service = NegotiatedService(h);
+        var request = await OccupancyRequest(h);
+        var original = await ManualOccupancyTestData.Review(service, request, h.SuperAdmin);
+        request.UnitGuestAllocations = [new(0, 20, 1, [13]), new(1, 20, 4, [8], true, "هماهنگی جدید", true)];
+
+        await Assert.ThrowsAsync<ManualBookingReviewChangedException>(() => service.CreateAsync(request, h.SuperAdmin));
+        Assert.Empty(await h.DbContext.BookingSessions.ToListAsync());
+        Assert.Empty(await h.DbContext.Reservations.ToListAsync());
+        Assert.Empty(await h.DbContext.AuditLogs.ToListAsync());
+
+        var reviewed = await ManualOccupancyTestData.Review(service, request, h.SuperAdmin);
+        Assert.NotEqual(original.OccupancyReviewHash, reviewed.OccupancyReviewHash);
+        Assert.Equal(new[] { "Normal", "Exceptional" }, reviewed.OccupancyEvaluation!.Units.Select(unit => unit.Status));
+        var result = await service.CreateAsync(request, h.SuperAdmin);
+        Assert.Equal(reviewed.FinalAmount, result.TotalAmount);
+        var rows = await h.DbContext.Reservations.OrderBy(row => row.Id).ToListAsync();
+        Assert.Equal(new[] { 1, 4 }, rows.Select(row => row.AdultCount));
+        Assert.Equal(new[] { 1, 1 }, rows.Select(row => row.ChildCount));
+        Assert.Null(rows[0].OccupancyOverrideSnapshotJson);
+        Assert.Equal(4, ReservationOccupancyOverride.Read(rows[1].OccupancyOverrideSnapshotJson!).Adults);
+        Assert.Equal(result.TotalAmount, rows.Sum(row => row.FinalAmount));
+    }
+
+    [Theory]
+    [InlineData("two-extra")]
+    [InlineData("unavailable-night")]
+    public async Task Occupancy_FinalCreationRejectsExcessOrUnavailableNight_WithoutWrites(string failure)
+    {
+        await using var h = await Setup();
+        var service = NegotiatedService(h);
+        var request = await OccupancyRequest(h);
+        await ManualOccupancyTestData.Review(service, request, h.SuperAdmin);
+        if (failure == "two-extra")
+        {
+            request.Adults++;
+            request.UnitGuestAllocations = [request.UnitGuestAllocations![0] with { Adults = 4 }, request.UnitGuestAllocations[1]];
+        }
+        else
+        {
+            var night = await h.DbContext.Availabilities.SingleAsync(row => row.RoomTypeId == 20 && row.Date == h.CheckIn);
+            night.AvailableCount = 0;
+            night.Status = AvailabilityStatus.Unavailable;
+            await h.DbContext.SaveChangesAsync();
+        }
+        var inventory = await h.DbContext.Availabilities.OrderBy(row => row.Date)
+            .Select(row => new { row.Date, row.AvailableCount, row.Status }).ToListAsync();
+        if (failure == "two-extra")
+            await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(request, h.SuperAdmin));
+        else
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateAsync(request, h.SuperAdmin));
+        Assert.Empty(await h.DbContext.BookingSessions.ToListAsync());
+        Assert.Empty(await h.DbContext.Reservations.ToListAsync());
+        Assert.Empty(await h.DbContext.Payments.ToListAsync());
+        Assert.Empty(await h.DbContext.PaymentItems.ToListAsync());
+        Assert.Empty(await h.DbContext.AuditLogs.ToListAsync());
+        Assert.Empty(await h.DbContext.ReservationFinancialSnapshots.ToListAsync());
+        Assert.Empty(await h.DbContext.ReservationVouchers.ToListAsync());
+        Assert.Equal(inventory, await h.DbContext.Availabilities.OrderBy(row => row.Date)
+            .Select(row => new { row.Date, row.AvailableCount, row.Status }).ToListAsync());
+    }
+
+    [Fact]
     public async Task Occupancy_DetailsUseSavedLimitsAndRedactInternalMetadataByAudience()
     {
         await using var h = await Setup();
