@@ -1,0 +1,12 @@
+.animated { interpolate-size: allow-keywords; }
+@supports (interpolate-size: allow-keywords) and (transition-behavior: allow-discrete) {
+  .animated::details-content {
+    height: 0;
+    overflow: clip;
+    transition: height 220ms ease-out, content-visibility 220ms allow-discrete;
+  }
+  .animated[open]::details-content { height: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animated::details-content { transition: none; }
+}

@@ -891,7 +891,7 @@ it("limits mixed type counters by inventory and the shared requested total and s
   expect(screen.getByText("۰ از ۳ اتاق انتخاب شده")).toBeTruthy();
 });
 
-it("books TypeBased quantities without physical room IDs and keeps mixed missing-price feedback visible", async () => {
+it("books TypeBased quantities without physical room IDs without a top warning for mixed availability", async () => {
   const original = mocks.api.getMockImplementation()!;
   mocks.api.mockImplementation((path: string, ...args: unknown[]) => path.includes("available-rooms")
     ? Promise.resolve({ options: [{ roomTypeId: 20, name: "سوئیت تعدادی", inventoryMode: "TypeBasedInventory",
@@ -900,7 +900,7 @@ it("books TypeBased quantities without physical room IDs and keeps mixed missing
   await openStay();
   fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
   await screen.findByRole("region", { name: "اتاق‌های موجود" });
-  expect(screen.getByText(/قیمت معتبر برای شب‌های/).textContent).toContain("۲۰۳۵-۰۲-۰۲");
+  expect(screen.queryByText("گزینه‌های غیرقابل رزرو")).toBeNull();
   expect(screen.queryByRole("button", { name: /^اتاق/ })).toBeNull();
   await selectType("سوئیت تعدادی");
   fireEvent.click(screen.getByRole("button", { name: "افزایش تعداد سوئیت تعدادی" }));
@@ -1006,6 +1006,8 @@ it("keeps room rules collapsed per selected room, essential child warnings visib
   }
   expect(screen.queryByText("قانون اعمال‌شده کودک")).toBeNull();
   expect(screen.getAllByRole("heading", { name: "خلاصه قیمت" })).toHaveLength(1);
+  expect(within(selected).queryByRole("heading", { name: "خلاصه قیمت" })).toBeNull();
+  expect(selected.parentElement?.nextElementSibling?.textContent).toContain("خلاصه قیمت");
   expect(screen.queryByRole("list", { name: "خلاصه تخصیص اتاق‌ها" })).toBeNull();
   expect(screen.getByText("۳ از ۳ اتاق انتخاب شده")).toBeTruthy();
   fireEvent.click(details[0].querySelector("summary")!);

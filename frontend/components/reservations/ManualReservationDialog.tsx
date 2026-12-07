@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createUuid } from "@/lib/uuid";
+import disclosureStyles from "@/components/KoochDisclosure.module.css";
 import Link from "next/link";
 import { toast } from "sonner";
 import { KoochAlert } from "@/components/KoochAlert";
@@ -1820,7 +1821,7 @@ export function ManualReservationDialog({
         {rules.halfPriceChildMinAge == null && <p>{summary.freeChildText}</p>}
         {(rules.halfPriceChildMinAge == null || rules.halfPriceChildMaxAge == null) && <p>{summary.childPricingText}</p>}
       </div>}
-      <details>
+      <details className={disclosureStyles.animated}>
         <summary className="min-h-11 cursor-pointer rounded py-2 font-semibold text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9">قوانین اتاق</summary>
         <div className="grid gap-1 pt-1">
           <p>{summary.source}</p>
@@ -1836,7 +1837,7 @@ export function ManualReservationDialog({
   const priceSummary = showRooms && (!isWizard || selectedRoomCount > 0) && <KoochCard className="grid min-w-0 gap-3" padding="sm" variant="elevated">
     <h3 className="text-sm font-bold text-foreground">خلاصه قیمت</h3>
     {pricePreviewLoading ? <p className="text-sm font-semibold text-muted-foreground">در حال آماده‌سازی و محاسبه قیمت...</p>
-      : pricePreview ? <div className={isWizard ? "grid gap-2 text-sm" : "grid gap-3 text-sm md:grid-cols-3"}>
+      : pricePreview ? <div className={isWizard ? "grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3" : "grid gap-3 text-sm md:grid-cols-3"}>
         <span>تعداد شب: {new Intl.NumberFormat("fa-IR").format(pricePreview.nightsCount)}</span>
         <span>تعداد اتاق: {new Intl.NumberFormat("fa-IR").format(pricePreview.roomCount)}</span>
         <span>قیمت پایه: {formatCurrency(pricePreview.baseAmount, { currencyLabel: previewCurrencyLabel })}</span>
@@ -1972,7 +1973,7 @@ export function ManualReservationDialog({
               {["اطلاعات اقامت و مهمانان", "اتاق‌های قابل رزرو", "بررسی و ثبت سفارش"][wizardStep - 1]}
             </h3>
             {submissionError && <KoochAlert title="ثبت سفارش انجام نشد" variant="destructive">{submissionError}</KoochAlert>}
-            {wizardStep < 3 && excludedOptions.length > 0 && <KoochAlert title="گزینه‌های غیرقابل رزرو" variant="warning">
+            {wizardStep < 3 && manualOptions.length === 0 && excludedOptions.length > 0 && <KoochAlert title="گزینه‌های غیرقابل رزرو" variant="warning">
               <ul className="grid gap-2">
                 {excludedOptions.map(option => <li key={option.roomTypeId}>
                   <strong>{option.name}: </strong>
@@ -2208,7 +2209,8 @@ export function ManualReservationDialog({
                 </div>}
 
                 {showRooms && <div className={isEditMode ? "grid gap-3" : "grid gap-3 md:col-span-2"} data-edit-room-field={isEditMode || undefined} aria-busy={loadingRooms}>
-                  {isWizard && <div className={styles.roomColumns}>
+                  {isWizard && <>
+                  <div className={styles.roomColumns}>
                     <section className={styles.availableRooms} aria-label="اتاق‌های موجود">
                     {manualOptions.some(option => option.inventoryMode === "TypeBasedInventory") && <KoochField label="نوع اتاق">
                       <KoochMultiSelect
@@ -2302,9 +2304,10 @@ export function ManualReservationDialog({
                         </div>
                         {roomPolicyDetails(rooms.find(room => String(room.roomId) === id)?.roomTypeId)}
                       </div>)}
-                      {priceSummary}
                     </section>
-                  </div>}
+                  </div>
+                  {priceSummary}
+                  </>}
                   {!isEditMode && !isWizard && <>
                     {!selectedPropertyId || !hasValidDateRange ? <p role="status" className="text-sm text-muted-foreground">ابتدا اقامتگاه و بازهٔ معتبر اقامت را انتخاب کنید.</p>
                       : loadingRooms ? <p role="status" className="text-sm text-muted-foreground">در حال دریافت اتاق‌های موجود…</p>
