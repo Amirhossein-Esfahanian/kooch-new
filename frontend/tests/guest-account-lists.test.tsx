@@ -28,6 +28,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
 const reservation: AccountReservation = {
+  bookingSessionId: 9, source: "Website",
   reservationId: 37, reservationNumber: "R/37", propertyName: "سرای باغ", roomTypeName: "اتاق دو تخته", roomName: "اتاق انار",
   checkInDate: "2030-11-09", checkOutDate: "2030-11-10", nightsCount: 1, adults: 2, children: 0, roomCount: 1,
   totalPrice: 900, finalAmount: 800, paidAmount: 300, remainingAmount: 500, currency: "IRR", status: "Confirmed",
@@ -50,6 +51,23 @@ it("does not offer a voucher when none is issued", async () => {
   await screen.findByRole("region", { name: "فهرست رزروها" });
   await waitFor(() => expect(mocks.voucher).toHaveBeenCalled());
   expect(screen.queryByRole("link", { name: /مشاهده ووچر/ })).toBeNull();
+});
+
+it("reuses the real property cover and fallback while keeping voucher and details distinct", async () => {
+  mocks.reservations.mockResolvedValue({ items: [{ ...reservation,
+    propertyCoverImageUrl: "/uploads/property-cover.webp", propertySlug: "garden",
+  }], totalPages: 1 });
+  mocks.voucher.mockResolvedValue({ voucherNumber: "V-37" });
+  render(<GuestReservationsList />);
+  const photo = await screen.findByRole("img", { name: "تصویر سرای باغ" });
+  expect(photo.getAttribute("src")).toContain("property-cover.webp");
+  expect(screen.getByRole("link", { name: "سرای باغ" }).getAttribute("href")).toBe("/properties/garden");
+  const voucher = await screen.findByRole("link", { name: "مشاهده ووچر رزرو R/37" });
+  expect(voucher.className).toContain("paymentLink");
+  expect(screen.getByRole("link", { name: "جزئیات" }).className).toContain("detailLink");
+  fireEvent.error(photo);
+  expect(await screen.findByText("تصویر در دسترس نیست")).toBeTruthy();
+  expect(mocks.reservations).toHaveBeenCalledTimes(1);
 });
 
 it("keeps voucher failures distinct and retries the same guest-scoped action", async () => {

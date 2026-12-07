@@ -9,6 +9,7 @@ import { KoochCard } from "@/components/KoochCard";
 import { GuestBookingListSkeleton } from "./GuestBookingListSkeleton";
 import { GuestVoucherAction } from "@/components/reservations/vouchers/GuestVoucherAction";
 import { GuestReservationPaymentAction } from "./GuestReservationPaymentAction";
+import { PropertyPhoto } from "@/components/booking/PropertyPhoto";
 import styles from "./GuestBookingLists.module.css";
 import {
   type AccountReservation,
@@ -133,20 +134,28 @@ export function GuestReservationsList({ page: controlledPage, onPageChange }: Gu
           {reservations.map(reservation => {
             const eligible = isPaymentEligible(reservation);
             const reservationCurrencyLabel = reservation.currencyLabel || currencyLabel;
-            return <KoochCard key={reservation.reservationId} className={styles.card}>
+            return <KoochCard key={reservation.reservationId} className={`${styles.card} ${styles.reservationCard}`}>
               <div className={styles.cardHeader}>
+                <div className={styles.propertyThumbnail}>
+                  <PropertyPhoto sources={[reservation.propertyCoverImageUrl]} alt={`تصویر ${reservation.propertyName}`}
+                    width={112} height={96} sizes="(max-width: 479px) 80px, 112px" className={styles.reservationPhoto} />
+                </div>
                 <div className={styles.identity}>
-                  <p className={styles.reference}>شماره رزرو <bdi dir="ltr">{reservation.reservationNumber}</bdi></p>
-                  <h2>{reservation.propertyName}</h2>
+                  <h2>{reservation.propertySlug
+                    ? <Link href={`/properties/${encodeURIComponent(reservation.propertySlug)}`}>{reservation.propertyName}</Link>
+                    : reservation.propertyName}</h2>
                   <p>{reservation.roomName || reservation.roomTypeName}</p>
+                  <p className={styles.reference}>شماره رزرو <bdi dir="ltr">{reservation.reservationNumber}</bdi></p>
                 </div>
                 <KoochBadge variant={statusVariant(reservation.status)}>
                   {statusLabels[reservation.status] ?? reservation.status}
                 </KoochBadge>
               </div>
-              <dl className={styles.facts}>
+              <dl className={styles.stayDates}>
                 <div><dt>ورود</dt><dd><time dateTime={reservation.checkInDate}>{formatDate(reservation.checkInDate)}</time></dd></div>
                 <div><dt>خروج</dt><dd><time dateTime={reservation.checkOutDate}>{formatDate(reservation.checkOutDate)}</time></dd></div>
+              </dl>
+              <dl className={styles.reservationAmounts}>
                 <div><dt>مبلغ کل ({reservationCurrencyLabel})</dt><dd>{formatCurrency(reservation.finalAmount ?? reservation.totalPrice, { showCurrency: false })}</dd></div>
                 <div><dt>باقی‌مانده ({reservationCurrencyLabel})</dt><dd>{formatCurrency(reservation.remainingAmount, { showCurrency: false })}</dd></div>
               </dl>
@@ -156,11 +165,11 @@ export function GuestReservationsList({ page: controlledPage, onPageChange }: Gu
                   <ReservationPaymentCountdown onExpired={loadReservations} reservation={reservation} />
                 </div>}
                 <div className={styles.actions}>
-                  <Link className={styles.detailLink} href={`/account/reservations/${encodeURIComponent(reservation.reservationNumber)}`}>جزئیات</Link>
-                  <GuestVoucherAction compact reservationNumber={reservation.reservationNumber} className={styles.detailLink} />
                   {eligible && (reservation.bookingSessionId && reservation.source !== "AdminCreated"
                     ? <Link className={styles.paymentLink} href={`/account/reservations/${encodeURIComponent(reservation.reservationNumber)}`}>پرداخت</Link>
                     : <GuestReservationPaymentAction key={reservation.reservationNumber} compact reservationNumber={reservation.reservationNumber} />)}
+                  <GuestVoucherAction compact reservationNumber={reservation.reservationNumber} className={eligible ? styles.detailLink : styles.paymentLink} />
+                  <Link className={styles.detailLink} href={`/account/reservations/${encodeURIComponent(reservation.reservationNumber)}`}>جزئیات</Link>
                 </div>
               </div>
             </KoochCard>;
