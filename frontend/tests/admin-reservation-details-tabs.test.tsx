@@ -25,6 +25,24 @@ function show(props: Partial<ComponentProps<typeof ReservationDetailsDialog>> = 
 function tab(name: string) { fireEvent.click(screen.getByRole("tab", { name })); }
 
 describe("Admin reservation details tabbed page", () => {
+  it("closes more actions outside and on selection while preserving cancellation confirmation", async () => {
+    const cancel = vi.fn();
+    show({ onCancel: cancel });
+    const trigger = screen.getByText("اقدامات بیشتر", { selector: "summary" });
+    const menu = trigger.closest("details")!;
+    fireEvent.click(trigger);
+    fireEvent.pointerDown(screen.getByRole("heading", { level: 1 }));
+    expect(menu.open).toBe(false);
+    fireEvent.click(trigger);
+    const action = screen.getByRole("button", { name: "لغو رزرو" });
+    fireEvent.pointerDown(action);
+    expect(menu.open).toBe(true);
+    fireEvent.click(action);
+    expect(menu.open).toBe(false);
+    expect(await screen.findByRole("dialog", { name: /لغو رزرو/ })).toBeTruthy();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
   it("keeps the existing more-actions disclosure with a shared chevron and Escape focus return", () => {
     show({ onCancel: vi.fn() });
     const trigger = screen.getByText("اقدامات بیشتر", { selector: "summary" });
@@ -309,7 +327,7 @@ describe("Admin reservation details tabbed page", () => {
     const dialog = await screen.findByRole("dialog", { name: "لغو رزرو R-TEST-37" });
     expect(within(dialog).getByRole("region", { name: "خلاصه رزرو" })).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "انصراف" }));
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await waitFor(() => expect(document.activeElement).toBe(more));
     expect(cancel).not.toHaveBeenCalled(); expect(support).not.toHaveBeenCalled();
     fireEvent.keyDown(more, { key: "Escape" });
     expect(more.closest("details")?.open).toBe(false);

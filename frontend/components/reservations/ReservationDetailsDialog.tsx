@@ -1691,6 +1691,18 @@ export function ReservationDetailsDialog({
         ];
   const [cancellationOpen, setCancellationOpen] = useState(false);
   const cancellationTriggerRef = useRef<HTMLButtonElement>(null);
+  const moreActionsRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!open || presentation !== "page") return;
+    const closeOutside = (event: PointerEvent) => {
+      const menu = moreActionsRef.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) {
+        menu.open = false;
+      }
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [open, presentation]);
   const [supportRequestOpen, setSupportRequestOpen] = useState(false);
   const [rejectRequestOpen, setRejectRequestOpen] = useState(false);
   const [rejectRequestNote, setRejectRequestNote] = useState("");
@@ -1891,10 +1903,10 @@ export function ReservationDetailsDialog({
         ? "primary" : text.variant === "destructive" ? "destructive" : "outline"}>{text.label}</KoochButton>} />;
   }
   const cancelAction = reservation && canCancel && (presentation === "page" || !pendingCancellationRequest) &&
-    <KoochButton ref={cancellationTriggerRef} onClick={() => setCancellationOpen(true)} variant="destructive">لغو رزرو</KoochButton>;
+    <KoochButton ref={cancellationTriggerRef} onClick={() => setCancellationOpen(true)} variant={presentation === "page" ? "ghost" : "destructive"} className={presentation === "page" ? detailsStyles.destructiveMenuRow : undefined}>لغو رزرو</KoochButton>;
   const requestAction = reservation && canCreateCancellationRequest &&
     (presentation === "page" || !reservation.cancellationRequest) &&
-    <KoochButton onClick={() => setSupportRequestOpen(true)} variant={presentation === "page" ? "destructive" : "outline"}>ثبت درخواست لغو از طرف مهمان</KoochButton>;
+    <KoochButton onClick={() => setSupportRequestOpen(true)} variant={presentation === "page" ? "ghost" : "outline"} className={presentation === "page" ? detailsStyles.destructiveMenuRow : undefined}>ثبت درخواست لغو از طرف مهمان</KoochButton>;
   const refundAction = reservation && canRefund &&
     <KoochButton onClick={() => setRefundOpen(true)} variant={presentation === "page" ? "destructive" : "outline"}>ثبت بازپرداخت</KoochButton>;
   const primaryAction = primaryKind === "prepare" ? prepareAction :
@@ -2370,14 +2382,20 @@ export function ReservationDetailsDialog({
           </div>
           <div className={detailsStyles.headerActions}>
             {primaryAction}
-            {(cancelAction || requestAction || siblingPreparationAction) && <details className={detailsStyles.moreActions} onKeyDown={event => {
+            {(cancelAction || requestAction || siblingPreparationAction) && <details ref={moreActionsRef} className={detailsStyles.moreActions} onKeyDown={event => {
               if (event.key === "Escape") {
                 event.preventDefault(); event.currentTarget.open = false;
                 event.currentTarget.querySelector("summary")?.focus();
               }
             }}>
               <summary>اقدامات بیشتر<KoochDropdownChevron open={false} /></summary>
-              <div className={detailsStyles.moreActionsPanel} role="group" aria-label="اقدامات بیشتر">{siblingPreparationAction}{requestAction}{cancelAction}</div>
+              <div className={detailsStyles.moreActionsPanel} role="group" aria-label="اقدامات بیشتر" onClick={event => {
+                const menu = moreActionsRef.current;
+                if (menu && event.target instanceof Element && event.target.closest("button") && menu.contains(event.target)) {
+                  menu.open = false;
+                  menu.querySelector("summary")?.focus();
+                }
+              }}>{siblingPreparationAction}{requestAction}{cancelAction}</div>
             </details>}
           </div>
         </> : <h1>جزئیات رزرو</h1>}

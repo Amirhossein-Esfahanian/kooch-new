@@ -15,8 +15,10 @@
 .moreActions summary::-webkit-details-marker { display: none; }
 .moreActions summary:hover { background: var(--muted); }
 .moreActions summary:focus-visible, .tabs button:focus-visible, .panel:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
-.moreActionsPanel { position: absolute; inset-inline-end: 0; top: calc(100% + .5rem); z-index: 20; width: max-content; max-width: min(20rem, calc(100vw - 3rem)); display: grid; gap: .75rem; padding: .75rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--popover); color: var(--popover-foreground); box-shadow: 0 .5rem 1.5rem color-mix(in srgb, var(--foreground) 12%, transparent); }
-.moreActionsPanel > button { white-space: normal; }
+.moreActionsPanel { position: absolute; inset-inline-end: 0; top: calc(100% + .5rem); z-index: 20; width: max-content; max-width: min(20rem, calc(100vw - 3rem)); display: grid; gap: .125rem; padding: .25rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--popover); color: var(--popover-foreground); box-shadow: 0 .5rem 1.5rem color-mix(in srgb, var(--foreground) 12%, transparent); }
+.moreActionsPanel > button { width: 100%; justify-content: flex-start; min-height: 2.75rem; white-space: normal; border: 0; background: transparent; padding: .5rem .75rem; font-size: .8125rem; box-shadow: none; }
+.moreActionsPanel > button:hover { background: var(--muted); }
+.moreActionsPanel > .destructiveMenuRow { color: var(--destructive); }
 .moreActionsPanel > button + button { border-block-start-width: 1px; margin-block-start: .25rem; }
 .tabs { display: flex; justify-content: flex-start; gap: .25rem; min-width: 0; max-width: 100%; overflow-x: auto; border-block-end: 1px solid var(--border); scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .tabs button { position: relative; flex: 0 0 auto; min-height: 2.75rem; padding: .75rem 1rem; white-space: nowrap; font-size: .875rem; font-weight: 600; color: var(--muted-foreground); }
