@@ -1,0 +1,52 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Kooch.Api.Dtos.Reservations;
+using Kooch.Api.Entities;
+
+namespace Kooch.Api.Services;
+
+public partial class ReservationService
+{
+    private async Task<ManualGuestAllocationResult> ValidateControlledAllocationAsync(Property property,
+        IReadOnlyList<RoomType> types, int adults, IReadOnlyList<int> ages,
+        IReadOnlyList<ExplicitRoomGuestAllocation> units, int actorUserId, CancellationToken ct)
+    {
+        var result = await ReservationOccupancyOverride.ValidateAllocationAsync(dbContext, propertyAuthorizationService,
+            property.Id, actorUserId, adults, ages, types.Select(t => t.Id).ToArray(), units, ct);
+        if (result.Errors.Any(e => e.Reason == ManualAllocationFailure.PermissionDenied))
+            throw new UnauthorizedAccessException("مجوز استثنای ظرفیت این اقامتگاه را ندارید.");
+        if (!result.IsValid)
+            throw new ArgumentException($"تخصیص مهمانان یا تأیید استثنای ظرفیت معتبر نیست: {JsonSerializer.Serialize(result.Errors)}");
+        return result;
+    }
+
+    private Task<ReservationPricePreviewResponse> PriceManualUnitAsync(ReservationPricePreviewRequest request,
+        bool exceptional, CancellationToken ct) => exceptional
+        ? pricingService.PreviewManualOccupancyReferenceAsync(request, ct)
+        : pricingService.PreviewManualCreationPriceAsync(request, ct);
+
+    private async Task<string> ControlledReviewHashAsync(Property property, DateOnly checkIn, DateOnly checkOut,
+        IReadOnlyList<(int RoomTypeId, int? RoomId)> identities, IReadOnlyList<RoomType> types,
+        IReadOnlyList<ExplicitRoomGuestAllocation> units, ManualGuestAllocationResult validation,
+        IReadOnlyList<ReservationPricePreviewResponse> prices, CancellationToken ct)
+    {
+        var resolver = new ChildPricingRuleResolver(dbContext);
+        var childRules = resolver.Resolve(property.FreeChildAgeLimit, property.MaxFreeChildren,
+            property.ChildPrice, await resolver.GetGlobalDefaultsAsync(ct));
+        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Version = 1, property.Id, CheckIn = checkIn, CheckOut = checkOut,
+            CurrencyLabel = await BookingCurrencyLabel.ReadAsync(dbContext, ct), ChildRules = childRules,
+            Units = units.OrderBy(u => u.SelectedRoomIndex).Select(u => new {
+                u.SelectedRoomIndex, identities[u.SelectedRoomIndex].RoomTypeId, identities[u.SelectedRoomIndex].RoomId,
+                u.Adults, u.ChildAges, u.ApproveOverride, Reason = u.Reason?.Trim(), u.OwnerGuestSafetyConfirmed,
+                Limits = new RoomTypeOccupancyCapacity(types[u.SelectedRoomIndex].MaxAdults, types[u.SelectedRoomIndex].MaxChildren,
+                    types[u.SelectedRoomIndex].AllowExtraGuest, types[u.SelectedRoomIndex].MaxExtraGuests),
+                validation.Units[u.SelectedRoomIndex].Occupancy.Status,
+                ReferencePricing = validation.Units[u.SelectedRoomIndex].Occupancy.Status == OccupancyAllocationStatus.Exceptional
+                    ? "BaseStayRate" : "Standard",
+                Price = prices[u.SelectedRoomIndex]
+            })
+        })));
+    }
+}

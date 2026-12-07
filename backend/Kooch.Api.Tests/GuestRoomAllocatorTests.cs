@@ -1,4 +1,5 @@
 using Kooch.Api.Services;
+using Kooch.Api.Dtos.Reservations;
 using Xunit;
 
 namespace Kooch.Api.Tests;

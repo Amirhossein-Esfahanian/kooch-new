@@ -293,6 +293,9 @@ public class ReservationCreateRequest : IValidatableObject
     [MaxLength(200)]
     public string? IdempotencyKey { get; set; }
     public IReadOnlyList<ManualNegotiatedPriceRequest> NegotiatedPrices { get; set; } = [];
+    public IReadOnlyList<ExplicitRoomGuestAllocation>? UnitGuestAllocations { get; set; }
+    [MaxLength(64)]
+    public string? OccupancyReviewHash { get; set; }
     [Range(1, int.MaxValue)]
     public int? CancellationPolicyId { get; set; }
     [MaxLength(64)]
@@ -494,6 +497,7 @@ public class ReservationPaymentLinkResponse
 public class ReservationPricePreviewRequest : IValidatableObject
 {
     public bool ForManualCreation { get; set; }
+    public IReadOnlyList<ExplicitRoomGuestAllocation>? UnitGuestAllocations { get; set; }
     public IReadOnlyList<int> RoomIds { get; set; } = [];
     public IReadOnlyList<ManualRoomTypeSelection> RoomTypeSelections { get; set; } = [];
     [Range(1, int.MaxValue)]
@@ -533,6 +537,8 @@ public class ReservationPricePreviewRequest : IValidatableObject
 
 public class ReservationPricePreviewResponse
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OccupancyReviewHash { get; set; }
     // Only the Admin manual multi-room preview populates this, in allocation order.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ManualRoomPricePreview>? RoomPrices { get; set; }
@@ -561,7 +567,17 @@ public class ReservationPricePreviewResponse
     public IReadOnlyList<ReservationNightPriceSnapshot> Nights { get; set; } = [];
 }
 
-public sealed record ManualRoomPricePreview(int Adults, int Children, decimal FinalAmount, string Currency);
+public sealed record ManualRoomPricePreview(int Adults, int Children, decimal FinalAmount, string Currency)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OccupancyMode { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReferencePricing { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ActualAdults { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<int>? ActualChildAges { get; init; }
+}
 
 public class ReservationNightPriceSnapshot
 {

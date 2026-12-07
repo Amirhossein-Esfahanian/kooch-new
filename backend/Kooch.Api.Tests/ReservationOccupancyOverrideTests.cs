@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Kooch.Api.Data;
+using Kooch.Api.Dtos.Reservations;
 using Kooch.Api.Dtos.PropertyUsers;
 using Kooch.Api.Entities;
 using Kooch.Api.Services;

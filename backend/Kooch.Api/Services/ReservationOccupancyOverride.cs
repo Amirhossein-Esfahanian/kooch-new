@@ -1,11 +1,12 @@
 using System.Text.Json;
 using Kooch.Api.Data;
+using Kooch.Api.Dtos.Reservations;
 using Kooch.Api.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kooch.Api.Services;
 
-// Foundation only: no booking endpoint invokes this until override creation is enabled.
+// Admin manual booking only; public pricing and booking never use this boundary.
 internal static class ReservationOccupancyOverride
 {
     internal const string Permission = "bookings.override-occupancy";
@@ -25,7 +26,7 @@ internal static class ReservationOccupancyOverride
         await authorization.HasPropertyPermissionAsync(actorUserId, propertyId, Permission, ct);
 
     // Read-only validation boundary. Selected unit order must come from the server's resolved booking units.
-    // It neither prices nor creates a reservation and is intentionally not wired to creation endpoints.
+    // It neither prices nor creates a reservation.
     internal static async Task<ManualGuestAllocationResult> ValidateAllocationAsync(KoochDbContext db,
         IPropertyAuthorizationService authorization, int propertyId, int actorUserId, int adults,
         IReadOnlyList<int> childAges, IReadOnlyList<int> selectedRoomTypeIds,
@@ -50,6 +51,15 @@ internal static class ReservationOccupancyOverride
         var authorized = explicitAllocations?.Any(a => a?.ApproveOverride == true) == true &&
             await IsOverrideAuthorizedAsync(db, authorization, propertyId, actorUserId, ct);
         return GuestRoomAllocator.ValidateManualAllocation(rules, adults, childAges, selections, explicitAllocations, authorized);
+    }
+
+    internal static async Task EnsureAccessAsync(KoochDbContext db, IPropertyAuthorizationService authorization,
+        int propertyId, int actorUserId, bool requiresOverride, CancellationToken ct)
+    {
+        if (!await IsAdminAsync(db, actorUserId, ct) ||
+            !await authorization.HasPropertyPermissionAsync(actorUserId, propertyId, "bookings.create", ct) ||
+            requiresOverride && !await IsOverrideAuthorizedAsync(db, authorization, propertyId, actorUserId, ct))
+            throw new UnauthorizedAccessException("مجوز تخصیص یا استثنای ظرفیت این اقامتگاه را ندارید.");
     }
 
     internal static async Task CaptureAsync(KoochDbContext db, IPropertyAuthorizationService authorization,

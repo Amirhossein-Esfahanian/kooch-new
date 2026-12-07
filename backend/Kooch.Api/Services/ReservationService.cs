@@ -328,6 +328,12 @@ public partial class ReservationService(
             throw new ArgumentException("Guest counts and child ages are invalid.");
 
         var received = request.ReceivedPayment;
+        var controlledAllocation = request.UnitGuestAllocations is not null;
+        if (controlledAllocation)
+            await ReservationOccupancyOverride.EnsureAccessAsync(dbContext, propertyAuthorizationService, request.PropertyId,
+                currentUser.UserId, request.UnitGuestAllocations!.Any(u => u?.ApproveOverride == true), cancellationToken);
+        else if (request.OccupancyReviewHash is not null)
+            throw new ArgumentException("Occupancy review requires explicit unit allocations.");
         var negotiated = request.NegotiatedPrices ?? throw new ArgumentException("Negotiated prices are invalid.");
         if (negotiated.Count > 0)
         {
@@ -346,7 +352,7 @@ public partial class ReservationService(
                 throw new InvalidOperationException("Manual received-payment creation is not configured.");
             await receivedPaymentService.EnsureReceivedPaymentAccessAsync(currentUser.UserId, request.PropertyId, cancellationToken);
         }
-        if (received is not null || negotiated.Count > 0)
+        if (received is not null || negotiated.Count > 0 || controlledAllocation)
         {
             submissionKey = BookingSessionService.NormalizeIdempotencyKey(received?.IdempotencyKey ?? request.IdempotencyKey);
             if (submissionKey is null || submissionKey.Length > 200)
@@ -355,6 +361,8 @@ public partial class ReservationService(
             // Preserve hashes of received-payment submissions made before negotiated pricing existed.
             if (negotiated.Count == 0) hashRequest.Remove(nameof(request.NegotiatedPrices));
             if (request.IdempotencyKey is null) hashRequest.Remove(nameof(request.IdempotencyKey));
+            if (!controlledAllocation) hashRequest.Remove(nameof(request.UnitGuestAllocations));
+            if (request.OccupancyReviewHash is null) hashRequest.Remove(nameof(request.OccupancyReviewHash));
             submissionHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
                 JsonSerializer.Serialize(new { Purpose = "AdminManualReceivedPaymentV1", Request = hashRequest }))));
         }
@@ -431,7 +439,10 @@ public partial class ReservationService(
         var guest = await dbContext.Guests.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == request.GuestId, cancellationToken)
             ?? throw new KeyNotFoundException("Guest not found.");
-        var allocation = await AllocateManualGuestsAsync(property, orderedRooms.Select(room => room.RoomType).ToArray(),
+        var roomTypes = orderedRooms.Select(room => room.RoomType).ToArray();
+        var controlled = controlledAllocation ? await ValidateControlledAllocationAsync(property, roomTypes,
+            request.Adults, request.ChildAges, request.UnitGuestAllocations!, currentUser.UserId, cancellationToken) : null;
+        var allocation = controlled?.Rooms ?? await AllocateManualGuestsAsync(property, roomTypes,
             request.Adults, request.ChildAges, cancellationToken);
 
         var onRequest = new Dictionary<int, bool>();
@@ -463,17 +474,18 @@ public partial class ReservationService(
         };
         var responses = new List<ReservationResponse>();
         var originalAmounts = new List<decimal>();
+        var referencePrices = new List<ReservationPricePreviewResponse>();
         for (var index = 0; index < orderedRooms.Length; index++)
         {
             var room = orderedRooms[index];
             var occupants = allocation[index];
-            var price = await pricingService.PreviewManualCreationPriceAsync(new ReservationPricePreviewRequest
+            var price = await PriceManualUnitAsync(new ReservationPricePreviewRequest
             {
                 PropertyId = property.Id, RoomTypeId = room.RoomTypeId,
                 CheckInDate = request.CheckInDate, CheckOutDate = request.CheckOutDate,
                 Adults = occupants.Adults, Children = occupants.ChildAges.Count,
                 ChildAges = occupants.ChildAges, RoomCount = 1, GuestType = request.GuestType
-            }, cancellationToken);
+            }, controlled?.Units[index].Occupancy.Status == OccupancyAllocationStatus.Exceptional, cancellationToken);
             if (price.PropertyId != property.Id || price.RoomTypeId != room.RoomTypeId ||
                 price.FinalAmount < 0 || string.IsNullOrWhiteSpace(price.Currency))
                 throw new InvalidOperationException("Invalid room pricing result.");
@@ -481,6 +493,7 @@ public partial class ReservationService(
             if (!string.Equals(session.Currency, price.Currency, StringComparison.Ordinal))
                 throw new InvalidOperationException("All rooms in an order must use the same currency.");
             originalAmounts.Add(price.FinalAmount);
+            referencePrices.Add(price);
             var agreement = negotiated.SingleOrDefault(item => item.UnitIndex == index);
             if (agreement is not null && (agreement.OriginalAmount != price.FinalAmount || agreement.Currency != price.Currency))
                 throw new ManualBookingReviewChangedException();
@@ -494,7 +507,8 @@ public partial class ReservationService(
                 ClientId = currentUser.UserId, GuestId = guest.Id, PropertyId = property.Id,
                 RoomTypeId = room.RoomTypeId, RoomId = room.Id,
                 CheckInDate = request.CheckInDate, CheckOutDate = request.CheckOutDate,
-                AdultCount = price.Adults, ChildCount = price.Children,
+                AdultCount = controlled is null ? price.Adults : occupants.Adults,
+                ChildCount = controlled is null ? price.Children : occupants.ChildAges.Count,
                 TotalPrice = price.FinalAmount, BaseAmount = price.BaseAmount,
                 DiscountAmount = price.DiscountAmount, ExtraGuestAmount = price.ExtraGuestAmount,
                 ServiceFeeAmount = price.ServiceFeeAmount, ManualAdjustment = adjustment,
@@ -514,7 +528,11 @@ public partial class ReservationService(
             responses.Add(response);
         }
 
-        if ((received is not null || negotiated.Count > 0) && (request.ReviewedRoomAmounts is null ||
+        if (controlled is not null && request.OccupancyReviewHash != await ControlledReviewHashAsync(property,
+                request.CheckInDate, request.CheckOutDate, identities, roomTypes, request.UnitGuestAllocations!,
+                controlled, referencePrices, cancellationToken))
+            throw new ManualBookingReviewChangedException(occupancy: true);
+        if ((received is not null || negotiated.Count > 0 || controlled is not null) && (request.ReviewedRoomAmounts is null ||
                 !request.ReviewedRoomAmounts.SequenceEqual(originalAmounts)))
             throw new ManualBookingReviewChangedException();
         if (received is not null && (
@@ -528,6 +546,12 @@ public partial class ReservationService(
         for (var index = 0; index < numbers.Count; index++)
             session.Reservations.ElementAt(index).ReservationNumber = numbers[index];
         dbContext.BookingSessions.Add(session);
+        if (controlled is not null)
+            foreach (var unit in request.UnitGuestAllocations!.Where(u =>
+                         controlled.Units[u.SelectedRoomIndex].Occupancy.Status == OccupancyAllocationStatus.Exceptional))
+                await ReservationOccupancyOverride.CaptureAsync(dbContext, propertyAuthorizationService,
+                    session.Reservations.ElementAt(unit.SelectedRoomIndex), unit.Adults, unit.ChildAges,
+                    unit.Reason!, unit.OwnerGuestSafetyConfirmed, currentUser.UserId, cancellationToken);
         await codeGenerator.SaveWithSessionCodeRetryAsync(dbContext, reservationNumberGenerator, cancellationToken);
         foreach (var agreement in negotiated)
         {
@@ -538,7 +562,9 @@ public partial class ReservationService(
                     Reason = agreement.Reason.Trim(), agreement.OriginalAmount, agreement.FinalAmount
                 }));
         }
-        if (negotiated.Count > 0) await dbContext.SaveChangesAsync(cancellationToken);
+        foreach (var row in session.Reservations.Where(r => r.OccupancyOverrideSnapshotJson is not null))
+            ReservationOccupancyOverride.AddAudit(row, auditLogService);
+        if (negotiated.Count > 0 || controlled is not null) await dbContext.SaveChangesAsync(cancellationToken);
         if (received is not null)
         {
             await receivedPaymentService!.RecordCreationReceivedPaymentAsync(session, received, currentUser.UserId, cancellationToken);
@@ -577,11 +603,14 @@ public partial class ReservationService(
     }
 
     public async Task<ReservationPricePreviewResponse> PreviewManualBookingPriceAsync(
-        ReservationPricePreviewRequest request, CancellationToken cancellationToken = default)
+        ReservationPricePreviewRequest request, CancellationToken cancellationToken = default,
+        (int UserId, UserRole Role)? currentUser = null)
     {
+        if (request.UnitGuestAllocations is not null && (!request.ForManualCreation || currentUser is null))
+            throw new UnauthorizedAccessException("Explicit allocations require the authenticated Admin manual quote.");
         var hasManualSelections = request.ForManualCreation &&
             (request.RoomIds?.Count > 0 || request.RoomTypeSelections?.Count > 0);
-        if (request.RoomCount == 1 && !hasManualSelections)
+        if (request.RoomCount == 1 && !hasManualSelections && request.UnitGuestAllocations is null)
             return request.ForManualCreation
                 ? await pricingService.PreviewManualCreationPriceAsync(request, cancellationToken)
                 : await pricingService.PreviewReservationPriceAsync(request, cancellationToken);
@@ -592,6 +621,7 @@ public partial class ReservationService(
         var property = await dbContext.Properties.AsNoTracking().SingleOrDefaultAsync(p => p.Id == request.PropertyId, cancellationToken)
             ?? throw new KeyNotFoundException("Property not found.");
         RoomType[] types;
+        (int RoomTypeId, int? RoomId)[] unitIdentities;
         if (hasManualSelections)
         {
             var units = await ResolveManualUnitsAsync(new ReservationCreateRequest
@@ -601,6 +631,7 @@ public partial class ReservationService(
             if (units.Length != request.RoomCount)
                 throw new ArgumentException("Room count must match the selected units.");
             types = units.Select(unit => unit.RoomType).ToArray();
+            unitIdentities = units.Select(unit => (unit.RoomTypeId, unit.Id)).ToArray();
         }
         else
         {
@@ -608,8 +639,11 @@ public partial class ReservationService(
                 .SingleOrDefaultAsync(t => t.Id == request.RoomTypeId && t.PropertyId == property.Id && t.IsActive, cancellationToken)
                 ?? throw new KeyNotFoundException("Room type not found.");
             types = Enumerable.Repeat(type, request.RoomCount).ToArray();
+            unitIdentities = types.Select(t => (t.Id, (int?)null)).ToArray();
         }
-        var allocation = await AllocateManualGuestsAsync(property, types,
+        var controlled = request.UnitGuestAllocations is not null ? await ValidateControlledAllocationAsync(property, types,
+            request.Adults, request.ChildAges, request.UnitGuestAllocations, currentUser!.Value.UserId, cancellationToken) : null;
+        var allocation = controlled?.Rooms ?? await AllocateManualGuestsAsync(property, types,
             request.Adults, request.ChildAges, cancellationToken);
         var prices = new List<ReservationPricePreviewResponse>();
         for (var index = 0; index < allocation.Count; index++)
@@ -622,19 +656,26 @@ public partial class ReservationService(
                 Adults = room.Adults, Children = room.ChildAges.Count, ChildAges = room.ChildAges, GuestType = request.GuestType
             };
             prices.Add(request.ForManualCreation
-                ? await pricingService.PreviewManualCreationPriceAsync(perRoomRequest, cancellationToken)
+                ? await PriceManualUnitAsync(perRoomRequest,
+                    controlled?.Units[index].Occupancy.Status == OccupancyAllocationStatus.Exceptional, cancellationToken)
                 : await pricingService.PreviewReservationPriceAsync(perRoomRequest, cancellationToken));
         }
         if (prices.Any(price => price.Currency != prices[0].Currency))
             throw new InvalidOperationException("All rooms in an order must use the same currency.");
         return new ReservationPricePreviewResponse
         {
-            RoomPrices = prices.Select(price => new ManualRoomPricePreview(
-                price.Adults, price.Children, price.FinalAmount, price.Currency)).ToArray(),
+            OccupancyReviewHash = controlled is null ? null : await ControlledReviewHashAsync(property, request.CheckInDate,
+                request.CheckOutDate, unitIdentities, types, request.UnitGuestAllocations!, controlled, prices, cancellationToken),
+            RoomPrices = prices.Select((price, index) => new ManualRoomPricePreview(
+                price.Adults, price.Children, price.FinalAmount, price.Currency) {
+                OccupancyMode = controlled?.Units[index].Occupancy.Status.ToString(),
+                ReferencePricing = controlled is null ? null : controlled.Units[index].Occupancy.Status == OccupancyAllocationStatus.Exceptional ? "BaseStayRate" : "Standard",
+                ActualAdults = controlled?.Rooms[index].Adults, ActualChildAges = controlled?.Rooms[index].ChildAges }).ToArray(),
             PropertyId = property.Id, RoomTypeId = types[0].Id, GuestType = request.GuestType,
             CheckInDate = request.CheckInDate, CheckOutDate = request.CheckOutDate,
             NightsCount = request.CheckOutDate.DayNumber - request.CheckInDate.DayNumber, RoomCount = request.RoomCount,
-            Adults = prices.Sum(price => price.Adults), Children = prices.Sum(price => price.Children), Currency = prices[0].Currency,
+            Adults = controlled is null ? prices.Sum(price => price.Adults) : request.Adults,
+            Children = controlled is null ? prices.Sum(price => price.Children) : request.Children, Currency = prices[0].Currency,
             BaseAmount = prices.Sum(price => price.BaseAmount), DiscountAmount = prices.Sum(price => price.DiscountAmount),
             ExtraGuestAmount = prices.Sum(price => price.ExtraGuestAmount), ChildAmount = prices.Sum(price => price.ChildAmount),
             ServiceFeeAmount = prices.Sum(price => price.ServiceFeeAmount), TaxAmount = prices.Sum(price => price.TaxAmount),

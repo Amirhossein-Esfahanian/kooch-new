@@ -8,7 +8,7 @@ public interface IReservationService
     Task<IReadOnlyList<CancellationPolicyOption>> GetManualCancellationPoliciesAsync(int propertyId,
         (int UserId, UserRole Role) actor, CancellationToken ct = default) => throw new NotSupportedException();
     Task<ReservationPricePreviewResponse> PreviewManualBookingPriceAsync(ReservationPricePreviewRequest request,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, (int UserId, UserRole Role)? currentUser = null);
 
     Task ApplyPropertyGuestPhoneVisibilityAsync(
         int propertyId,

@@ -11,6 +11,11 @@ public class ReservationPricingService(
     IChildPricingRuleResolver childPricingRuleResolver,
     IReservationRulesResolver reservationRulesResolver) : IReservationPricingService
 {
+    public Task<ReservationPricePreviewResponse> PreviewManualOccupancyReferenceAsync(
+        ReservationPricePreviewRequest request, CancellationToken cancellationToken = default) =>
+        PreviewCoreAsync(request, requireCompleteDailyPricing: false, cancellationToken,
+            requireValidManualPricing: true, baseStayReference: true);
+
     public Task<ReservationPricePreviewResponse> PreviewManualCreationPriceAsync(
         ReservationPricePreviewRequest request, CancellationToken cancellationToken = default) =>
         PreviewCoreAsync(request, requireCompleteDailyPricing: false, cancellationToken, requireValidManualPricing: true);
@@ -29,9 +34,11 @@ public class ReservationPricingService(
         ReservationPricePreviewRequest request,
         bool requireCompleteDailyPricing,
         CancellationToken cancellationToken,
-        bool requireValidManualPricing = false)
+        bool requireValidManualPricing = false, bool baseStayReference = false)
     {
         ValidateRequest(request);
+        if (request.UnitGuestAllocations is not null)
+            throw new ArgumentException("Per-unit allocation must be validated through the Admin manual quote.");
 
         var roomType = await dbContext.RoomTypes.AsNoTracking()
             .Include(item => item.Property)
@@ -90,7 +97,7 @@ public class ReservationPricingService(
             request.RoomTypeId,
             cancellationToken);
         return CalculateLoadedPrice(request, roomType, ratePlan, prices, promotions,
-            effectiveRules, bookingDate, requireCompleteDailyPricing);
+            effectiveRules, bookingDate, requireCompleteDailyPricing, baseStayReference);
     }
 
     internal ReservationPricePreviewResponse CalculateLoadedPrice(
@@ -101,7 +108,7 @@ public class ReservationPricingService(
         IReadOnlyList<Promotion> promotions,
         EffectiveReservationRules effectiveRules,
         DateOnly bookingDate,
-        bool requireCompleteDailyPricing = true)
+        bool requireCompleteDailyPricing = true, bool baseStayReference = false)
     {
         ValidateRequest(request);
         if (!roomType.IsActive || roomType.Id != request.RoomTypeId || roomType.PropertyId != request.PropertyId)
@@ -113,7 +120,17 @@ public class ReservationPricingService(
             EnsureCompleteDailyPricing(request, prices);
 
         var childRules = effectiveRules.ChildPricingRules;
-        var occupancy = ValidateOccupancy(roomType, childRules, request);
+        ChildOccupancyResult occupancy;
+        if (baseStayReference)
+        {
+            var evaluation = ChildOccupancyEvaluator.EvaluateManualUnit(ChildOccupancyRules.FromResolved(childRules),
+                new(roomType.MaxAdults, roomType.MaxChildren, roomType.AllowExtraGuest, roomType.MaxExtraGuests),
+                request.Adults, request.ChildAges, approvedOverride: true);
+            if (request.RoomCount != 1 || evaluation.Status != OccupancyAllocationStatus.Exceptional)
+                throw new ArgumentException("Base stay reference pricing requires one validated exceptional unit.");
+            occupancy = evaluation.StandardResult;
+        }
+        else occupancy = ValidateOccupancy(roomType, childRules, request);
         var pricedAdults = checked(request.Adults + occupancy.AdultEquivalentChildren);
         var nightSnapshots = new List<ReservationNightPriceSnapshot>();
 
@@ -125,6 +142,12 @@ public class ReservationPricingService(
             var effectiveRoomBase = basePrice + (ratePlan?.PriceModifierValue ?? 0);
             if (ratePlan is not null && effectiveRoomBase <= 0)
                 throw new ArgumentException($"Rate plan produces a non-positive room price for {night:yyyy-MM-dd}.");
+            if (baseStayReference)
+            {
+                nightSnapshots.Add(new ReservationNightPriceSnapshot { Date = night, BasePrice = effectiveRoomBase,
+                    FinalAmount = effectiveRoomBase });
+                continue;
+            }
             var calculation = pricingService.CalculateClassifiedNightPrice(
                 roomType.MaxAdults * request.RoomCount,
                 effectiveRoomBase * request.RoomCount,
@@ -146,7 +169,7 @@ public class ReservationPricingService(
             nightSnapshots.Select(night => (night.Date, night.FinalAmount)).ToArray(),
             roomType.Id,
             bookingDate,
-            promotions);
+            baseStayReference ? [] : promotions);
         for (var index = 0; index < nightSnapshots.Count; index++)
         {
             var night = nightSnapshots[index];
@@ -162,8 +185,8 @@ public class ReservationPricingService(
             CheckInDate = request.CheckInDate,
             CheckOutDate = request.CheckOutDate,
             NightsCount = nightSnapshots.Count,
-            Adults = pricedAdults,
-            Children = occupancy.NonAdultEquivalentChildren,
+            Adults = baseStayReference ? request.Adults : pricedAdults,
+            Children = baseStayReference ? request.Children : occupancy.NonAdultEquivalentChildren,
             RoomCount = request.RoomCount,
             BaseAmount = nightSnapshots.Sum(item => item.BasePrice),
             ChildAmount = nightSnapshots.Sum(item => item.ChildAmount),

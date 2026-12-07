@@ -1,3 +1,5 @@
+using Kooch.Api.Dtos.Reservations;
+
 namespace Kooch.Api.Services;
 
 public sealed record GuestRoomTypeSelection(
@@ -23,10 +25,6 @@ public sealed record GuestRoomAllocationResult(
 {
     public bool IsValid => Failure is null;
 }
-
-public sealed record ExplicitRoomGuestAllocation(int SelectedRoomIndex, int RoomTypeId, int Adults,
-    IReadOnlyList<int> ChildAges, bool ApproveOverride = false, string? Reason = null,
-    bool OwnerGuestSafetyConfirmed = false);
 
 public enum ManualAllocationFailure
 {

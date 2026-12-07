@@ -1,0 +1,159 @@
+using System.Text.Json;
+using Kooch.Api.Dtos.Reservations;
+using Kooch.Api.Entities;
+using Kooch.Api.Services;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Kooch.Api.Tests;
+
+public sealed partial class AdminManualBookingTests
+{
+    private static async Task<ReservationCreateRequest> OccupancyRequest(ReservationTestHarness h)
+    {
+        var type = await h.DbContext.RoomTypes.FindAsync(20);
+        type!.MaxAdults = 2; type.AllowExtraGuest = true; type.MaxExtraGuests = 1;
+        var property = await h.DbContext.Properties.FindAsync(10);
+        property!.FreeChildAgeLimit = 5; property.ChildPrice = 25; property.ExtraGuestPrice = 50;
+        h.DbContext.SiteSettings.Add(new SiteSetting { Key = ChildPricingRuleResolver.HalfPriceChildMaxAgeKey,
+            Value = "12", IsActive = true });
+        await h.DbContext.SaveChangesAsync();
+        var request = Request(h, 2);
+        request.Adults = 5; request.Children = 2; request.ChildAges = [13, 8];
+        request.IdempotencyKey = Guid.NewGuid().ToString("N");
+        request.UnitGuestAllocations = [new(0, 20, 3, [13], true, "هماهنگی مالک و مهمان", true), new(1, 20, 2, [8])];
+        return request;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Occupancy_DefaultBaseReferenceOrOptionalNegotiation_MixedOrderKeepsActualGuests(bool negotiate)
+    {
+        await using var h = await Setup();
+        var service = NegotiatedService(h);
+        var request = await OccupancyRequest(h);
+        var quote = await ManualOccupancyTestData.Review(service, request, h.SuperAdmin);
+        Assert.Equal(450m, quote.FinalAmount);
+        Assert.Equal(new[] { 200m, 250m }, quote.RoomPrices!.Select(p => p.FinalAmount));
+        Assert.Equal(new[] { "BaseStayRate", "Standard" }, quote.RoomPrices!.Select(p => p.ReferencePricing));
+        Assert.Equal(3, quote.RoomPrices![0].ActualAdults);
+        if (negotiate) request.NegotiatedPrices = [new() { UnitIndex = 0, RoomTypeId = 20, RoomId = 30,
+            OriginalAmount = 200, FinalAmount = 150, Currency = "IRR", Reason = "توافق نرخ", Confirmed = true }];
+        var result = await service.CreateAsync(request, h.SuperAdmin);
+        Assert.Equal(negotiate ? 400m : 450m, result.TotalAmount);
+        var rows = await h.DbContext.Reservations.OrderBy(r => r.Id).ToListAsync();
+        Assert.Equal(new[] { 3, 2 }, rows.Select(r => r.AdultCount));
+        Assert.Equal(new[] { 1, 1 }, rows.Select(r => r.ChildCount));
+        Assert.Equal(200, rows[0].TotalPrice);
+        Assert.Equal(negotiate ? -50m : 0m, rows[0].ManualAdjustment);
+        Assert.Equal(negotiate ? 150m : 200m, rows[0].FinalAmount);
+        Assert.Equal(250, rows[1].FinalAmount);
+        var snapshot = ReservationOccupancyOverride.Read(rows[0].OccupancyOverrideSnapshotJson!);
+        Assert.Equal(new[] { 13 }, snapshot.ChildAges);
+        Assert.Equal(1, snapshot.AdultEquivalentChildren);
+        Assert.Null(rows[1].OccupancyOverrideSnapshotJson);
+        Assert.Equal(1, await h.DbContext.AuditLogs.CountAsync(a => a.Action == AuditAction.ReservationOccupancyOverridden));
+        Assert.Equal(negotiate ? 1 : 0, await h.DbContext.AuditLogs.CountAsync(a => a.Action == AuditAction.PriceChanged));
+        foreach (var price in h.DbContext.RoomDailyPrices) price.BasePrice = 999;
+        await h.DbContext.SaveChangesAsync();
+        Assert.Equal(result.BookingSessionId, (await service.CreateAsync(request, h.SuperAdmin)).BookingSessionId);
+        Assert.Equal(2, await h.DbContext.Reservations.CountAsync());
+        request.UnitGuestAllocations = [request.UnitGuestAllocations![0] with { Reason = "دلیل جدید" }, request.UnitGuestAllocations[1]];
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateAsync(request, h.SuperAdmin));
+    }
+
+    [Theory]
+    [InlineData("price")][InlineData("reason")][InlineData("age")][InlineData("limits")]
+    [InlineData("review")][InlineData("confirmation")][InlineData("idempotency")]
+    public async Task Occupancy_ChangedOrUnreviewedTermsCreateNothing(string changed)
+    {
+        await using var h = await Setup();
+        var service = NegotiatedService(h);
+        var request = await OccupancyRequest(h);
+        await ManualOccupancyTestData.Review(service, request, h.SuperAdmin);
+        switch (changed)
+        {
+            case "price": foreach (var price in h.DbContext.RoomDailyPrices) price.BasePrice += 10; break;
+            case "limits": (await h.DbContext.RoomTypes.FindAsync(20))!.MaxExtraGuests = 2; break;
+            case "review": request.OccupancyReviewHash = null; break;
+            case "idempotency": request.IdempotencyKey = null; break;
+            case "reason": request.UnitGuestAllocations = [request.UnitGuestAllocations![0] with { Reason = "تغییر" }, request.UnitGuestAllocations[1]]; break;
+            case "age": request.ChildAges = [14, 8]; request.UnitGuestAllocations = [request.UnitGuestAllocations![0] with { ChildAges = [14] }, request.UnitGuestAllocations[1]]; break;
+            case "confirmation": request.UnitGuestAllocations = [request.UnitGuestAllocations![0] with { OwnerGuestSafetyConfirmed = false }, request.UnitGuestAllocations[1]]; break;
+        }
+        await h.DbContext.SaveChangesAsync();
+        await Assert.ThrowsAnyAsync<Exception>(() => service.CreateAsync(request, h.SuperAdmin));
+        Assert.Empty(await h.DbContext.BookingSessions.ToListAsync());
+        Assert.Empty(await h.DbContext.Reservations.ToListAsync());
+        Assert.Empty(await h.DbContext.Payments.ToListAsync());
+        Assert.Empty(await h.DbContext.AuditLogs.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Occupancy_QuoteRequiresAdminBoundary_AndStandardPricingStillRejectsExcess()
+    {
+        await using var h = await Setup();
+        var service = NegotiatedService(h);
+        var request = await OccupancyRequest(h);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.PreviewManualBookingPriceAsync(ManualOccupancyTestData.Preview(request)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ManualOccupancyTestData.Review(service, request, h.Owner));
+        var db = h.DbContext;
+        var rules = new ChildPricingRuleResolver(db);
+        var pricing = new ReservationPricingService(db, new PricingService(), rules, new ReservationRulesResolver(db, rules));
+        var standard = new ReservationPricePreviewRequest { PropertyId = 10, RoomTypeId = 20, Adults = 4,
+            CheckInDate = h.CheckIn, CheckOutDate = h.CheckOut, RoomCount = 1 };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pricing.PreviewPublicBookingPriceAsync(standard));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pricing.PreviewManualCreationPriceAsync(standard));
+    }
+
+    [Fact]
+    public async Task Occupancy_RechecksDedicatedPermissionBeforeCreationAndReplay()
+    {
+        await using var h = await Setup();
+        var db = h.DbContext;
+        var request = await OccupancyRequest(h);
+        db.Users.Add(new User { Id = 8, FirstName = "Test", LastName = "Admin", Role = UserRole.AdminAssistant });
+        var access = new UserPropertyAccess { UserId = 8, PropertyId = 10, PropertyRole = PropertyUserRole.Manager,
+            PermissionMatrixJson = Matrix(true) };
+        db.UserPropertyAccesses.Add(access);
+        db.UserPermissions.Add(new UserPermission { UserId = 8, PermissionKey = PermissionKey.ManageReservations, IsAllowed = true });
+        await db.SaveChangesAsync();
+        var service = NegotiatedService(h, authorization: new PropertyAccessService(db));
+        var actor = (UserId: 8, Role: UserRole.AdminAssistant);
+        await ManualOccupancyTestData.Review(service, request, actor);
+        access.PermissionMatrixJson = Matrix(false);
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.CreateAsync(request, actor));
+        Assert.Empty(await db.Reservations.ToListAsync());
+        access.PermissionMatrixJson = Matrix(true);
+        await db.SaveChangesAsync();
+        await service.CreateAsync(request, actor);
+        access.PermissionMatrixJson = Matrix(false);
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.CreateAsync(request, actor));
+        Assert.Equal(2, await db.Reservations.CountAsync());
+        static string Matrix(bool allow) => JsonSerializer.Serialize(new {
+            Bookings = new { Create = true, OverrideOccupancy = allow }
+        });
+    }
+}
+
+internal static class ManualOccupancyTestData
+{
+    internal static ReservationPricePreviewRequest Preview(ReservationCreateRequest request) => new() {
+        ForManualCreation = true, PropertyId = request.PropertyId, RoomTypeId = request.RoomTypeId,
+        RoomIds = request.RoomIds, RoomTypeSelections = request.RoomTypeSelections,
+        CheckInDate = request.CheckInDate, CheckOutDate = request.CheckOutDate,
+        RoomCount = request.UnitGuestAllocations!.Count, Adults = request.Adults, Children = request.Children,
+        ChildAges = request.ChildAges, GuestType = request.GuestType, UnitGuestAllocations = request.UnitGuestAllocations
+    };
+    internal static async Task<ReservationPricePreviewResponse> Review(ReservationService service, ReservationCreateRequest request,
+        (int UserId, UserRole Role) actor)
+    {
+        var quote = await service.PreviewManualBookingPriceAsync(Preview(request), default, actor);
+        request.OccupancyReviewHash = quote.OccupancyReviewHash;
+        request.ReviewedRoomAmounts = quote.RoomPrices!.Select(p => p.FinalAmount).ToArray();
+        return quote;
+    }
+}

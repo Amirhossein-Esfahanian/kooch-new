@@ -21,19 +21,21 @@ public sealed partial class AdminManualBookingTests
         return request;
     }
 
-    private static ReservationService NegotiatedService(ReservationTestHarness h, IPermissionService? permissions = null)
+    private static ReservationService NegotiatedService(ReservationTestHarness h, IPermissionService? permissions = null,
+        IPropertyAuthorizationService? authorization = null)
     {
         var db = h.DbContext;
         var childRules = new ChildPricingRuleResolver(db);
         permissions ??= new StubPermissionService(true);
+        authorization ??= new StubPropertyAuthorizationService(true);
         var vouchers = new ReservationVoucherService(db, new VoucherNumberGenerator(db));
         var manualPayments = new AdminManualPaymentService(db, h.EffectiveAvailability,
             new PaymentFinancializationService(db, new CommissionPolicyResolver(db)), vouchers,
-            permissions, new StubPropertyAuthorizationService(true));
+            permissions, authorization);
         return new(db, new ReservationAvailabilityService(db, h.EffectiveAvailability),
             new ReservationPricingService(db, new PricingService(), childRules, new ReservationRulesResolver(db, childRules)),
             new ReservationNumberGenerator(db), h.Notifications, new RecordingReservationNotificationDispatcher(),
-            new AuditLogService(db, permissions), permissions, new StubPropertyAuthorizationService(true),
+            new AuditLogService(db, permissions), permissions, authorization,
             new ReservationStatusWorkflow(), h.EffectiveAvailability, new TestHostEnvironment(), receivedPaymentService: manualPayments);
     }
 
