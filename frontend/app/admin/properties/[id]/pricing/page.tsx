@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { AdminPropertyPanel } from "@/components/admin/AdminPropertyPanel";
 import { OwnerPricingGrid } from "@/components/owner/OwnerPricingGrid";
 
@@ -10,6 +10,9 @@ const headerLinkClass =
 
 export default function AdminPricingPage() {
   const propertyId = Number(useParams<{ id: string }>().id);
+  const rawRoomTypeId = useSearchParams().get("roomTypeId");
+  const roomTypeId = rawRoomTypeId && /^\d+$/.test(rawRoomTypeId) && Number.isSafeInteger(Number(rawRoomTypeId)) && Number(rawRoomTypeId) > 0
+    ? Number(rawRoomTypeId) : undefined;
   return (
     <AdminPropertyPanel
       actions={
@@ -26,7 +29,7 @@ export default function AdminPricingPage() {
       showPricingWarnings={false}
       title="قیمت‌گذاری اتاق‌ها"
     >
-      <OwnerPricingGrid context="admin" propertyId={propertyId} />
+      <OwnerPricingGrid key={`${propertyId}:${roomTypeId ?? "all"}`} context="admin" propertyId={propertyId} initialRoomTypeId={roomTypeId} />
     </AdminPropertyPanel>
   );
 }

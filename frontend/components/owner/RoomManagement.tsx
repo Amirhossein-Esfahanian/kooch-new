@@ -9,6 +9,7 @@ import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochDialog } from "@/components/KoochDialog";
 import {
+  KoochField,
   KoochInput,
   KoochSelect,
   KoochTextarea,
@@ -122,11 +123,13 @@ export function RoomManagement({
   headerAction,
   propertyId,
   propertyDefaultMealPlanName,
+  onManageRates,
 }: {
   compactHeader?: boolean;
   headerAction?: ReactNode;
   propertyId: number;
   propertyDefaultMealPlanName?: string | null;
+  onManageRates?: (roomTypeId: number) => void;
 }) {
   const [roomTypes, setRoomTypes] = useState<RoomTypeResponse[]>([]);
   const [ratePlanRoomType, setRatePlanRoomType] = useState<RoomTypeResponse | null>(null);
@@ -234,7 +237,7 @@ export function RoomManagement({
       if (draft.maxAdults < 1) return "ظرفیت بزرگسال باید حداقل یک نفر باشد.";
       if (draft.maxChildren < 0) return "ظرفیت کودک معتبر نیست.";
       if (draft.totalInventory < 0)
-        return "تعداد واحد قابل فروش نمی‌تواند منفی باشد.";
+        return "تعداد واحد فیزیکی نمی‌تواند منفی باشد.";
     }
     if (step === 1 && draft.allowExtraGuest && draft.maxExtraGuests < 1) {
       return "حداکثر تعداد نفر اضافه را وارد کنید.";
@@ -435,19 +438,17 @@ export function RoomManagement({
         <div>
           <h3 className="font-bold">اطلاعات کلی</h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            نام قابل نمایش، نوع استاندارد و ظرفیت فروش را مشخص کنید.
+            نام قابل نمایش، نوع استاندارد و تعداد واحد فیزیکی را مشخص کنید.
           </p>
         </div>
-        <div className="grid gap-4 md:grid-cols-2">
-          <label className="grid gap-1 text-sm font-bold">
-            نام نوع اتاق <span className="text-destructive">*</span>
+        <div className="grid items-start gap-4 md:grid-cols-2">
+          <KoochField className="content-start" label="نام نوع اتاق" required>
             <KoochInput
               onChange={(event) => patchDraft({ name: event.target.value })}
               value={draft.name}
             />
-          </label>
-          <label className="grid gap-1 text-sm font-bold">
-            نام انگلیسی
+          </KoochField>
+          <KoochField className="content-start" label="نام انگلیسی">
             <KoochInput
               dir="ltr"
               onChange={(event) =>
@@ -455,9 +456,8 @@ export function RoomManagement({
               }
               value={draft.englishName}
             />
-          </label>
-          <label className="grid gap-1 text-sm font-bold">
-            نوع استاندارد اتاق <span className="text-destructive">*</span>
+          </KoochField>
+          <KoochField className="content-start" label="نوع استاندارد اتاق" required>
             <KoochSelect
               onChange={(event) =>
                 patchDraft({ roomKindCode: event.target.value })
@@ -471,9 +471,8 @@ export function RoomManagement({
                 </option>
               ))}
             </KoochSelect>
-          </label>
-          <label className="grid gap-1 text-sm font-bold">
-            تعداد واحد قابل فروش <span className="text-destructive">*</span>
+          </KoochField>
+          <KoochField className="content-start" label="تعداد واحد فیزیکی" required helperText="این تعداد سقف موجودی است؛ ظرفیت قابل فروش هر تاریخ در تقویم تعیین می‌شود.">
             <KoochInput
               min="0"
               onChange={(event) =>
@@ -482,12 +481,8 @@ export function RoomManagement({
               type="number"
               value={draft.totalInventory}
             />
-            <span className="text-xs font-normal text-muted-foreground">
-              صفر یعنی این نوع اتاق هنوز برای فروش آماده نیست.
-            </span>
-          </label>
-          <label className="grid gap-1 text-sm font-bold">
-            وعده غذایی نرخ استاندارد
+          </KoochField>
+          <KoochField className="content-start" label="وعده غذایی نرخ استاندارد" helperText="در حالت پیش‌فرض، این نوع اتاق از وعده غذایی تعیین‌شده برای اقامتگاه استفاده می‌کند. انتخاب وعده دیگر، جایگزین آن می‌شود.">
             <KoochSelect
               onChange={(event) =>
                 patchDraft({ defaultMealPlanId: nullableNumber(event.target.value) })
@@ -505,12 +500,8 @@ export function RoomManagement({
                 </option>
               ))}
             </KoochSelect>
-            <span className="text-xs font-normal text-muted-foreground">
-              در حالت پیش‌فرض، این نوع اتاق از وعده غذایی تعیین‌شده برای اقامتگاه استفاده می‌کند. انتخاب وعده دیگر، جایگزین آن می‌شود.
-            </span>
-          </label>
-          <label className="grid gap-1 text-sm font-bold">
-            ظرفیت بزرگسال <span className="text-destructive">*</span>
+          </KoochField>
+          <KoochField className="content-start" label="ظرفیت بزرگسال" required>
             <KoochInput
               min="1"
               onChange={(event) =>
@@ -519,9 +510,8 @@ export function RoomManagement({
               type="number"
               value={draft.maxAdults}
             />
-          </label>
-          <label className="grid gap-1 text-sm font-bold">
-            ظرفیت کودک
+          </KoochField>
+          <KoochField className="content-start" label="ظرفیت کودک">
             <KoochInput
               min="0"
               onChange={(event) =>
@@ -530,9 +520,8 @@ export function RoomManagement({
               type="number"
               value={draft.maxChildren}
             />
-          </label>
-          <label className="grid gap-1 text-sm font-bold md:col-span-2">
-            توضیحات نوع اتاق
+          </KoochField>
+          <KoochField className="content-start md:col-span-2" label="توضیحات نوع اتاق">
             <KoochTextarea
               onChange={(event) =>
                 patchDraft({ description: event.target.value })
@@ -540,7 +529,7 @@ export function RoomManagement({
               rows={4}
               value={draft.description}
             />
-          </label>
+          </KoochField>
         </div>
       </div>
     );
@@ -555,9 +544,8 @@ export function RoomManagement({
             ویژگی‌های فیزیکی و شرایط پذیرش نفر اضافه را وارد کنید.
           </p>
         </div>
-        <div className="grid gap-4 md:grid-cols-2">
-          <label className="grid gap-1 text-sm font-bold">
-            طبقه
+        <div className="grid items-start gap-4 md:grid-cols-2">
+          <KoochField className="content-start" label="طبقه">
             <KoochInput
               onChange={(event) =>
                 patchDraft({ floorNumber: event.target.value })
@@ -565,9 +553,8 @@ export function RoomManagement({
               type="number"
               value={draft.floorNumber}
             />
-          </label>
-          <label className="grid gap-1 text-sm font-bold">
-            تعداد پله
+          </KoochField>
+          <KoochField className="content-start" label="تعداد پله">
             <KoochInput
               min="0"
               onChange={(event) =>
@@ -576,9 +563,8 @@ export function RoomManagement({
               type="number"
               value={draft.stairCount}
             />
-          </label>
-          <label className="grid gap-1 text-sm font-bold">
-            وضعیت پنجره
+          </KoochField>
+          <KoochField className="content-start" label="وضعیت پنجره">
             <KoochSelect
               onChange={(event) =>
                 patchDraft({
@@ -594,9 +580,8 @@ export function RoomManagement({
               <option value="true">دارای پنجره</option>
               <option value="false">بدون پنجره</option>
             </KoochSelect>
-          </label>
-          <label className="grid gap-1 text-sm font-bold">
-            سرویس بهداشتی
+          </KoochField>
+          <KoochField className="content-start" label="سرویس بهداشتی">
             <KoochSelect
               onChange={(event) =>
                 patchDraft({
@@ -616,8 +601,8 @@ export function RoomManagement({
               <option value="true">اختصاصی</option>
               <option value="false">مشترک</option>
             </KoochSelect>
-          </label>
-          <label className="flex min-h-11 items-center gap-2 text-sm font-bold">
+          </KoochField>
+          <label className="flex min-h-11 items-center gap-2 text-sm font-bold md:self-end">
             <input
               checked={draft.allowExtraGuest}
               onChange={(event) =>
@@ -628,9 +613,8 @@ export function RoomManagement({
             پذیرش نفر اضافه
           </label>
           {draft.allowExtraGuest && (
-            <label className="grid gap-1 text-sm font-bold">
-              حداکثر نفر اضافه
-              <KoochInput
+            <KoochField className="content-start" label="حداکثر نفر اضافه">
+            <KoochInput
                 min="1"
                 onChange={(event) =>
                   patchDraft({ maxExtraGuests: Number(event.target.value) })
@@ -638,16 +622,15 @@ export function RoomManagement({
                 type="number"
                 value={draft.maxExtraGuests}
               />
-            </label>
+          </KoochField>
           )}
-          <label className="grid gap-1 text-sm font-bold md:col-span-2">
-            یادداشت داخلی
+          <KoochField className="content-start md:col-span-2" label="یادداشت داخلی">
             <KoochTextarea
               onChange={(event) => patchDraft({ notes: event.target.value })}
               rows={3}
               value={draft.notes}
             />
-          </label>
+          </KoochField>
         </div>
       </div>
     );
@@ -855,7 +838,7 @@ export function RoomManagement({
                   <KoochTableHead>تصویر</KoochTableHead>
                   <KoochTableHead>نام نوع اتاق</KoochTableHead>
                   <KoochTableHead>نوع استاندارد</KoochTableHead>
-                  <KoochTableHead>موجودی فروش</KoochTableHead>
+                  <KoochTableHead>تعداد واحد فیزیکی</KoochTableHead>
                   <KoochTableHead>ظرفیت</KoochTableHead>
                   <KoochTableHead>وضعیت</KoochTableHead>
                   <KoochTableHead>عملیات</KoochTableHead>
@@ -899,7 +882,7 @@ export function RoomManagement({
                           </span>
                           {roomType.totalInventory === 0 && (
                             <span className="text-xs font-bold text-warning-foreground">
-                              موجودی فروش صفر است
+                              واحد فیزیکی ثبت نشده است
                             </span>
                           )}
                         </div>
@@ -918,7 +901,7 @@ export function RoomManagement({
                         </KoochBadge>
                       </KoochTableCell>
                       <KoochTableCell>
-                        <div className="flex flex-nowrap items-center gap-2 whitespace-nowrap">
+                        <div className="flex flex-wrap items-center gap-2">
                           <KoochButton
                             onClick={() => openEditDialog(roomType)}
                             size="sm"
@@ -926,6 +909,11 @@ export function RoomManagement({
                           >
                             ویرایش
                           </KoochButton>
+                          {onManageRates && <KoochButton size="sm" variant="outline"
+                            leftIcon={<KoochSvgIcon src="/svgs/calendar-2.svg" size="sm" />}
+                            onClick={() => onManageRates(roomType.id)}>
+                            مدیریت نرخ و موجودی
+                          </KoochButton>}
                           <KoochButton
                             onClick={() => setRatePlanRoomType(roomType)}
                             size="sm"

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { AdminPropertyPanel } from "@/components/admin/AdminPropertyPanel";
 import { RoomManagement } from "@/components/owner/RoomManagement";
 
@@ -10,6 +10,7 @@ const headerLinkClass =
 
 export default function AdminPropertyRoomsPage() {
   const propertyId = Number(useParams<{ id: string }>().id);
+  const router = useRouter();
   return (
     <AdminPropertyPanel
       actions={
@@ -39,6 +40,7 @@ export default function AdminPropertyRoomsPage() {
           }
           propertyDefaultMealPlanName={property?.defaultMealPlanName}
           propertyId={propertyId}
+          onManageRates={roomTypeId => router.push(`/admin/properties/${propertyId}/pricing?roomTypeId=${roomTypeId}`)}
         />
       )}
     </AdminPropertyPanel>

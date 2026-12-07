@@ -233,7 +233,7 @@ async function fillRequiredFields(dialog: HTMLElement, inventory = "2") {
   fireEvent.change(within(dialog).getByLabelText(/نوع استاندارد اتاق/), {
     target: { value: "double" },
   });
-  fireEvent.change(within(dialog).getByLabelText(/تعداد واحد قابل فروش/), {
+  fireEvent.change(within(dialog).getByLabelText(/تعداد واحد فیزیکی/), {
     target: { value: inventory },
   });
   fireEvent.change(within(dialog).getByLabelText(/ظرفیت بزرگسال/), {
@@ -292,7 +292,7 @@ describe("unified owner sellable room type management", () => {
 
     expect(await screen.findByText("زنبق")).toBeTruthy();
     expect(screen.getByText("دابل")).toBeTruthy();
-    expect(screen.getByText("موجودی فروش صفر است")).toBeTruthy();
+    expect(screen.getByText("واحد فیزیکی ثبت نشده است")).toBeTruthy();
     expect(screen.queryByText(/شیوه مدیریت موجودی/)).toBeNull();
     expect(screen.queryByText(/اتاق‌های نام‌دار/)).toBeNull();
     expect(screen.queryByText(/Double-1/)).toBeNull();
@@ -320,6 +320,36 @@ describe("unified owner sellable room type management", () => {
     ).toBe("افزودن نوع اتاق");
   });
 
+  it.each(["create", "edit"])("aligns shared field labels and associates calendar guidance without changing values (%s)", async mode => {
+    arrangeApi([zanbagh]);
+    render(<RoomManagement propertyId={3} />);
+    await screen.findByText("زنبق");
+    if (mode === "edit") fireEvent.click(screen.getByRole("button", { name: "ویرایش" }));
+    else await openCreateDialog();
+    const dialog = await screen.findByRole("dialog");
+    const count = within(dialog).getByLabelText(/تعداد واحد فیزیکی/);
+    const name = within(dialog).getByLabelText(/نام نوع اتاق/);
+    expect(count.closest("div")?.className).toContain("content-start");
+    expect(name.closest("div")?.parentElement?.className).toContain("items-start");
+    const countLabel = dialog.querySelector(`label[for="${count.id}"]`)!;
+    expect(countLabel.querySelector("span")?.textContent).toBe("*");
+    expect(countLabel.contains(count)).toBe(false);
+    const helper = within(dialog).getByText("این تعداد سقف موجودی است؛ ظرفیت قابل فروش هر تاریخ در تقویم تعیین می‌شود.");
+    expect(count.getAttribute("aria-describedby")?.split(" ")).toContain(helper.id);
+    expect(count).toHaveProperty("value", "0");
+  });
+
+  it("offers the existing scoped calendar handoff only when the caller provides it", async () => {
+    arrangeApi([zanbagh]);
+    const manage = vi.fn();
+    const view = render(<RoomManagement propertyId={3} onManageRates={manage} />);
+    fireEvent.click(await screen.findByRole("button", { name: "مدیریت نرخ و موجودی" }));
+    expect(manage).toHaveBeenCalledExactlyOnceWith(4);
+    expect(ownerApi.apiRequest.mock.calls.some(([, init]) => init?.method)).toBe(false);
+    view.rerender(<RoomManagement propertyId={3} />);
+    expect(screen.queryByRole("button", { name: "مدیریت نرخ و موجودی" })).toBeNull();
+  });
+
   it("loads RoomKind from the catalog and defaults TotalInventory to zero", async () => {
     arrangeApi();
     render(<RoomManagement propertyId={3} />);
@@ -327,7 +357,7 @@ describe("unified owner sellable room type management", () => {
 
     expect(within(dialog).getByRole("option", { name: "دابل" })).toBeTruthy();
     expect(
-      (within(dialog).getByLabelText(/تعداد واحد قابل فروش/) as HTMLInputElement)
+      (within(dialog).getByLabelText(/تعداد واحد فیزیکی/) as HTMLInputElement)
         .value,
     ).toBe("0");
     expect(
@@ -442,7 +472,7 @@ describe("unified owner sellable room type management", () => {
     await fillRequiredFields(dialog, "-1");
     fireEvent.click(within(dialog).getByRole("button", { name: "ادامه" }));
     expect(notifications.error).toHaveBeenCalledWith(
-      "تعداد واحد قابل فروش نمی‌تواند منفی باشد.",
+      "تعداد واحد فیزیکی نمی‌تواند منفی باشد.",
     );
     expect(
       ownerApi.apiRequest.mock.calls.some(
@@ -556,12 +586,12 @@ describe("unified owner sellable room type management", () => {
       (within(dialog).getByLabelText(/نام نوع اتاق/) as HTMLInputElement).value,
     ).toBe("زنبق");
     expect(
-      (within(dialog).getByLabelText(/تعداد واحد قابل فروش/) as HTMLInputElement)
+      (within(dialog).getByLabelText(/تعداد واحد فیزیکی/) as HTMLInputElement)
         .value,
     ).toBe("1");
     expect(within(dialog).getByText("ویرایش نوع اتاق")).toBeTruthy();
 
-    fireEvent.change(within(dialog).getByLabelText(/تعداد واحد قابل فروش/), {
+    fireEvent.change(within(dialog).getByLabelText(/تعداد واحد فیزیکی/), {
       target: { value: "10" },
     });
     await saveFromWizard(dialog);
@@ -580,7 +610,7 @@ describe("unified owner sellable room type management", () => {
       totalInventory: 10,
     });
     expect(notifications.error).not.toHaveBeenCalledWith(
-      "تعداد واحد قابل فروش نمی‌تواند منفی باشد.",
+      "تعداد واحد فیزیکی نمی‌تواند منفی باشد.",
     );
     expect(
       ownerApi.apiRequest.mock.calls.some(

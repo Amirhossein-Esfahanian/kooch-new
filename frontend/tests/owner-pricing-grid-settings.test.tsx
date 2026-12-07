@@ -121,6 +121,27 @@ describe("OwnerPricingGrid operational settings", () => {
     mocks.push.mockReset();
   });
 
+  it.each([7, 999])("opens the existing calendar with a scoped room preselection without changing write behavior (%s)", async roomTypeId => {
+    installApiResponses({});
+    const original = mocks.apiRequest.getMockImplementation()!;
+    mocks.apiRequest.mockImplementation((path: string) => {
+      if (path === "/admin/properties/51") return original("/owner/properties/51");
+      if (path.startsWith("/owner/properties/51/pricing?")) return Promise.resolve({
+        propertyId: 51, startDate: "2026-09-01", endDate: "2026-09-30",
+        roomTypes: [{ roomTypeId: 7, name: "اتاق انتخاب‌شده", days: [] }, { roomTypeId: 8, name: "اتاق دیگر", days: [] }],
+      });
+      return original(path);
+    });
+    render(<OwnerPricingGrid context="admin" propertyId={51} initialRoomTypeId={roomTypeId} />);
+    const clear = await screen.findByRole("button", { name: "نمایش همه اتاق‌ها" });
+    if (roomTypeId === 7) expect(await screen.findByRole("heading", { name: "اتاق انتخاب‌شده" })).toBeTruthy();
+    else expect(await screen.findByText("اتاق انتخاب‌شده در اطلاعات مجاز این اقامتگاه موجود نیست.")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "اتاق دیگر" })).toBeNull();
+    expect(mocks.apiRequest.mock.calls.some(([, init]) => init?.method)).toBe(false);
+    fireEvent.click(clear);
+    expect(mocks.push).toHaveBeenCalledWith("/admin/properties/51/pricing");
+  });
+
   it.each(["owner", "admin"] as const)("preserves the history action and scopes charcoal to the Owner toolbar (%s)", async (context) => {
     installApiResponses({});
     render(<KoochButtonAppearanceProvider value="dashboard-light">

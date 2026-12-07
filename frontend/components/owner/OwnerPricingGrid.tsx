@@ -278,9 +278,11 @@ function historyRecentPrices(history: RoomDailyPriceHistoryResponse[]) {
 export function OwnerPricingGrid({
   context = "owner",
   propertyId,
+  initialRoomTypeId,
 }: {
   context?: "admin" | "owner";
   propertyId: number;
+  initialRoomTypeId?: number;
 }) {
   const router = useRouter();
   const [activeMonth, setActiveMonth] = useState(() =>
@@ -335,7 +337,7 @@ export function OwnerPricingGrid({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [usePricingMatrix, setUsePricingMatrix] = useState(false);
-  const [usePricingCalendar, setUsePricingCalendar] = useState(false);
+  const [usePricingCalendar, setUsePricingCalendar] = useState(initialRoomTypeId != null);
   const [calendarSelections, setCalendarSelections] = useState<
     Record<number, CompactCalendarSelection>
   >({});
@@ -1693,7 +1695,14 @@ export function OwnerPricingGrid({
                     {inventoryError}
                   </KoochAlert>
                 ) : (
-                  <RoomPricingCalendar rooms={calendarRooms} startOffset={pricingCalendarStartOffset} />
+                  <>
+                    {initialRoomTypeId != null && <KoochButton size="sm" variant="ghost" onClick={() => router.push(`/${context}/properties/${propertyId}/pricing`)}>
+                      نمایش همه اتاق‌ها
+                    </KoochButton>}
+                    {!hasLoadedPricing ? <p role="status">در حال بارگذاری اتاق‌ها…</p> : initialRoomTypeId != null && !calendarRooms.some(room => room.id === initialRoomTypeId)
+                      ? <KoochAlert title="اتاق در دسترس نیست">اتاق انتخاب‌شده در اطلاعات مجاز این اقامتگاه موجود نیست.</KoochAlert>
+                      : <RoomPricingCalendar rooms={initialRoomTypeId == null ? calendarRooms : calendarRooms.filter(room => room.id === initialRoomTypeId)} startOffset={pricingCalendarStartOffset} />}
+                  </>
                 )}
               </div>
             ) : usePricingMatrix ? (
