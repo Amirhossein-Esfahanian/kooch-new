@@ -47,9 +47,28 @@ public sealed record ChildOccupancyResult(
     public bool IsEligible => FailureReasons.Count == 0;
 }
 
+public enum OccupancyAllocationStatus { Normal, Exceptional, Invalid }
+
+public sealed record ManualUnitOccupancyResult(OccupancyAllocationStatus Status, ChildOccupancyResult StandardResult);
+
 /// <summary>Aggregate occupancy for identical rooms; no inventory or monetary calculation.</summary>
 public static class ChildOccupancyEvaluator
 {
+    // Single-unit manual evaluation only. Standard eligibility and classifications stay unchanged.
+    internal static ManualUnitOccupancyResult EvaluateManualUnit(ChildOccupancyRules rules,
+        RoomTypeOccupancyCapacity capacity, int adults, IReadOnlyList<int> childAges, bool approvedOverride = false)
+    {
+        var standard = Evaluate(rules, capacity, adults, childAges);
+        if (adults < 1)
+            return new(OccupancyAllocationStatus.Invalid, standard with {
+                FailureReasons = standard.FailureReasons.Append(ChildOccupancyFailureReason.InvalidAdultCount).Distinct().ToArray() });
+        if (standard.IsEligible) return new(OccupancyAllocationStatus.Normal, standard);
+        var exceptional = approvedOverride && standard.FailureReasons.Count == 1 &&
+            standard.FailureReasons[0] == ChildOccupancyFailureReason.AdultCapacityExceeded &&
+            standard.EffectiveAdultGuests - standard.AdultCapacity == 1;
+        return new(exceptional ? OccupancyAllocationStatus.Exceptional : OccupancyAllocationStatus.Invalid, standard);
+    }
+
     public static ChildOccupancyResult Evaluate(
         ChildOccupancyRules rules,
         RoomTypeOccupancyCapacity capacity,

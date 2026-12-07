@@ -7,6 +7,66 @@ public sealed class GuestRoomAllocatorTests
 {
     private static readonly ChildOccupancyRules Rules = new(6, 7, 12, null);
 
+    [Fact]
+    public void ManualAllocation_DefaultIsStandard_AndExplicitUnitsKeepTheirOwnOverride()
+    {
+        GuestRoomTypeSelection[] selected = [Rooms(10, 1, 2), Rooms(20, 1, 2)];
+        Assert.Equal(OccupancyAllocationStatus.Normal,
+            GuestRoomAllocator.ValidateManualAllocation(Rules, 4, [], selected).Status);
+        Assert.Equal(OccupancyAllocationStatus.Invalid,
+            GuestRoomAllocator.ValidateManualAllocation(Rules, 5, [], selected).Status);
+        ExplicitRoomGuestAllocation[] allocations = [new(1, 20, 3, [], true, "هماهنگی", true), new(0, 10, 2, [])];
+        var result = GuestRoomAllocator.ValidateManualAllocation(Rules, 5, [], selected, allocations, true);
+        Assert.Equal(OccupancyAllocationStatus.Exceptional, result.Status);
+        Assert.Equal(new[] { 2, 3 }, result.Rooms.Select(r => r.Adults));
+        Assert.Equal(new[] { OccupancyAllocationStatus.Normal, OccupancyAllocationStatus.Exceptional },
+            result.Units.Select(u => u.Occupancy.Status));
+        var unapproved = GuestRoomAllocator.ValidateManualAllocation(Rules, 5, [], selected,
+            [new(0, 10, 3, []), new(1, 20, 2, [], true, "هماهنگی", true)], true);
+        Assert.Equal(OccupancyAllocationStatus.Invalid, unapproved.Status);
+        Assert.Empty(unapproved.Rooms);
+        Assert.Contains(unapproved.Errors, e => e.SelectedRoomIndex == 0 && e.Reason == ManualAllocationFailure.CapacityExceeded);
+    }
+
+    [Fact]
+    public void ManualAllocation_RequiresPermissionReasonAndConsentPerApprovedUnit()
+    {
+        GuestRoomTypeSelection[] selected = [Rooms(10, 1, 2)];
+        foreach (var unit in new ExplicitRoomGuestAllocation[] { new(0, 10, 3, [], true, "", true),
+            new(0, 10, 3, [], true, "هماهنگی", false), new(0, 10, 3, [], true, new string('x', 101), true) })
+        {
+            var invalid = GuestRoomAllocator.ValidateManualAllocation(Rules, 3, [], selected, [unit], true);
+            Assert.False(invalid.IsValid);
+            Assert.Empty(invalid.Rooms);
+        }
+        var denied = GuestRoomAllocator.ValidateManualAllocation(Rules, 3, [], selected,
+            [new(0, 10, 3, [], true, "هماهنگی", true)]);
+        Assert.Contains(denied.Errors, e => e.Reason == ManualAllocationFailure.PermissionDenied);
+    }
+
+    [Fact]
+    public void ManualAllocation_MatchesEveryUnitAndExactGuestAgeMultiset()
+    {
+        GuestRoomTypeSelection[] selected = [Rooms(10, 2, 2, 2)];
+        var valid = GuestRoomAllocator.ValidateManualAllocation(Rules, 2, [4, 4, 9], selected,
+            [new(0, 10, 1, [4]), new(1, 10, 1, [9, 4])]);
+        Assert.Equal(OccupancyAllocationStatus.Normal, valid.Status);
+        Assert.Equal(new[] { 4, 4, 9 }, valid.Rooms.SelectMany(r => r.ChildAges).Order());
+        foreach (var invalid in new ExplicitRoomGuestAllocation[][] {
+            [new(0, 10, 1, [4]), new(0, 10, 1, [9, 4])],
+            [new(0, 10, 1, [4]), new(1, 99, 1, [9, 4])],
+            [new(0, 10, 1, [4])],
+            [new(0, 10, 1, [4]), new(1, 10, 1, [9, 9])],
+            [new(0, 10, 0, [4]), new(1, 10, 2, [9, 4])],
+            [new(0, 10, 1, [4]), new(1, 10, 1, [18, 4])] })
+        {
+            var result = GuestRoomAllocator.ValidateManualAllocation(Rules, 2, [4, 4, 9], selected, invalid, true);
+            Assert.False(result.IsValid);
+            Assert.NotEmpty(result.Errors);
+            Assert.Empty(result.Rooms);
+        }
+    }
+
     private static GuestRoomTypeSelection Rooms(
         int roomTypeId, int quantity, int maxAdults, int maxChildren = 0,
         bool allowExtraGuest = false, int maxExtraGuests = 0) =>

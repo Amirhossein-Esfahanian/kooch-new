@@ -15,6 +15,43 @@ internal static class ReservationOccupancyOverride
         int AdditionalAdultEquivalentGuests, string Reason, bool OwnerGuestSafetyConfirmed,
         int ActorUserId, DateTime CapturedAtUtc);
 
+    private static Task<bool> IsAdminAsync(KoochDbContext db, int userId, CancellationToken ct) =>
+        db.Users.AsNoTracking().AnyAsync(u => u.Id == userId && u.IsActive &&
+            (u.Role == UserRole.SuperAdmin || u.Role == UserRole.AdminAssistant), ct);
+
+    private static async Task<bool> IsOverrideAuthorizedAsync(KoochDbContext db,
+        IPropertyAuthorizationService authorization, int propertyId, int actorUserId, CancellationToken ct) =>
+        await IsAdminAsync(db, actorUserId, ct) &&
+        await authorization.HasPropertyPermissionAsync(actorUserId, propertyId, Permission, ct);
+
+    // Read-only validation boundary. Selected unit order must come from the server's resolved booking units.
+    // It neither prices nor creates a reservation and is intentionally not wired to creation endpoints.
+    internal static async Task<ManualGuestAllocationResult> ValidateAllocationAsync(KoochDbContext db,
+        IPropertyAuthorizationService authorization, int propertyId, int actorUserId, int adults,
+        IReadOnlyList<int> childAges, IReadOnlyList<int> selectedRoomTypeIds,
+        IReadOnlyList<ExplicitRoomGuestAllocation>? explicitAllocations = null, CancellationToken ct = default)
+    {
+        if (!await IsAdminAsync(db, actorUserId, ct) ||
+            !await authorization.HasPropertyPermissionAsync(actorUserId, propertyId, "bookings.create", ct))
+            return ManualGuestAllocationResult.Invalid(ManualAllocationFailure.PermissionDenied);
+        if (selectedRoomTypeIds is null || selectedRoomTypeIds.Count is < 1 or > 100)
+            return ManualGuestAllocationResult.Invalid(ManualAllocationFailure.InvalidInput);
+        var ids = selectedRoomTypeIds.Distinct().ToArray();
+        var types = await db.RoomTypes.AsNoTracking().Include(t => t.Property)
+            .Where(t => ids.Contains(t.Id) && t.PropertyId == propertyId && t.IsActive).ToDictionaryAsync(t => t.Id, ct);
+        if (types.Count != ids.Length)
+            return ManualGuestAllocationResult.Invalid(ManualAllocationFailure.UnitMismatch);
+        var property = types.Values.First().Property;
+        var resolver = new ChildPricingRuleResolver(db);
+        var rules = ChildOccupancyRules.FromResolved(resolver.Resolve(property.FreeChildAgeLimit,
+            property.MaxFreeChildren, property.ChildPrice, await resolver.GetGlobalDefaultsAsync(ct)));
+        var selections = selectedRoomTypeIds.Select(id => types[id]).Select(t => new GuestRoomTypeSelection(t.Id,
+            new(t.MaxAdults, t.MaxChildren, t.AllowExtraGuest, t.MaxExtraGuests), 1)).ToArray();
+        var authorized = explicitAllocations?.Any(a => a?.ApproveOverride == true) == true &&
+            await IsOverrideAuthorizedAsync(db, authorization, propertyId, actorUserId, ct);
+        return GuestRoomAllocator.ValidateManualAllocation(rules, adults, childAges, selections, explicitAllocations, authorized);
+    }
+
     internal static async Task CaptureAsync(KoochDbContext db, IPropertyAuthorizationService authorization,
         Reservation reservation, int adults, IReadOnlyList<int> childAges, string reason,
         bool ownerGuestSafetyConfirmed, int actorUserId, CancellationToken ct = default)
@@ -22,11 +59,8 @@ internal static class ReservationOccupancyOverride
         if (db.Entry(reservation).State != EntityState.Added || reservation.Source != ReservationSource.AdminCreated ||
             reservation.OccupancyOverrideSnapshotJson is not null)
             throw new InvalidOperationException("Occupancy overrides can only be captured once on new manual reservations.");
-        if (!await authorization.HasPropertyPermissionAsync(actorUserId, reservation.PropertyId, Permission, ct))
+        if (!await IsOverrideAuthorizedAsync(db, authorization, reservation.PropertyId, actorUserId, ct))
             throw new UnauthorizedAccessException("مجوز استثنای ظرفیت این اقامتگاه را ندارید.");
-        var actor = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == actorUserId && u.IsActive, ct);
-        if (actor?.Role is not (UserRole.SuperAdmin or UserRole.AdminAssistant))
-            throw new UnauthorizedAccessException("استثنای ظرفیت فقط برای مدیر مجاز است.");
         var type = await db.RoomTypes.AsNoTracking().Include(t => t.Property)
             .SingleOrDefaultAsync(t => t.Id == reservation.RoomTypeId && t.PropertyId == reservation.PropertyId && t.IsActive, ct)
             ?? throw new InvalidOperationException("Room type does not belong to this property.");
@@ -53,9 +87,10 @@ internal static class ReservationOccupancyOverride
             !snapshot.OwnerGuestSafetyConfirmed || string.IsNullOrWhiteSpace(snapshot.Reason) || snapshot.Reason.Length > 100 ||
             snapshot.ActorUserId <= 0 || snapshot.CapturedAtUtc.Kind != DateTimeKind.Utc)
             throw new InvalidOperationException("تخصیص واقعی، دلیل و تأیید هماهنگی مالک و مهمان و اقامت قانونی و ایمن لازم است.");
-        var result = ChildOccupancyEvaluator.Evaluate(snapshot.ChildRules, snapshot.OriginalLimits, snapshot.Adults, snapshot.ChildAges);
-        if (result.FailureReasons.Count != 1 || result.FailureReasons[0] != ChildOccupancyFailureReason.AdultCapacityExceeded ||
-            result.EffectiveAdultGuests - result.AdultCapacity != 1 || snapshot.AdditionalAdultEquivalentGuests != 1 ||
+        var evaluation = ChildOccupancyEvaluator.EvaluateManualUnit(snapshot.ChildRules, snapshot.OriginalLimits,
+            snapshot.Adults, snapshot.ChildAges, approvedOverride: true);
+        var result = evaluation.StandardResult;
+        if (evaluation.Status != OccupancyAllocationStatus.Exceptional || snapshot.AdditionalAdultEquivalentGuests != 1 ||
             result.FreeChildren != snapshot.FreeChildren || result.ChildRateChildren != snapshot.ChildRateChildren ||
             result.AdultEquivalentChildren != snapshot.AdultEquivalentChildren)
             throw new InvalidOperationException("استثنا فقط برای یک مهمان معادل بزرگسال و بدون افزایش ظرفیت مستقل کودک مجاز است.");

@@ -9,6 +9,38 @@ public sealed class ChildOccupancyEvaluatorTests
     private static readonly RoomTypeOccupancyCapacity Capacity = new(2, 2, false, 0);
 
     [Theory]
+    [InlineData(2, false, OccupancyAllocationStatus.Normal)]
+    [InlineData(2, true, OccupancyAllocationStatus.Normal)]
+    [InlineData(3, false, OccupancyAllocationStatus.Invalid)]
+    [InlineData(3, true, OccupancyAllocationStatus.Exceptional)]
+    [InlineData(4, true, OccupancyAllocationStatus.Invalid)]
+    [InlineData(0, true, OccupancyAllocationStatus.Invalid)]
+    public void ManualUnit_OnlyAllowsOneExplicitExtraAdult(int adults, bool approved, OccupancyAllocationStatus status)
+    {
+        var result = ChildOccupancyEvaluator.EvaluateManualUnit(Rules, Capacity, adults, [], approved);
+        Assert.Equal(status, result.Status);
+        Assert.Equal(2, result.StandardResult.AdultCapacity);
+        Assert.Equal(adults <= 2, ChildOccupancyEvaluator.Evaluate(Rules, Capacity, adults, []).IsEligible);
+    }
+
+    [Fact]
+    public void ManualUnit_PreservesChildClassificationAndExistingExtraSlots()
+    {
+        var capacity = new RoomTypeOccupancyCapacity(2, 2, true, 1);
+        var result = ChildOccupancyEvaluator.EvaluateManualUnit(Rules, capacity, 3, [4, 9, 13], true);
+        Assert.Equal(OccupancyAllocationStatus.Exceptional, result.Status);
+        Assert.Equal(3, result.StandardResult.AdultCapacity);
+        Assert.Equal(4, result.StandardResult.EffectiveAdultGuests);
+        Assert.Equal(1, result.StandardResult.FreeChildren);
+        Assert.Equal(1, result.StandardResult.ChildRateChildren);
+        Assert.Equal(1, result.StandardResult.AdultEquivalentChildren);
+        Assert.Equal(OccupancyAllocationStatus.Invalid,
+            ChildOccupancyEvaluator.EvaluateManualUnit(Rules, capacity, 3, [4, 9, 10, 13], true).Status);
+        Assert.Equal(OccupancyAllocationStatus.Invalid,
+            ChildOccupancyEvaluator.EvaluateManualUnit(Rules, capacity, 0, [13, 14, 15, 16], true).Status);
+    }
+
+    [Theory]
     [InlineData(0, 1, 0, 0)]
     [InlineData(6, 1, 0, 0)]
     [InlineData(7, 0, 1, 0)]

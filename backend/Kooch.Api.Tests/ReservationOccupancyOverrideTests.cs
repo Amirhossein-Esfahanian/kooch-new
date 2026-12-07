@@ -10,6 +10,45 @@ namespace Kooch.Api.Tests;
 
 public sealed class ReservationOccupancyOverrideTests
 {
+    [Fact]
+    public async Task AllocationValidation_IsReadOnly_AdminPropertyScoped_AndRequiresExplicitOverrideGrant()
+    {
+        await using var h = await ReservationTestHarness.CreateAsync();
+        var db = h.DbContext;
+        var type = await db.RoomTypes.SingleAsync(t => t.Id == 20);
+        type.MaxAdults = 2; type.AllowExtraGuest = false;
+        db.Users.Add(new User { Id = 8, Role = UserRole.AdminAssistant, FirstName = "Test", LastName = "Admin", IsActive = true });
+        var access = new UserPropertyAccess { UserId = 8, PropertyId = 10,
+            PropertyRole = PropertyUserRole.Manager, PermissionMatrixJson = Matrix(false) };
+        db.UserPropertyAccesses.Add(access);
+        db.UserPermissions.Add(new UserPermission { UserId = 8, PermissionKey = PermissionKey.ManageReservations, IsAllowed = true });
+        await db.SaveChangesAsync();
+        var authorization = new PropertyAccessService(db);
+        ExplicitRoomGuestAllocation[] allocations = [new(0, 20, 3, [], true, "هماهنگی", true)];
+        async Task<ManualGuestAllocationResult> Validate(int actor = 8, int property = 10, int roomType = 20) =>
+            await ReservationOccupancyOverride.ValidateAllocationAsync(db, authorization, property, actor, 3, [], [roomType], allocations);
+        var denied = await Validate();
+        Assert.Contains(denied.Errors, e => e.Reason == ManualAllocationFailure.PermissionDenied);
+        Assert.Equal(OccupancyAllocationStatus.Normal, (await ReservationOccupancyOverride.ValidateAllocationAsync(
+            db, authorization, 10, 8, 2, [], [20])).Status);
+        access.PermissionMatrixJson = Matrix(true);
+        await db.SaveChangesAsync();
+        var approved = await Validate();
+        Assert.Equal(OccupancyAllocationStatus.Exceptional, approved.Status);
+        Assert.Equal(3, Assert.Single(approved.Rooms).Adults);
+        Assert.False((await Validate(property: 11)).IsValid);
+        Assert.Equal(ManualAllocationFailure.UnitMismatch, Assert.Single((await Validate(roomType: 999)).Errors).Reason);
+        Assert.False((await Validate(actor: 2)).IsValid);
+        access.IsActive = false;
+        await db.SaveChangesAsync();
+        Assert.False((await Validate()).IsValid);
+        Assert.DoesNotContain(db.ChangeTracker.Entries(), e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted);
+        Assert.Empty(await db.Reservations.ToListAsync());
+
+        static string Matrix(bool allow) => JsonSerializer.Serialize(new PermissionMatrixDto {
+            ["Bookings"] = new() { Create = true, OverrideOccupancy = allow } });
+    }
+
     private static ReservationOccupancyOverride.Snapshot Valid() => new(1, 2, [3, 10, 16],
         new(2, 2, false, 0), new(4, 5, 12, 1), 1, 1, 1, 1, "هماهنگی انجام شد", true, 1, DateTime.UtcNow);
 
