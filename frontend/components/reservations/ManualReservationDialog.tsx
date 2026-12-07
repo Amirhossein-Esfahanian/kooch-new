@@ -711,12 +711,7 @@ export function ManualReservationDialog({
         : [];
   const nightsCount = daysBetween(draft.checkInDate, draft.checkOutDate);
   const selectedRoomCount = draft.roomIds.length + typeSelections.reduce((sum, selection) => sum + selection.quantity, 0);
-  const selectedRoomSummary = manualOptions.map(option => ({
-    roomTypeId: option.roomTypeId, name: option.name,
-    quantity: option.inventoryMode === "TypeBasedInventory"
-      ? toNonNegativeInt(draft.typeQuantities[option.roomTypeId] ?? "0")
-      : draft.roomIds.filter(id => rooms.find(room => String(room.roomId) === id)?.roomTypeId === option.roomTypeId).length,
-  })).filter(option => option.quantity > 0);
+
   const requestedRoomCount = toPositiveInt(draft.requestedRooms, 1);
   const selectedTypeIdsKey = [...new Set([
     ...draft.roomIds.map(id => selectableRooms.find(room => String(room.roomId) === id)?.roomTypeId),
@@ -1812,6 +1807,32 @@ export function ManualReservationDialog({
     }
   }
 
+  function roomPolicyDetails(roomTypeId: number | undefined) {
+    if (rulesLoading || rulesError) return null;
+    const rules = wizardRules.find(item => item.roomTypeId === roomTypeId);
+    if (!rules) return null;
+    const summary = buildChildRuleSummary(rules, previewCurrencyLabel);
+    return <div className="grid gap-1 text-xs leading-5 text-muted-foreground">
+      <p>ظرفیت پایه: {rules.baseCapacity != null ? toPersianDigits(rules.baseCapacity) : "نامشخص"} نفر؛ {rules.extraGuestAllowed
+        ? `حداکثر ${toPersianDigits(rules.maxExtraGuests)} نفر اضافه` : "این اتاق نفر اضافه نمی‌پذیرد."}</p>
+      {Number(draft.children) > 0 && <div>
+        <p>حداکثر کودک: {toPersianDigits(rules.maxDeclaredChildren)}؛ {summary.adultText}</p>
+        {rules.halfPriceChildMinAge == null && <p>{summary.freeChildText}</p>}
+        {(rules.halfPriceChildMinAge == null || rules.halfPriceChildMaxAge == null) && <p>{summary.childPricingText}</p>}
+      </div>}
+      <details>
+        <summary className="min-h-11 cursor-pointer rounded py-2 font-semibold text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9">قوانین اتاق</summary>
+        <div className="grid gap-1 pt-1">
+          <p>{summary.source}</p>
+          {(Number(draft.children) === 0 || rules.halfPriceChildMinAge != null) && <p>{summary.freeChildText}</p>}
+          {(Number(draft.children) === 0 || rules.halfPriceChildMinAge != null && rules.halfPriceChildMaxAge != null) && <p>{summary.childPricingText}</p>}
+          {Number(draft.children) === 0 && <p>{summary.adultText}</p>}
+          {rules.extraGuestAllowed && <p>{summary.roomText}</p>}
+        </div>
+      </details>
+    </div>;
+  }
+
   const priceSummary = showRooms && (!isWizard || selectedRoomCount > 0) && <KoochCard className="grid min-w-0 gap-3" padding="sm" variant="elevated">
     <h3 className="text-sm font-bold text-foreground">خلاصه قیمت</h3>
     {pricePreviewLoading ? <p className="text-sm font-semibold text-muted-foreground">در حال آماده‌سازی و محاسبه قیمت...</p>
@@ -1841,12 +1862,7 @@ export function ManualReservationDialog({
               <p role="status" aria-live="polite" className="font-semibold text-foreground">
                 {toPersianDigits(selectedRoomCount)} از {toPersianDigits(requestedRoomCount)} اتاق انتخاب شده
               </p>
-              {selectedRoomSummary.length > 0 && <ul aria-label="خلاصه تخصیص اتاق‌ها" tabIndex={selectedRoomSummary.length > 4 ? 0 : undefined}
-                className="grid max-h-24 gap-1 overflow-y-auto text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                {selectedRoomSummary.map(option => <li className="break-words" key={option.roomTypeId}>
-                  {option.name} × {toPersianDigits(option.quantity)}
-                </li>)}
-              </ul>}
+
             </div>}
             <KoochButton disabled={submitting} onClick={() => wizardStep === 1 ? setDialogOpen(false) : goToStep(wizardStep === 3 ? 2 : 1)} type="button" variant="outline">
               {wizardStep === 1 ? "انصراف" : "بازگشت"}
@@ -2073,18 +2089,7 @@ export function ManualReservationDialog({
                   >
                     {rulesError}
                   </KoochAlert>
-                ) : isWizard && wizardRules.length > 1 ? (
-                  <div className="grid gap-3 md:col-span-2 sm:grid-cols-2">
-                    {wizardRules.map(rules => {
-                      const summary = buildChildRuleSummary(rules, previewCurrencyLabel);
-                      return <section key={rules.roomTypeId} className="rounded-lg border border-border bg-muted p-3 text-xs leading-6">
-                        <h3 className="font-bold">{manualOptions.find(option => option.roomTypeId === rules.roomTypeId)?.name}</h3>
-                        <p>{summary.freeChildText}</p><p>{summary.childPricingText}</p>
-                        <p>{summary.adultText}</p><p>{summary.roomText}</p>
-                      </section>;
-                    })}
-                  </div>
-                ) : childRuleSummary ? (
+                ) : isWizard ? null : childRuleSummary ? (
                   <div className="rounded-lg border border-border bg-muted p-4 text-sm text-foreground md:col-span-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="font-bold">قانون اعمال‌شده کودک</p>
@@ -2277,19 +2282,25 @@ export function ManualReservationDialog({
                     <section className={styles.selectedRooms} aria-label="اتاق‌های انتخاب‌شده">
                       <h3 className="text-sm font-bold">اتاق‌های انتخاب‌شده</h3>
                       {selectedRoomCount === 0 && <p className="text-sm text-muted-foreground">هنوز اتاقی انتخاب نشده است.</p>}
-                      {selectedTypeOptions.map(option => <div key={option.roomTypeId} className={styles.selectedRoom}>
+                      {selectedTypeOptions.map(option => <div key={option.roomTypeId} className="grid gap-1">
+                        <div className={styles.selectedRoom}>
                         <span className="min-w-0 break-words text-sm">{option.name} × <output aria-label={`تعداد ${option.name}`} aria-live="polite">{toPersianDigits(draft.typeQuantities[option.roomTypeId])}</output></span>
                         <KoochButton type="button" size="icon" variant="ghost" aria-label={`حذف انتخاب ${option.name}`}
                           onClick={() => { updateTypeSelection(String(option.roomTypeId), "0"); document.getElementById("manual-room-types")?.focus(); }}>
                           <KoochIcon name="delete" className="!h-4 !w-4" />
                         </KoochButton>
+                        </div>
+                        {roomPolicyDetails(option.roomTypeId)}
                       </div>)}
-                      {draft.roomIds.map(id => <div key={id} className={styles.selectedRoom}>
+                      {draft.roomIds.map(id => <div key={id} className="grid gap-1">
+                        <div className={styles.selectedRoom}>
                         <span className="min-w-0 break-words text-sm">{rooms.find(room => String(room.roomId) === id)?.roomName}</span>
                         <KoochButton type="button" size="icon" variant="ghost" aria-label={`حذف انتخاب ${rooms.find(room => String(room.roomId) === id)?.roomName}`}
                           onClick={() => { updateSelectedRooms(draft.roomIds.filter(roomId => roomId !== id)); document.getElementById("manual-named-rooms")?.focus(); }}>
                           <KoochIcon name="delete" className="!h-4 !w-4" />
                         </KoochButton>
+                        </div>
+                        {roomPolicyDetails(rooms.find(room => String(room.roomId) === id)?.roomTypeId)}
                       </div>)}
                       {priceSummary}
                     </section>

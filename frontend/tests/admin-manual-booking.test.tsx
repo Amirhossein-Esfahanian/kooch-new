@@ -821,7 +821,8 @@ it("selects a single type without auto-selection, removes it with trash and pres
   expect(option.textContent).toContain("ظرفیت پایه: نامشخص");
   expect(option.textContent).toContain("نفر اضافه: نامشخص");
   expect((increase as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByRole("list", { name: "خلاصه تخصیص اتاق‌ها" }).textContent).toBe("دبل × ۱");
+  expect(screen.queryByRole("list", { name: "خلاصه تخصیص اتاق‌ها" })).toBeNull();
+  expect(screen.getByText("۱ از ۱ اتاق انتخاب شده")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "حذف دبل" }));
   expect(screen.queryByRole("button", { name: "حذف انتخاب دبل" })).toBeNull();
   expect(screen.queryByRole("status", { name: "تعداد دبل" })).toBeNull();
@@ -869,8 +870,10 @@ it("limits mixed type counters by inventory and the shared requested total and s
   expect((screen.getByRole("button", { name: "افزایش تعداد تک" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(suite); // Disabled controls must not over-allocate.
   expect(screen.getByRole("status", { name: "تعداد سوئیت" }).textContent).toBe("۲");
-  const summary = screen.getByRole("list", { name: "خلاصه تخصیص اتاق‌ها" });
-  expect(within(summary).getAllByRole("listitem").map(item => item.textContent)).toEqual(["دبل × ۱", "سوئیت × ۲"]);
+  expect(screen.queryByRole("list", { name: "خلاصه تخصیص اتاق‌ها" })).toBeNull();
+  const selected = screen.getByRole("region", { name: "اتاق‌های انتخاب‌شده" });
+  expect(within(selected).getByRole("status", { name: "تعداد دبل" }).textContent).toBe("۱");
+  expect(within(selected).getByRole("status", { name: "تعداد سوئیت" }).textContent).toBe("۲");
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.change(search, { target: { value: "سوئیت" } });
   fireEvent.click(screen.getByRole("button", { name: "کاهش تعداد سوئیت" }));
@@ -974,6 +977,44 @@ it("keeps Step 2 compact before selection, with no second date request or large 
   expect(screen.queryByRole("button", { name: "انتخاب تاریخ آزمون" })).toBeNull();
   fireEvent.click(await screen.findByRole("button", { name: /انتخاب همه/ }));
   expect(await screen.findByRole("heading", { name: "خلاصه قیمت" })).toBeTruthy();
+});
+
+it("keeps room rules collapsed per selected room, essential child warnings visible and pricing unique", async () => {
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation(async (path: string, ...args: unknown[]) => {
+    const result = await original(path, ...args);
+    if (path.includes("effective-rules")) return { ...result, maxDeclaredChildren: 2,
+      freeChildMaxAge: 4, halfPriceChildMinAge: 5, halfPriceChildMaxAge: 12, childPrice: 75,
+      extraGuestPrice: 0 };
+    return result;
+  });
+  await openStay();
+  openGuestCounts();
+  fireEvent.click(screen.getByRole("button", { name: "افزایش کودک" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "سن کودک ۱" }), { target: { value: "6" } });
+  fireEvent.click(screen.getByRole("button", { name: /^مهمانان و اتاق‌ها:/ }));
+  await selectRooms();
+  const selected = screen.getByRole("region", { name: "اتاق‌های انتخاب‌شده" });
+  const details = Array.from(selected.querySelectorAll("details"));
+  expect(details).toHaveLength(3);
+  for (const detail of details) {
+    expect(detail.open).toBe(false);
+    expect(detail.querySelector("summary")?.textContent).toBe("قوانین اتاق");
+    const room = detail.parentElement!;
+    expect(room.textContent).toContain("سن بالاتر از ۱۲ سال به ظرفیت بزرگسال اضافه می‌شود.");
+    expect(room.querySelector("p")?.closest("details")).toBeNull();
+  }
+  expect(screen.queryByText("قانون اعمال‌شده کودک")).toBeNull();
+  expect(screen.getAllByRole("heading", { name: "خلاصه قیمت" })).toHaveLength(1);
+  expect(screen.queryByRole("list", { name: "خلاصه تخصیص اتاق‌ها" })).toBeNull();
+  expect(screen.getByText("۳ از ۳ اتاق انتخاب شده")).toBeTruthy();
+  fireEvent.click(details[0].querySelector("summary")!);
+  expect(details[0].open).toBe(true);
+  expect(details[1].open).toBe(false);
+  expect(details[0].textContent).toContain("۷۵");
+  fireEvent.click(details[0].querySelector("summary")!);
+  expect(details[0].open).toBe(false);
+  expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 it.each([true, false, undefined])("shows per-reservation next steps only with explicit payment-preparation capability (%s)", async capability => {
