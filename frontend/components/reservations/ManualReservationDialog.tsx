@@ -1834,9 +1834,30 @@ export function ManualReservationDialog({
     </div>;
   }
 
-  const priceSummary = showRooms && (!isWizard || selectedRoomCount > 0) && <KoochCard className="grid min-w-0 gap-3" padding="sm" variant="elevated">
-    <h3 className="text-sm font-bold text-foreground">خلاصه قیمت</h3>
-    {pricePreviewLoading ? <p className="text-sm font-semibold text-muted-foreground">در حال آماده‌سازی و محاسبه قیمت...</p>
+  const displayedPreview = selectedRoomCount > 0 && !pricePreviewLoading ? pricePreview : null;
+  const priceSummary = showRooms && <KoochCard className="grid min-w-0 gap-3" padding="sm" variant="elevated">
+    <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-3">
+      <h3 className="text-sm font-bold text-foreground">خلاصه قیمت</h3>
+      {isWizard && <span role="status" className="min-h-5 text-xs text-muted-foreground">{pricePreviewLoading ? "در حال محاسبه…" : ""}</span>}
+    </div>
+    {isWizard ? <dl aria-label="ریز قیمت اقامت" aria-busy={pricePreviewLoading}
+      className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+      {([
+        ["تعداد شب", displayedPreview?.nightsCount],
+        ["تعداد اتاق", displayedPreview?.roomCount],
+        ["قیمت پایه", displayedPreview?.baseAmount],
+        ["هزینه کودک", displayedPreview?.childAmount],
+        ["هزینه نفر اضافه", displayedPreview?.extraGuestAmount],
+        ["تخفیف پروموشن", displayedPreview?.discountAmount],
+        ["مبلغ کل", displayedPreview?.finalAmount],
+      ] as const).map(([label, value], index) => <div key={label} className="grid min-h-12 min-w-0 content-start gap-1">
+        <dt className="text-xs text-muted-foreground">{label}</dt>
+        <dd className={`break-words tabular-nums ${index === 6 ? "font-bold" : "font-medium"}`}>
+          {value == null ? "—" : index < 2 ? new Intl.NumberFormat("fa-IR").format(value)
+            : formatCurrency(value, { currencyLabel: previewCurrencyLabel })}
+        </dd>
+      </div>)}
+    </dl> : pricePreviewLoading ? <p className="text-sm font-semibold text-muted-foreground">در حال آماده‌سازی و محاسبه قیمت...</p>
       : pricePreview ? <div className={isWizard ? "grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3" : "grid gap-3 text-sm md:grid-cols-3"}>
         <span>تعداد شب: {new Intl.NumberFormat("fa-IR").format(pricePreview.nightsCount)}</span>
         <span>تعداد اتاق: {new Intl.NumberFormat("fa-IR").format(pricePreview.roomCount)}</span>
@@ -1964,7 +1985,7 @@ export function ManualReservationDialog({
           </ul>
           {createdOrder.reservations.some(canReviewCreated) && <p className="text-xs text-muted-foreground">تأیید از جزئیات همان رزرو انجام می‌شود؛ این اقدام مربوط به کل سفارش نیست.</p>}
         </section> : <form
-          className="grid gap-3"
+          className={isWizard ? "mt-4 grid gap-3" : "grid gap-3"}
           id="manual-reservation-form"
           onSubmit={submitReservation}
         >

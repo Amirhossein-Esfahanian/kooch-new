@@ -293,7 +293,7 @@ it("changing the requested room total clears stale allocations and requires a ma
   expect(screen.getByRole("button", { name: /^مهمانان و اتاق‌ها:/ }).textContent).toContain("۲ اتاق");
   fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
   await screen.findByText(/۰ از ۲ اتاق انتخاب شده/);
-  expect(screen.queryByRole("heading", { name: "خلاصه قیمت" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "خلاصه قیمت" })).toBeTruthy();
   expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
@@ -815,7 +815,8 @@ it("selects a single type without auto-selection, removes it with trash and pres
   const increase = screen.getByRole("button", { name: "افزایش تعداد دبل" });
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
   const selected = screen.getByRole("region", { name: "اتاق‌های انتخاب‌شده" });
-  expect(within(selected).getByRole("heading", { name: "خلاصه قیمت" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "خلاصه قیمت" })).toBeTruthy();
+  expect(within(selected).queryByRole("heading", { name: "خلاصه قیمت" })).toBeNull();
   expect(within(selected).getByRole("button", { name: "حذف انتخاب دبل" })).toBeTruthy();
   expect(option.nextElementSibling).toBe(selected);
   expect(option.textContent).toContain("ظرفیت پایه: نامشخص");
@@ -973,10 +974,17 @@ it("keeps Step 2 compact before selection, with no second date request or large 
   await screen.findByRole("button", { name: "بررسی نهایی" });
   expect(screen.getByText(/نوع و تعداد واحد یا اتاق‌های نام‌دار را انتخاب کنید/)).toBeTruthy();
   expect(screen.queryByText("برای نمایش قوانین رزرو، ابتدا اتاق را انتخاب کنید.")).toBeNull();
-  expect(screen.queryByRole("heading", { name: "خلاصه قیمت" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "خلاصه قیمت" })).toBeTruthy();
+  const breakdown = screen.getByLabelText("ریز قیمت اقامت");
+  expect(Array.from(breakdown.querySelectorAll("dd")).map(cell => cell.textContent)).toEqual(Array(7).fill("—"));
   expect(screen.queryByRole("button", { name: "انتخاب تاریخ آزمون" })).toBeNull();
   fireEvent.click(await screen.findByRole("button", { name: /انتخاب همه/ }));
   expect(await screen.findByRole("heading", { name: "خلاصه قیمت" })).toBeTruthy();
+  await waitFor(() => expect(breakdown.getAttribute("aria-busy")).toBe("false"));
+  await waitFor(() => expect(within(breakdown).getByText("هزینه کودک").nextElementSibling?.textContent).not.toBe("—"));
+  expect(within(breakdown).getByText("هزینه کودک").nextElementSibling?.textContent).toBe("۰ تومان");
+  fireEvent.click(within(screen.getByRole("region", { name: "اتاق‌های موجود" })).getByRole("button", { name: "حذف همه" }));
+  expect(Array.from(breakdown.querySelectorAll("dd")).map(cell => cell.textContent)).toEqual(Array(7).fill("—"));
 });
 
 it("keeps room rules collapsed per selected room, essential child warnings visible and pricing unique", async () => {
