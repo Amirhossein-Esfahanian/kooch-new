@@ -39,7 +39,16 @@ public partial class ReservationService
         if (result.Errors.Any(e => e.Reason == ManualAllocationFailure.PermissionDenied))
             throw new UnauthorizedAccessException("مجوز استثنای ظرفیت این اقامتگاه را ندارید.");
         if (!result.IsValid)
-            throw new ArgumentException($"تخصیص مهمانان یا تأیید استثنای ظرفیت معتبر نیست: {JsonSerializer.Serialize(result.Errors)}");
+            throw new ArgumentException(string.Join(" ", result.Errors.Select(error => error.Reason switch
+            {
+                ManualAllocationFailure.ActualAdultRequired => "هر اتاق باید حداقل یک بزرگسال واقعی داشته باشد.",
+                ManualAllocationFailure.GuestTotalsMismatch => "مجموع بزرگسالان و سن کودکان تخصیص‌یافته باید با اطلاعات اقامت یکسان باشد.",
+                ManualAllocationFailure.UnitMismatch => "تخصیص مهمانان باید با واحدهای انتخاب‌شده مطابقت داشته باشد.",
+                ManualAllocationFailure.CapacityExceeded => "ترکیب مهمانان با ظرفیت مجاز واحد سازگار نیست.",
+                ManualAllocationFailure.OverrideReasonRequired => "دلیل استثنای ظرفیت باید بین ۱ تا ۱۰۰ نویسه باشد.",
+                ManualAllocationFailure.OverrideConfirmationRequired => "هماهنگی مالک و مهمان و قانونی و ایمن بودن اقامت را تأیید کنید.",
+                _ => "اطلاعات تخصیص مهمانان معتبر نیست."
+            }).Distinct()));
         return result;
     }
 

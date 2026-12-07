@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ButtonHTMLAttributes, ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useAnchoredPopover } from "@/lib/use-anchored-popover";
 import { GuestCounter, GuestCountControls } from "./GuestCountControls";
 
@@ -11,7 +11,8 @@ export type GuestSelectorValue<Age extends number | string = number> = {
   childAges: Age[];
 };
 
-export interface GuestSelectorProps<Age extends number | string = number> {
+export interface GuestSelectorProps<Age extends number | string = number>
+  extends Pick<ButtonHTMLAttributes<HTMLButtonElement>, "id" | "aria-describedby" | "aria-invalid"> {
   value: GuestSelectorValue<Age>;
   onChange: (value: GuestSelectorValue<Age>) => void;
   label?: string;
@@ -54,6 +55,9 @@ export function GuestSelector<Age extends number | string = number>({
   requireChildAges = false,
   childAgesOutside = false,
   floating = false,
+  id,
+  "aria-describedby": describedBy,
+  "aria-invalid": invalid,
 }: GuestSelectorProps<Age>) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -116,6 +120,9 @@ export function GuestSelector<Age extends number | string = number>({
       {label && <span>{label}</span>}
 
       <button
+        id={id}
+        aria-describedby={describedBy}
+        aria-invalid={invalid}
         aria-controls={open ? popoverId : undefined}
         aria-expanded={open}
         aria-label={`${label || "مسافران"}: ${guestSummary}، ${roomSummary}`}

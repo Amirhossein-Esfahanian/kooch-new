@@ -789,12 +789,16 @@ export function ManualReservationDialog({
     ? childAgeToggleOptions(effectiveRules)
     : [];
   const existingManualAdjustment = reservation?.manualAdjustment ?? 0;
+  const adultRoomError = isWizard && Number(draft.adults) < requestedRoomCount
+    ? "تعداد بزرگسالان نباید کمتر از تعداد اتاق‌ها باشد."
+    : undefined;
   const stayInputChecks = [
     { valid: Boolean(selectedPropertyId), hint: "اقامتگاه را انتخاب کنید." },
     { valid: Boolean(draft.guestId), hint: "مهمان را انتخاب کنید." },
     { valid: hasValidDateRange, hint: "تاریخ ورود و خروج را انتخاب کنید." },
     { valid: /^\d+$/.test(draft.requestedRooms) && Number(draft.requestedRooms) >= 1 && requestedRoomCount <= 100, hint: "تعداد اتاق‌ها را مشخص کنید." },
     { valid: /^\d+$/.test(draft.adults) && Number(draft.adults) >= 1 && Number(draft.adults) <= 100, hint: "تعداد بزرگسالان را مشخص کنید." },
+    { valid: !adultRoomError, hint: adultRoomError },
     { valid: /^\d+$/.test(draft.children) && Number(draft.children) <= 100, hint: "تعداد کودکان را مشخص کنید." },
     { valid: draft.childAges.length === Number(draft.children) && draft.childAges.every(age => /^\d+$/.test(age) && Number(age) <= 17), hint: "سن هر کودک را در انتخابگر مهمانان وارد کنید." },
   ];
@@ -1940,10 +1944,11 @@ export function ManualReservationDialog({
             <KoochButton disabled={submitting} onClick={() => wizardStep === 1 ? setDialogOpen(false) : goToStep(wizardStep === 3 ? 2 : 1)} type="button" variant="outline">
               {wizardStep === 1 ? "انصراف" : "بازگشت"}
             </KoochButton>
-            {wizardStep === 1 && stayInputHint && !loadingRooms && <p id="manual-stay-hint"
+            {wizardStep === 1 && stayInputHint && stayInputHint !== adultRoomError && !loadingRooms && <p id="manual-stay-hint"
               className="min-w-0 flex-1 text-end text-xs leading-5 text-muted-foreground">{stayInputHint}</p>}
             {wizardStep < 3 ? <KoochButton type="button"
-              aria-describedby={wizardStep === 1 && stayInputHint && !loadingRooms ? "manual-stay-hint" : undefined}
+              aria-describedby={wizardStep === 1 && stayInputHint && !loadingRooms
+                ? stayInputHint === adultRoomError ? "manual-guest-counts-message" : "manual-stay-hint" : undefined}
               loading={wizardStep === 1 && loadingRooms}
               disabled={wizardStep === 1 ? !stayInputsValid || loadingRooms : !roomsReady}
               onClick={() => wizardStep === 1 ? void checkWizardAvailability() : goToStep(3)}>
@@ -2446,12 +2451,14 @@ export function ManualReservationDialog({
 
                 {isEditMode && stayDateField}
                 {isWizard && showStay && <div className={`${styles.guestFields} md:col-span-2`}>
-                  <GuestSelector label="مهمانان و اتاق‌ها" floating requireChildAges defaultChildAge=""
-                    maxRooms={100} maxAdults={100} maxChildren={100}
-                    controlClassName="h-[52px] w-full px-3 text-right text-xs"
-                    value={{ rooms: requestedRoomCount, adults: toPositiveInt(draft.adults, 1),
-                      children: toNonNegativeInt(draft.children), childAges: draft.childAges }}
-                    onChange={updateWizardGuests} />
+                  <KoochField error={adultRoomError}>
+                    <GuestSelector id="manual-guest-counts" label="مهمانان و اتاق‌ها" floating requireChildAges defaultChildAge=""
+                      maxRooms={100} maxAdults={100} maxChildren={100}
+                      controlClassName="h-[52px] w-full px-3 text-right text-xs"
+                      value={{ rooms: requestedRoomCount, adults: toPositiveInt(draft.adults, 1),
+                        children: toNonNegativeInt(draft.children), childAges: draft.childAges }}
+                      onChange={updateWizardGuests} />
+                  </KoochField>
                     <KoochField label="نوع مهمان"><KoochSelect className="h-[52px]" value={draft.guestType} onChange={event => {
                       invalidateWizardAvailability(); updateDraft("guestType", event.target.value as PricingGuestType);
                     }}><option value="Iranian">ایرانی</option><option value="Foreign">خارجی</option></KoochSelect></KoochField>

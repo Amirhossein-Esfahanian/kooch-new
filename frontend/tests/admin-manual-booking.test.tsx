@@ -137,6 +137,43 @@ async function openReview() {
   await waitFor(() => expect(screen.queryByText("در حال دریافت شرایط لغو...")).toBeNull());
 }
 
+it.each([false, true])("blocks step one with fewer actual adults than rooms, including explicit allocation=%s", async explicit => {
+  await openStay();
+  if (explicit) {
+    await selectRooms();
+    fireEvent.click(screen.getByRole("checkbox", { name: "تخصیص مهمانان به تفکیک واحد و بررسی استثنای ظرفیت" }));
+    fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
+  }
+  openGuestCounts();
+  fireEvent.click(screen.getByRole("button", { name: "کاهش بزرگسال" }));
+  const message = "تعداد بزرگسالان نباید کمتر از تعداد اتاق‌ها باشد.";
+  expect(screen.getByText(message).getAttribute("role")).toBe("alert");
+  const trigger = screen.getByRole("button", { name: /^مهمانان و اتاق‌ها:/ });
+  expect(trigger.getAttribute("aria-invalid")).toBe("true");
+  expect(trigger.getAttribute("aria-describedby")).toBe(screen.getByText(message).id);
+  const next = screen.getByRole("button", { name: "انتخاب اتاق‌ها" });
+  expect((next as HTMLButtonElement).disabled).toBe(true);
+  const requests = mocks.api.mock.calls.filter(([path]) => path.startsWith("/admin/reservations/available-rooms")).length;
+  fireEvent.click(next);
+  expect(mocks.api.mock.calls.filter(([path]) => path.startsWith("/admin/reservations/available-rooms")).length).toBe(requests);
+  openGuestCounts();
+  fireEvent.click(screen.getByRole("button", { name: "افزایش بزرگسال" }));
+  expect(screen.queryByText(message)).toBeNull();
+  expect(trigger.getAttribute("aria-invalid")).not.toBe("true");
+  expect((next as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("clears the adult-room validation when the requested room count is reduced", async () => {
+  await openStay();
+  openGuestCounts();
+  fireEvent.click(screen.getByRole("button", { name: "کاهش بزرگسال" }));
+  expect(screen.getByText("تعداد بزرگسالان نباید کمتر از تعداد اتاق‌ها باشد.")).toBeTruthy();
+  openGuestCounts();
+  fireEvent.click(screen.getByRole("button", { name: "کاهش تعداد اتاق" }));
+  expect(screen.queryByText("تعداد بزرگسالان نباید کمتر از تعداد اتاق‌ها باشد.")).toBeNull();
+  expect((screen.getByRole("button", { name: "انتخاب اتاق‌ها" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
 it.each(["NamedRooms", "TypeBasedInventory"])("uses server per-unit evaluation and explicit exception consent for %s", async inventoryMode => {
   const original = mocks.api.getMockImplementation()!;
   mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {

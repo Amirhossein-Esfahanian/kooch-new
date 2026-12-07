@@ -10,6 +10,32 @@ namespace Kooch.Api.Tests;
 public sealed partial class AdminManualBookingTests
 {
     [Fact]
+    public async Task Occupancy_TooFewActualAdultsReturnsPersianValidation_WithoutWrites()
+    {
+        await using var h = await Setup();
+        var request = Request(h, 2);
+        request.Adults = 1;
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => h.Service.CreateAsync(request, h.SuperAdmin));
+        Assert.Equal("تعداد بزرگسالان نباید کمتر از تعداد اتاق‌ها باشد.", error.Message);
+        Assert.Empty(await h.DbContext.Reservations.ToListAsync());
+        Assert.Empty(await h.DbContext.BookingSessions.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Occupancy_ExplicitAllocationReturnsPersianValidation_WithoutRawErrorCodes()
+    {
+        await using var h = await Setup();
+        var request = await OccupancyRequest(h);
+        request.UnitGuestAllocations = [request.UnitGuestAllocations![0] with { Adults = 0 },
+            request.UnitGuestAllocations[1] with { Adults = 5 }];
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => NegotiatedService(h).CreateAsync(request, h.SuperAdmin));
+        Assert.Contains("هر اتاق باید حداقل یک بزرگسال واقعی داشته باشد.", error.Message);
+        Assert.DoesNotContain("Reason", error.Message);
+        Assert.DoesNotContain("SelectedRoomIndex", error.Message);
+        Assert.Empty(await h.DbContext.Reservations.ToListAsync());
+    }
+
+    [Fact]
     public async Task Occupancy_ChangedValidAllocationRequiresRenewedReview_ThenCreatesUpdatedUnits()
     {
         await using var h = await Setup();

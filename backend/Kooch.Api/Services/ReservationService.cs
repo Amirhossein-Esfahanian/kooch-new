@@ -325,7 +325,7 @@ public partial class ReservationService(
 
         if (request.Adults < 1 || request.Children < 0 || request.ChildAges is null ||
             request.ChildAges.Count != request.Children || request.ChildAges.Any(age => age is < 0 or > 17))
-            throw new ArgumentException("Guest counts and child ages are invalid.");
+            throw new ArgumentException("تعداد مهمانان یا سن کودکان معتبر نیست.");
 
         var received = request.ReceivedPayment;
         var controlledAllocation = request.UnitGuestAllocations is not null;
@@ -333,7 +333,7 @@ public partial class ReservationService(
             await ReservationOccupancyOverride.EnsureAccessAsync(dbContext, propertyAuthorizationService, request.PropertyId,
                 currentUser.UserId, request.UnitGuestAllocations!.Any(u => u?.ApproveOverride == true), cancellationToken);
         else if (request.OccupancyReviewHash is not null)
-            throw new ArgumentException("Occupancy review requires explicit unit allocations.");
+            throw new ArgumentException("برای بررسی ظرفیت، تخصیص مهمانان به تفکیک واحد لازم است.");
         var negotiated = request.NegotiatedPrices ?? throw new ArgumentException("Negotiated prices are invalid.");
         if (negotiated.Count > 0)
         {
@@ -607,7 +607,7 @@ public partial class ReservationService(
         (int UserId, UserRole Role)? currentUser = null)
     {
         if ((request.UnitGuestAllocations is not null || request.EvaluateOccupancyOnly) && (!request.ForManualCreation || currentUser is null))
-            throw new UnauthorizedAccessException("Explicit allocations require the authenticated Admin manual quote.");
+            throw new UnauthorizedAccessException("تخصیص مهمانان به تفکیک واحد فقط از مسیر پیش‌نمایش رزرو دستی مدیر مجاز است.");
         var hasManualSelections = request.ForManualCreation &&
             (request.RoomIds?.Count > 0 || request.RoomTypeSelections?.Count > 0);
         if (request.RoomCount == 1 && !hasManualSelections && request.UnitGuestAllocations is null && !request.EvaluateOccupancyOnly)
@@ -617,7 +617,7 @@ public partial class ReservationService(
         ValidateDateRange(request.CheckInDate, request.CheckOutDate);
         if (request.RoomCount is < 1 or > 100 || request.Children < 0 || request.ChildAges is null ||
             request.ChildAges.Count != request.Children)
-            throw new ArgumentException("Room count and child ages are invalid.");
+            throw new ArgumentException("تعداد اتاق‌ها یا سن کودکان معتبر نیست.");
         var property = await dbContext.Properties.AsNoTracking().SingleOrDefaultAsync(p => p.Id == request.PropertyId, cancellationToken)
             ?? throw new KeyNotFoundException("Property not found.");
         RoomType[] types;
@@ -747,7 +747,9 @@ public partial class ReservationService(
             new GuestRoomTypeSelection(type.Id, new RoomTypeOccupancyCapacity(type.MaxAdults, type.MaxChildren,
                 type.AllowExtraGuest, type.MaxExtraGuests), 1)).ToArray());
         if (!result.IsValid || result.Rooms.Any(room => room.Adults < 1))
-            throw new InvalidOperationException("Guests cannot be accommodated in the selected rooms.");
+            throw new InvalidOperationException(adults < types.Count
+                ? "تعداد بزرگسالان نباید کمتر از تعداد اتاق‌ها باشد."
+                : "ترکیب مهمانان با ظرفیت اتاق‌های انتخاب‌شده سازگار نیست.");
         return result.Rooms;
     }
 
