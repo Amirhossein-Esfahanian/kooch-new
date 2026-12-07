@@ -2,6 +2,8 @@ namespace Kooch.Api.Dtos.Reservations;
 
 public sealed class GuestReservationVoucherResponse
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReservationOccupancyResponse? OccupancyOverride { get; set; }
     public bool HasNegotiatedPrice { get; set; }
     public string VoucherNumber { get; set; } = string.Empty;
     public string ReservationNumber { get; set; } = string.Empty;
@@ -25,6 +27,10 @@ public sealed class GuestReservationVoucherResponse
 
 public sealed class OwnerReservationVoucherResponse
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReservationOccupancyResponse? OccupancyOverride { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReservationOccupancyAdminResponse? OccupancyOverrideAdmin { get; set; }
     public bool HasNegotiatedPrice { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? GuestMobile { get; set; }

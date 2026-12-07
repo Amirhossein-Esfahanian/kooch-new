@@ -2,11 +2,25 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Kooch.Api.Dtos.Reservations;
 using Kooch.Api.Entities;
+using Microsoft.EntityFrameworkCore;
 
 namespace Kooch.Api.Services;
 
 public partial class ReservationService
 {
+    public async Task ApplyAdminOccupancyDetailsAsync(ReservationResponse response,
+        (int UserId, UserRole Role) currentUser, CancellationToken cancellationToken = default)
+    {
+        response.OccupancyOverrideAdmin = null;
+        if (currentUser.Role is not (UserRole.SuperAdmin or UserRole.AdminAssistant) ||
+            !await propertyAuthorizationService.HasPropertyPermissionAsync(currentUser.UserId, response.PropertyId, "bookings.view", cancellationToken))
+            return;
+        var saved = await dbContext.Reservations.AsNoTracking()
+            .Where(r => r.Id == response.ReservationId && r.PropertyId == response.PropertyId)
+            .Select(r => new { r.OccupancyOverrideSnapshotJson, r.TotalPrice, r.FinalAmount }).SingleAsync(cancellationToken);
+        response.OccupancyOverrideAdmin = ReservationOccupancyOverride.ToAdmin(saved.OccupancyOverrideSnapshotJson, saved.TotalPrice, saved.FinalAmount);
+    }
+
     private static ManualOccupancyEvaluation MapOccupancyEvaluation(ManualGuestAllocationResult evaluation, IReadOnlyList<RoomType> types) =>
         new(evaluation.Status.ToString(), evaluation.Units.Select(unit => {
             var type = types[unit.SelectedRoomIndex];

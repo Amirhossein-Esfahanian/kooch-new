@@ -25,6 +25,29 @@ function show(props: Partial<ComponentProps<typeof ReservationDetailsDialog>> = 
 function tab(name: string) { fireEvent.click(screen.getByRole("tab", { name })); }
 
 describe("Admin reservation details tabbed page", () => {
+  it("keeps operational occupancy visible in the property details dialog without admin fields", () => {
+    show({ presentation: "dialog", reservation: { ...item, occupancyOverride: { adults: 3, children: 0,
+      originalLimits: { maxAdults: 2, maxChildren: 0, allowExtraGuest: false, maxExtraGuests: 0 }, additionalAdultEquivalentGuests: 1 } } });
+    expect(screen.getByText(/حدود عادی زمان ثبت: ۲ بزرگسال پایه، ۰ نفر اضافه و ۰ کودک/)).toBeTruthy();
+    expect(screen.getByText("افزایش تأییدشده: ۱ مهمان معادل بزرگسال")).toBeTruthy();
+    expect(screen.queryByText("جزئیات تأیید و قیمت مرجع")).toBeNull();
+  });
+  it("does not invent occupancy overrides for historical reservations without a snapshot", () => {
+    show();
+    expect(screen.queryByRole("region", { name: "ظرفیت هماهنگ‌شده" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "اقامت با استثنای ظرفیت" })).toBeNull();
+  });
+  it("shows immutable operational occupancy and authorized admin metadata without creating a negotiated label", () => {
+    show({ reservation: { ...item, occupancyOverride: { adults: 3, children: 0,
+      originalLimits: { maxAdults: 2, maxChildren: 0, allowExtraGuest: false, maxExtraGuests: 0 }, additionalAdultEquivalentGuests: 1 },
+      occupancyOverrideAdmin: { reason: "هماهنگی ثبت‌شده", actorUserId: 90, capturedAtUtc: "2030-01-01T10:00:00Z",
+        ownerGuestSafetyConfirmed: true, referencePricingBasis: "BaseStayRate", referenceAmount: 1000, finalAmount: 1000 } } });
+    expect(screen.getByText("تعداد واقعی مهمانان: ۳ بزرگسال، ۰ کودک")).toBeTruthy();
+    fireEvent.click(screen.getByText("جزئیات تأیید و قیمت مرجع"));
+    expect(screen.getByText("هماهنگی ثبت‌شده")).toBeTruthy();
+    expect(screen.getByText("نرخ پایهٔ اقامت")).toBeTruthy();
+    expect(screen.queryByText("نرخ توافقی")).toBeNull();
+  });
   it("closes more actions outside and on selection while preserving cancellation confirmation", async () => {
     const cancel = vi.fn();
     show({ onCancel: cancel });

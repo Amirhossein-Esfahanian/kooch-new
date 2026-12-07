@@ -20,13 +20,14 @@ public sealed class ReservationVoucherQueryService(
         }
 
         var normalizedReservationNumber = reservationNumber.Trim();
-        return await dbContext.ReservationVouchers.AsNoTracking()
+        var response = await dbContext.ReservationVouchers.AsNoTracking()
             .Where(voucher =>
                 voucher.Reservation.ReservationNumber == normalizedReservationNumber &&
                 dbContext.Reservations.ForGuestUser(userId)
                     .Any(reservation => reservation.Id == voucher.ReservationId))
             .Select(voucher => new GuestReservationVoucherResponse
             {
+                OccupancyOverride = ReservationOccupancyOverride.ToGuest(voucher.Reservation.OccupancyOverrideSnapshotJson),
                 VoucherNumber = voucher.VoucherNumber,
                 ReservationNumber = voucher.ReservationNumberSnapshot,
                 IssuedAtUtc = voucher.IssuedAtUtc,
@@ -53,6 +54,12 @@ public sealed class ReservationVoucherQueryService(
             })
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new KeyNotFoundException("Voucher not found.");
+        if (response.OccupancyOverride is { } occupancy)
+        {
+            response.AdultCount = occupancy.Adults;
+            response.ChildCount = occupancy.Children;
+        }
+        return response;
     }
 
     public async Task<OwnerReservationVoucherResponse> GetForPropertyAsync(
@@ -70,26 +77,49 @@ public sealed class ReservationVoucherQueryService(
             throw new UnauthorizedAccessException("You cannot view this property's financial vouchers.");
         }
 
-        return await FinancialProjection(dbContext.ReservationVouchers.AsNoTracking()
+        return WithActualOccupancy(await FinancialProjection(dbContext.ReservationVouchers.AsNoTracking()
             .Where(voucher =>
                 voucher.ReservationId == reservationId &&
                 voucher.PropertyId == propertyId), propertyFacing: true)
             .SingleOrDefaultAsync(cancellationToken)
-            ?? throw new KeyNotFoundException("Voucher not found.");
+            ?? throw new KeyNotFoundException("Voucher not found."));
     }
 
     public async Task<OwnerReservationVoucherResponse> GetForAdminAsync(
         int reservationId,
         CancellationToken cancellationToken = default) =>
-        await FinancialProjection(dbContext.ReservationVouchers.AsNoTracking()
+        WithActualOccupancy(await FinancialProjection(dbContext.ReservationVouchers.AsNoTracking()
                 .Where(voucher => voucher.ReservationId == reservationId))
             .SingleOrDefaultAsync(cancellationToken)
-            ?? throw new KeyNotFoundException("Voucher not found.");
+            ?? throw new KeyNotFoundException("Voucher not found."));
+
+    public async Task<OwnerReservationVoucherResponse> GetForAdminAsync(int reservationId,
+        (int UserId, UserRole Role) actor, CancellationToken cancellationToken = default)
+    {
+        var response = await GetForAdminAsync(reservationId, cancellationToken);
+        var saved = await dbContext.Reservations.AsNoTracking().Where(r => r.Id == reservationId)
+            .Select(r => new { r.PropertyId, r.OccupancyOverrideSnapshotJson, r.TotalPrice, r.FinalAmount }).SingleAsync(cancellationToken);
+        if (actor.Role is UserRole.SuperAdmin or UserRole.AdminAssistant &&
+            await permissionService.CanAsync(actor.UserId, saved.PropertyId, "financial.view", cancellationToken))
+            response.OccupancyOverrideAdmin = ReservationOccupancyOverride.ToAdmin(saved.OccupancyOverrideSnapshotJson, saved.TotalPrice, saved.FinalAmount);
+        return response;
+    }
+
+    private static OwnerReservationVoucherResponse WithActualOccupancy(OwnerReservationVoucherResponse response)
+    {
+        if (response.OccupancyOverride is { } occupancy)
+        {
+            response.AdultCount = occupancy.Adults;
+            response.ChildCount = occupancy.Children;
+        }
+        return response;
+    }
 
     private IQueryable<OwnerReservationVoucherResponse> FinancialProjection(
         IQueryable<ReservationVoucher> vouchers, bool propertyFacing = false) =>
         vouchers.Select(voucher => new OwnerReservationVoucherResponse
             {
+                OccupancyOverride = ReservationOccupancyOverride.ToOperational(voucher.Reservation.OccupancyOverrideSnapshotJson),
                 VoucherNumber = voucher.VoucherNumber,
                 ReservationNumber = voucher.ReservationNumberSnapshot,
                 IssuedAtUtc = voucher.IssuedAtUtc,

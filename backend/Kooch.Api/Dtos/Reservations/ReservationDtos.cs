@@ -72,6 +72,10 @@ public class ReservationListItemResponse
 
 public class ReservationResponse : ReservationListItemResponse
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReservationOccupancyResponse? OccupancyOverride { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReservationOccupancyAdminResponse? OccupancyOverrideAdmin { get; set; }
     public CancellationPolicySnapshotResponse? CancellationPolicySnapshot { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PropertySlug { get; set; }

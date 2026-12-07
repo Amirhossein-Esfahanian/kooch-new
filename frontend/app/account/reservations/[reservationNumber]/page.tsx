@@ -1,4 +1,5 @@
 "use client";
+import { ReservationOccupancySummary } from "@/components/reservations/ReservationOccupancySummary";
 import { ReservationCancellationTerms } from "@/components/reservations/ReservationCancellationTerms";
 
 import Link from "next/link";
@@ -385,10 +386,11 @@ export default function AccountReservationDetailsPage() {
             </dl>
             <ul className={styles.occupancy} aria-label="جزئیات اقامت">
               <li><strong>{formatNumber(reservation.nightsCount)}</strong><span>شب</span></li>
-              <li><strong>{formatNumber(reservation.adults)}</strong><span>بزرگسال</span></li>
-              <li><strong>{formatNumber(reservation.children)}</strong><span>کودک</span></li>
+              <li><strong>{formatNumber(reservation.occupancyOverride?.adults ?? reservation.adults)}</strong><span>بزرگسال</span></li>
+              <li><strong>{formatNumber(reservation.occupancyOverride?.children ?? reservation.children)}</strong><span>کودک</span></li>
               <li><strong>{formatNumber(reservation.roomCount)}</strong><span>اتاق</span></li>
             </ul>
+            <ReservationOccupancySummary occupancy={reservation.occupancyOverride} guest />
           </KoochCard>
 
           <KoochCard className={styles.next} aria-label="گام بعدی">

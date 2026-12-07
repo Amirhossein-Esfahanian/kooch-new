@@ -2893,8 +2893,10 @@ public partial class ReservationService(
         ReservationCreateRequest request,
         ReservationPricePreviewResponse pricePreview)
     {
+        var occupancy = ReservationOccupancyOverride.ToOperational(reservation.OccupancyOverrideSnapshotJson);
         return new ReservationResponse
         {
+            OccupancyOverride = occupancy,
             BookingSessionId = reservation.BookingSessionId,
             ReservationId = reservation.Id,
             Id = reservation.Id,
@@ -2919,8 +2921,8 @@ public partial class ReservationService(
             CheckInDate = reservation.CheckInDate,
             CheckOutDate = reservation.CheckOutDate,
             NightsCount = reservation.CheckOutDate.DayNumber - reservation.CheckInDate.DayNumber,
-            Adults = reservation.AdultCount,
-            Children = reservation.ChildCount,
+            Adults = occupancy?.Adults ?? reservation.AdultCount,
+            Children = occupancy?.Children ?? reservation.ChildCount,
             RoomCount = pricePreview.RoomCount,
             GuestType = request.GuestType,
             CalculatedPrice = reservation.TotalPrice,
@@ -3134,8 +3136,10 @@ public partial class ReservationService(
         RoomType roomType,
         Guest? guest)
     {
+        var occupancy = ReservationOccupancyOverride.ToOperational(reservation.OccupancyOverrideSnapshotJson);
         return new ReservationResponse
         {
+            OccupancyOverride = occupancy,
             BookingSessionId = reservation.BookingSessionId,
             ReservationId = reservation.Id,
             Id = reservation.Id,
@@ -3162,8 +3166,8 @@ public partial class ReservationService(
             CheckInDate = reservation.CheckInDate,
             CheckOutDate = reservation.CheckOutDate,
             NightsCount = reservation.CheckOutDate.DayNumber - reservation.CheckInDate.DayNumber,
-            Adults = reservation.AdultCount,
-            Children = reservation.ChildCount,
+            Adults = occupancy?.Adults ?? reservation.AdultCount,
+            Children = occupancy?.Children ?? reservation.ChildCount,
             RoomCount = 1,
             CalculatedPrice = reservation.TotalPrice,
             ManualAdjustment = reservation.ManualAdjustment,

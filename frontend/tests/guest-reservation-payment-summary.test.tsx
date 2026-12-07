@@ -54,6 +54,13 @@ function respond(data: AccountReservation) {
 beforeEach(() => { api.mockReset(); navigation.search = ""; support.phone = "02112345678"; });
 
 describe("Guest property imagery and cancellation terms", () => {
+  it("shows actual coordinated occupancy without internal approval details", async () => {
+    respond({ ...base(), occupancyOverride: { adults: 3, children: 1 } }); render(<Page />);
+    const stay = await screen.findByRole("region", { name: "اقامت" });
+    expect(within(stay).getByText("تعداد واقعی مهمانان: ۳ بزرگسال، ۱ کودک")).toBeTruthy();
+    expect(within(stay).getByText(/ظرفیت این اقامت با هماهنگی/)).toBeTruthy();
+    expect(within(stay).queryByText("جزئیات تأیید و قیمت مرجع")).toBeNull();
+  });
   it.each([false, true])("displays saved cancellation terms or explicit no policy without fetching current terms: %s", async selected => {
     const data = base();
     data.cancellationPolicySnapshot = { capturedAtUtc: "2030-01-01T10:00:00Z", policy: selected ? {

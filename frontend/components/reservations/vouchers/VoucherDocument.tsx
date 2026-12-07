@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { KoochButton } from "@/components/KoochButton";
+import { ReservationOccupancySummary } from "../ReservationOccupancySummary";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/account-reservations";
 import { formatCurrency } from "@/lib/currency";
 import { bookedRatePlanLabel } from "@/lib/booked-rate-plan";
@@ -10,6 +11,8 @@ import { fetchPublicSiteSettings, settingValue } from "@/lib/site-settings";
 import styles from "./VoucherDocument.module.css";
 
 interface VoucherStay {
+  occupancyOverride?: import("@/lib/reservation-occupancy").ReservationOccupancy | null;
+  occupancyOverrideAdmin?: import("@/lib/reservation-occupancy").ReservationOccupancyAdmin | null;
   hasNegotiatedPrice?: boolean;
   voucherNumber: string;
   reservationNumber: string;
@@ -46,10 +49,11 @@ export function VoucherField({ label, children, prominent = false }: {
   );
 }
 
-export function VoucherDocument({ voucher, children, audience = "guest" }: {
+export function VoucherDocument({ voucher, children, audience = "guest", currencyLabel }: {
   voucher: VoucherStay;
   children: ReactNode;
   audience?: "guest" | "financial";
+  currencyLabel?: string;
 }) {
   const [mounted, setMounted] = useState(false);
   const [logoUrl, setLogoUrl] = useState("");
@@ -117,9 +121,11 @@ export function VoucherDocument({ voucher, children, audience = "guest" }: {
           {voucher.hasExplicitRatePlan && voucher.mealPlanName && (
             <VoucherField label="وعده غذایی">{voucher.mealPlanName}</VoucherField>
           )}
-          <VoucherField label="بزرگسال">{formatNumber(voucher.adultCount)}</VoucherField>
-          <VoucherField label="کودک">{formatNumber(voucher.childCount)}</VoucherField>
+          <VoucherField label="بزرگسال">{formatNumber(voucher.occupancyOverride?.adults ?? voucher.adultCount)}</VoucherField>
+          <VoucherField label="کودک">{formatNumber(voucher.occupancyOverride?.children ?? voucher.childCount)}</VoucherField>
         </dl>
+        <ReservationOccupancySummary occupancy={voucher.occupancyOverride} adminDetails={voucher.occupancyOverrideAdmin}
+          guest={audience === "guest"} currencyLabel={currencyLabel} />
       </section>
       <section className={styles.section}>
         <h3>{audience === "financial" ? "خلاصه مالی رزرو" : "اطلاعات مالی"}</h3>

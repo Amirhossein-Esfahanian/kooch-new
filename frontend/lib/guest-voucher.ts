@@ -1,6 +1,7 @@
 import { apiRequest } from "@/lib/owner-api";
 
 export interface GuestVoucher {
+  occupancyOverride?: import("@/lib/reservation-occupancy").ReservationOccupancy | null;
   hasNegotiatedPrice?: boolean;
   voucherNumber: string;
   reservationNumber: string;

@@ -81,6 +81,9 @@ public interface IReservationService
     Task ApplyAdminOrderSummaryAsync(ReservationResponse response,
         (int UserId, UserRole Role) currentUser, CancellationToken cancellationToken = default);
 
+    Task ApplyAdminOccupancyDetailsAsync(ReservationResponse response,
+        (int UserId, UserRole Role) currentUser, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
     Task<ReservationResponse> CancelAsync(
         int reservationId,
         ReservationCancellationRequest request,

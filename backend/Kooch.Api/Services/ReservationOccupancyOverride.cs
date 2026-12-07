@@ -91,6 +91,31 @@ internal static class ReservationOccupancyOverride
     internal static Snapshot Read(string json) => JsonSerializer.Deserialize<Snapshot>(json)
         ?? throw new InvalidOperationException("Invalid occupancy override snapshot.");
 
+    internal static ReservationOccupancyResponse? ToOperational(string? json)
+    {
+        if (json is null) return null;
+        var saved = Read(json);
+        return new(saved.Adults, saved.ChildAges.Length, new(saved.OriginalLimits.MaxAdults,
+            saved.OriginalLimits.MaxChildren, saved.OriginalLimits.AllowExtraGuest, saved.OriginalLimits.MaxExtraGuests),
+            saved.AdditionalAdultEquivalentGuests);
+    }
+
+    internal static ReservationOccupancyResponse? ToGuest(string? json)
+    {
+        if (json is null) return null;
+        var saved = Read(json);
+        return new(saved.Adults, saved.ChildAges.Length);
+    }
+
+    internal static ReservationOccupancyAdminResponse? ToAdmin(string? json, decimal referenceAmount, decimal finalAmount)
+    {
+        if (json is null) return null;
+        var saved = Read(json);
+        // Version 1 manual override creation uses the base stay rate; TotalPrice preserves that reference.
+        return new(saved.Reason, saved.ActorUserId, saved.CapturedAtUtc, saved.OwnerGuestSafetyConfirmed,
+            "BaseStayRate", referenceAmount, finalAmount);
+    }
+
     internal static void Validate(Snapshot snapshot)
     {
         if (snapshot.Version != 1 || snapshot.Adults is < 1 or > 100 || snapshot.ChildAges is null ||

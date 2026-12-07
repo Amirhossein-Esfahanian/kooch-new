@@ -9,6 +9,8 @@ public partial class ReservationService
 {
     private static void RedactGuestInternalPaymentMetadata(ReservationResponse response, Reservation reservation)
     {
+        response.OccupancyOverride = ReservationOccupancyOverride.ToGuest(reservation.OccupancyOverrideSnapshotJson);
+        response.OccupancyOverrideAdmin = null;
         // The shared admin response also carries staff identities and internal timeline
         // notes. Guest payment history must not leak those through the enclosing DTO.
         response.CreatedByUserId = response.ApprovedByUserId = response.CancelledByUserId = response.ChangedByUserId = null;

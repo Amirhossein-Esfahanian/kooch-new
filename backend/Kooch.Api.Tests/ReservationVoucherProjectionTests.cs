@@ -18,6 +18,34 @@ namespace Kooch.Api.Tests;
 
 public sealed class ReservationVoucherProjectionTests
 {
+    [Fact]
+    public async Task OccupancyVoucher_UsesImmutableSnapshotAndSeparatesGuestOwnerAndAdminData()
+    {
+        await using var h = await VoucherProjectionHarness.CreateAsync(withOccupancy: true);
+        h.Context.Users.Add(new User { Id = 90, Role = UserRole.SuperAdmin, IsActive = true });
+        h.RoomType.MaxAdults = 99;
+        await h.Context.SaveChangesAsync();
+        h.Context.ChangeTracker.Clear();
+        var guest = await h.Service.GetForGuestAsync(1, "R-583214");
+        Assert.Equal(3, guest.AdultCount);
+        Assert.Equal(1, guest.ChildCount);
+        Assert.Null(guest.OccupancyOverride!.OriginalLimits);
+        var owner = await h.Service.GetForPropertyAsync(3, 10, 40);
+        Assert.Equal(2, owner.OccupancyOverride!.OriginalLimits!.MaxAdults);
+        Assert.Equal(1, owner.OccupancyOverride.AdditionalAdultEquivalentGuests);
+        Assert.Null(owner.OccupancyOverrideAdmin);
+        var admin = await h.Service.GetForAdminAsync(40, (90, UserRole.SuperAdmin));
+        Assert.Equal("PRIVATE-OCCUPANCY-REASON", admin.OccupancyOverrideAdmin!.Reason);
+        Assert.Equal("BaseStayRate", admin.OccupancyOverrideAdmin.ReferencePricingBasis);
+        var unscoped = await h.Service.GetForAdminAsync(40, (4, UserRole.AdminAssistant));
+        Assert.Null(unscoped.OccupancyOverrideAdmin);
+        Assert.DoesNotContain("PRIVATE-OCCUPANCY-REASON", JsonSerializer.Serialize(owner));
+        Assert.DoesNotContain("ActorUserId", JsonSerializer.Serialize(guest));
+        Assert.False(guest.HasNegotiatedPrice);
+        Assert.Empty(h.Context.ChangeTracker.Entries());
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => h.Service.GetForGuestAsync(2, "R-583214"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -130,7 +158,7 @@ public sealed class ReservationVoucherProjectionTests
         Assert.Equal(expected, authorization.HasSucceeded);
         if (expected)
         {
-            var controller = new AdminReservationVouchersController(harness.Service);
+            var controller = new AdminReservationVouchersController(harness.Service) { ControllerContext = ControllerContext(90, role) };
             Assert.IsType<OkObjectResult>((await controller.Get(40, CancellationToken.None)).Result);
         }
     }
@@ -144,7 +172,7 @@ public sealed class ReservationVoucherProjectionTests
         await harness.Context.SaveChangesAsync();
         var expected = await harness.Service.GetForPropertyAsync(3, 10, 40);
         harness.Context.ChangeTracker.Clear();
-        var controller = new AdminReservationVouchersController(harness.Service);
+        var controller = new AdminReservationVouchersController(harness.Service) { ControllerContext = ControllerContext(90, UserRole.SuperAdmin) };
         var action = await controller.Get(40, CancellationToken.None);
         var actual = Assert.IsType<OwnerReservationVoucherResponse>(Assert.IsType<OkObjectResult>(action.Result).Value);
         Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
@@ -423,7 +451,7 @@ public sealed class ReservationVoucherProjectionTests
 
         public static async Task<VoucherProjectionHarness> CreateAsync(
             bool withRatePlan = false,
-            string? ratePlanSnapshotName = "Without breakfast")
+            string? ratePlanSnapshotName = "Without breakfast", bool withOccupancy = false)
         {
             var options = new DbContextOptionsBuilder<KoochDbContext>()
                 .UseInMemoryDatabase($"voucher-projection-{Guid.NewGuid():N}")
@@ -454,6 +482,13 @@ public sealed class ReservationVoucherProjectionTests
                 InventoryMode = InventoryMode.TypeBasedInventory
             };
             var reservation = CreateReservation(40, "R-583214", ReservationStatus.Confirmed);
+            if (withOccupancy)
+            {
+                reservation.Source = ReservationSource.AdminCreated;
+                reservation.OccupancyOverrideSnapshotJson = JsonSerializer.Serialize(new ReservationOccupancyOverride.Snapshot(
+                    1, 3, [8], new(2, 1, false, 0), new(5, 6, 12, 1), 0, 1, 0, 1,
+                    "PRIVATE-OCCUPANCY-REASON", true, 90, new DateTime(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
+            }
             if (withRatePlan)
             {
                 reservation.RatePlanId = 99;

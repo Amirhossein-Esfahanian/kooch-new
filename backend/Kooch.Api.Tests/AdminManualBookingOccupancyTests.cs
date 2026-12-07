@@ -10,6 +10,44 @@ namespace Kooch.Api.Tests;
 public sealed partial class AdminManualBookingTests
 {
     [Fact]
+    public async Task Occupancy_DetailsUseSavedLimitsAndRedactInternalMetadataByAudience()
+    {
+        await using var h = await Setup();
+        var service = NegotiatedService(h);
+        var request = await OccupancyRequest(h);
+        await ManualOccupancyTestData.Review(service, request, h.SuperAdmin);
+        var created = await service.CreateAsync(request, h.SuperAdmin);
+        var id = created.Reservations[0].ReservationId;
+        var admin = await service.GetByIdAsync(id);
+        Assert.Null(admin.OccupancyOverrideAdmin);
+        await service.ApplyAdminOccupancyDetailsAsync(admin, h.SuperAdmin);
+        Assert.Equal("BaseStayRate", admin.OccupancyOverrideAdmin!.ReferencePricingBasis);
+        Assert.Equal(200, admin.OccupancyOverrideAdmin.ReferenceAmount);
+        Assert.Equal(3, admin.OccupancyOverride!.Adults);
+        var owner = await service.GetByIdAsync(id, request.PropertyId);
+        Assert.Equal(2, owner.OccupancyOverride!.OriginalLimits!.MaxAdults);
+        Assert.Null(owner.OccupancyOverrideAdmin);
+        await service.ApplyAdminOccupancyDetailsAsync(owner, h.Owner);
+        Assert.Null(owner.OccupancyOverrideAdmin);
+        var guestUser = await h.DbContext.Guests.Where(g => g.Id == request.GuestId).Select(g => g.UserId).SingleAsync();
+        var guest = await service.GetByIdForGuestUserAsync(guestUser!.Value, id);
+        Assert.Equal(3, guest.Adults);
+        Assert.Equal(1, guest.Children);
+        Assert.Null(guest.OccupancyOverride!.OriginalLimits);
+        Assert.Null(guest.OccupancyOverrideAdmin);
+        var json = JsonSerializer.Serialize(guest.OccupancyOverride);
+        Assert.DoesNotContain("Reason", json);
+        Assert.DoesNotContain("Actor", json);
+        (await h.DbContext.RoomTypes.FindAsync(20))!.MaxAdults = 99;
+        await h.DbContext.SaveChangesAsync();
+        Assert.Equal(2, (await service.GetByIdAsync(id, request.PropertyId)).OccupancyOverride!.OriginalLimits!.MaxAdults);
+        Assert.Null((await service.GetByIdAsync(created.Reservations[1].ReservationId)).OccupancyOverride);
+        var deniedService = NegotiatedService(h, authorization: new StubPropertyAuthorizationService(false));
+        await deniedService.ApplyAdminOccupancyDetailsAsync(admin, h.SuperAdmin);
+        Assert.Null(admin.OccupancyOverrideAdmin);
+    }
+
+    [Fact]
     public async Task Occupancy_EvaluationClassifiesWithoutConsentButCannotAuthorizeCreation()
     {
         await using var h = await Setup();

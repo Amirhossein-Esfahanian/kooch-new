@@ -33,6 +33,31 @@ beforeEach(() => { request.mockReset(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("read-only reservation vouchers", () => {
+  it.each(["guest", "owner", "admin"])("renders saved occupancy separately from negotiated pricing for %s", async mode => {
+    request.mockResolvedValue({ ...voucher, occupancyOverride: {
+      adults: 3, children: 1, ...(mode !== "guest" ? {
+        originalLimits: { maxAdults: 2, maxChildren: 1, allowExtraGuest: false, maxExtraGuests: 0 }, additionalAdultEquivalentGuests: 1,
+      } : {}),
+    }, ...(mode === "admin" ? { occupancyOverrideAdmin: {
+      reason: "PRIVATE-OCCUPANCY-REASON", actorUserId: 90, capturedAtUtc: "2030-01-01T10:00:00Z",
+      ownerGuestSafetyConfirmed: true, referencePricingBasis: "BaseStayRate", referenceAmount: 1200000, finalAmount: 1000000,
+    } } : {}) });
+    render(mode === "guest" ? <GuestVoucherView reservationNumber="R-271946" />
+      : mode === "owner" ? <OwnerVoucherView propertyId={7} reservationId={23} /> : <AdminVoucherView reservationId={23} />);
+    await screen.findByRole("article", { name: "سند ووچر رزرو" });
+    const view = within(doc());
+    expect(view.getByRole("heading", { name: "اقامت با استثنای ظرفیت" })).toBeTruthy();
+    expect(view.getByText("تعداد واقعی مهمانان: ۳ بزرگسال، ۱ کودک")).toBeTruthy();
+    expect(view.queryByText("نرخ توافقی")).toBeNull();
+    if (mode === "guest") expect(view.getByText(/ظرفیت این اقامت با هماهنگی/)).toBeTruthy();
+    else expect(view.getByText(/افزایش تأییدشده: ۱/)).toBeTruthy();
+    if (mode === "admin") {
+      fireEvent.click(view.getByText("جزئیات تأیید و قیمت مرجع"));
+      expect(view.getByText("PRIVATE-OCCUPANCY-REASON")).toBeTruthy();
+      expect(view.getByText("نرخ پایهٔ اقامت")).toBeTruthy();
+      expect(view.getByText(money(1200000))).toBeTruthy();
+    } else expect(doc().textContent).not.toContain("PRIVATE-OCCUPANCY-REASON");
+  });
   it("shows the saved final amount and negotiated label without internal pricing metadata", async () => {
     request.mockResolvedValue({ ...voucher, grossAmount: 750000, hasNegotiatedPrice: true,
       reason: "PRIVATE-REASON", originalAmount: 1000000 });

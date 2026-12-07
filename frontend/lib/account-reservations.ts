@@ -17,6 +17,7 @@ export type AccountReservationStatus =
   | string;
 
 export interface AccountReservation {
+  occupancyOverride?: import("@/lib/reservation-occupancy").ReservationOccupancy | null;
   bookingSessionId?: number | null;
   source?: string;
   cancellationPolicySnapshot?: import("@/lib/cancellation-policy").CancellationPolicySnapshot | null;

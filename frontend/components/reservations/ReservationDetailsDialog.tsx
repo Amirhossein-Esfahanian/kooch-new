@@ -1,4 +1,5 @@
 "use client";
+import { ReservationOccupancySummary } from "./ReservationOccupancySummary";
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -2103,11 +2104,11 @@ export function ReservationDetailsDialog({
               />
               <DetailItem
                 label="بزرگسال"
-                value={formatNumber(reservation.adults)}
+                value={formatNumber(reservation.occupancyOverride?.adults ?? reservation.adults)}
               />
               <DetailItem
                 label="کودک"
-                value={formatNumber(reservation.children)}
+                value={formatNumber(reservation.occupancyOverride?.children ?? reservation.children)}
               />
               <DetailItem
                 label="تعداد اتاق"
@@ -2467,6 +2468,8 @@ export function ReservationDetailsDialog({
                 aria-labelledby={`${tabsId}-reservation-tab`} hidden={activeTab !== "reservation"} tabIndex={0}>
                 <div className={detailsStyles.sectionActions}>{editAction}{voucherAction}</div>
                 {sections?.request}{sections?.info}
+                <ReservationOccupancySummary occupancy={reservation.occupancyOverride}
+                  adminDetails={reservation.occupancyOverrideAdmin} currencyLabel={currencyLabel} />
                 <details className="text-sm">
                   <summary className="cursor-pointer py-2 font-semibold">شرایط لغو زمان ثبت</summary>
                   <ReservationCancellationTerms policy={reservation.cancellationPolicySnapshot?.policy}
@@ -2502,7 +2505,10 @@ export function ReservationDetailsDialog({
                 <div className={detailsStyles.sectionActions}>{taskAction}</div>
                 {sections?.notes}{sections?.activity}
               </section>
-            </> : <>{sections?.request}{sections?.refund}{sections?.info}{sections?.financial}{sections?.payments}{sections?.activity}{sections?.deadline}{sections?.notes}</>}
+            </> : <>{sections?.request}{sections?.refund}{sections?.info}
+              <ReservationOccupancySummary occupancy={reservation.occupancyOverride}
+                adminDetails={reservation.occupancyOverrideAdmin} currencyLabel={currencyLabel} />
+              {sections?.financial}{sections?.payments}{sections?.activity}{sections?.deadline}{sections?.notes}</>}
           </div>
         ) : (
           <p className="text-sm font-semibold text-muted-foreground">

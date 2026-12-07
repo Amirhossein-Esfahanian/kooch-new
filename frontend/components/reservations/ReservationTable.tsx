@@ -121,6 +121,8 @@ export interface ReservationTimelineEvent {
 }
 
 export interface ReservationTableItem {
+  occupancyOverride?: import("@/lib/reservation-occupancy").ReservationOccupancy | null;
+  occupancyOverrideAdmin?: import("@/lib/reservation-occupancy").ReservationOccupancyAdmin | null;
   cancellationPolicySnapshot?: import("@/lib/cancellation-policy").CancellationPolicySnapshot | null;
   bookingSessionId?: number | null;
   bookingSessionCode?: string | null;

@@ -19,7 +19,7 @@ export function FinancialVoucherView({ load }: { load: (signal: AbortSignal) => 
   if (state.status !== "ready") return <VoucherQueryState {...state} retry={retry} />;
   const voucher = state.data;
   return (
-    <VoucherDocument voucher={voucher} audience="financial">
+    <VoucherDocument voucher={voucher} audience="financial" currencyLabel={currencyLabel}>
       <VoucherField label="مبلغ پرداخت‌شده مهمان">{voucherMoney(voucher.grossAmount, currencyLabel)}</VoucherField>
       <VoucherField label="نرخ کمیسیون Kooch">{formatNumber(voucher.commissionRate)}٪</VoucherField>
       <VoucherField label="کمیسیون Kooch">{voucherMoney(voucher.commissionAmount, currencyLabel)}</VoucherField>

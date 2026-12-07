@@ -18,5 +18,5 @@ public sealed class AdminReservationVouchersController(IReservationVoucherQueryS
     public async Task<ActionResult<OwnerReservationVoucherResponse>> Get(
         int reservationId,
         CancellationToken cancellationToken) =>
-        Ok(await voucherQueryService.GetForAdminAsync(reservationId, cancellationToken));
+        Ok(await voucherQueryService.GetForAdminAsync(reservationId, GetCurrentUser(), cancellationToken));
 }

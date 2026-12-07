@@ -260,6 +260,7 @@ public class AdminReservationsController(
         }
 
         await reservationService.ApplyAdminManualPaymentActionsAsync(response, user, cancellationToken);
+        await reservationService.ApplyAdminOccupancyDetailsAsync(response, user, cancellationToken);
         return response;
     }
 
