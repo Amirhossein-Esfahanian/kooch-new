@@ -236,6 +236,7 @@ public partial class ReservationService(
         CancellationToken cancellationToken = default)
     {
         var result = await SearchInternalAsync(query, null, userId, null, cancellationToken);
+        await ApplyGuestPropertyImagesAsync(result.Items, cancellationToken);
         var ids = result.Items.Select(row => row.ReservationId).ToArray();
         var owned = await dbContext.Reservations.AsNoTracking().ForGuestUser(userId)
             .Where(row => ids.Contains(row.Id)).ToDictionaryAsync(row => row.Id, cancellationToken);

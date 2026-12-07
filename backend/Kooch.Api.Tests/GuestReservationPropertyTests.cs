@@ -7,6 +7,47 @@ namespace Kooch.Api.Tests;
 
 public sealed class GuestReservationPropertyTests
 {
+    [Fact]
+    public async Task GuestList_UsesSameCoverAsDetail_WithOwnershipAndPaginationPreserved()
+    {
+        await using var h = await ReservationTestHarness.CreateAsync();
+        var first = await h.AddReservationAsync(ReservationStatus.Confirmed);
+        await h.AddReservationAsync(ReservationStatus.Confirmed);
+        var foreign = await h.AddReservationAsync(ReservationStatus.Confirmed);
+        foreign.ClientId = 2;
+        foreign.GuestId = null;
+        h.DbContext.PropertyImages.AddRange(
+            Image("/uploads/first.jpg"), Image("/uploads/cover.jpg", cover: true, sort: 1),
+            Image("/uploads/later-cover.jpg", cover: true, sort: 2),
+            Image("/uploads/room.jpg", cover: true, sort: -2, room: 30),
+            Image("/uploads/type.jpg", cover: true, sort: -3, roomType: 20),
+            Image("/uploads/deleted.jpg", cover: true, sort: -4, deleted: true),
+            Image("/uploads/other.jpg", cover: true, sort: -5, property: 11));
+        await h.DbContext.SaveChangesAsync();
+        var page = await h.Service.SearchByGuestUserAsync(3, new() { Page = 1, PageSize = 1 });
+        Assert.Equal(2, page.TotalCount);
+        Assert.Equal("/uploads/cover.jpg", Assert.Single(page.Items).PropertyCoverImageUrl);
+        Assert.DoesNotContain(page.Items, row => row.ReservationId == foreign.Id);
+        var secondPage = await h.Service.SearchByGuestUserAsync(3, new() { Page = 2, PageSize = 1 });
+        Assert.Equal("/uploads/cover.jpg", Assert.Single(secondPage.Items).PropertyCoverImageUrl);
+        Assert.NotEqual(page.Items[0].ReservationId, secondPage.Items[0].ReservationId);
+        Assert.Equal((await h.Service.GetByIdForGuestUserAsync(3, first.Id)).PropertyCoverImageUrl,
+            page.Items[0].PropertyCoverImageUrl);
+        Assert.DoesNotContain("PRIVATE IMAGE METADATA", JsonSerializer.Serialize(page));
+    }
+
+    [Fact]
+    public async Task GuestList_UsesOrderedFallback_AndNullWhenNoImageExists()
+    {
+        await using var h = await ReservationTestHarness.CreateAsync();
+        await h.AddReservationAsync(ReservationStatus.Confirmed);
+        Assert.Null(Assert.Single((await h.Service.SearchByGuestUserAsync(3, new())).Items).PropertyCoverImageUrl);
+        h.DbContext.PropertyImages.AddRange(Image("/uploads/later.jpg", sort: 5), Image("/uploads/first.jpg", sort: 1));
+        await h.DbContext.SaveChangesAsync();
+        Assert.Equal("/uploads/first.jpg", Assert.Single((await h.Service.SearchByGuestUserAsync(3, new())).Items).PropertyCoverImageUrl);
+        Assert.Empty((await h.Service.SearchByGuestUserAsync(99, new())).Items);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

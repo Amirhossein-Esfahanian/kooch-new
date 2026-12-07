@@ -27,6 +27,8 @@ public class ReservationListItemResponse
     public string ReservationNumber { get; set; } = string.Empty;
     public int PropertyId { get; set; }
     public string PropertyName { get; set; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PropertyCoverImageUrl { get; set; }
     public int RoomTypeId { get; set; }
     public string RoomTypeName { get; set; } = string.Empty;
     public int? RoomId { get; set; }
@@ -71,8 +73,6 @@ public class ReservationListItemResponse
 public class ReservationResponse : ReservationListItemResponse
 {
     public CancellationPolicySnapshotResponse? CancellationPolicySnapshot { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? PropertyCoverImageUrl { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PropertySlug { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
