@@ -23,7 +23,7 @@ vi.mock("@/components/KoochDatePicker", () => ({ KoochDatePicker: ({ onChange }:
 beforeEach(() => {
   installNativePopoverStub();
   vi.clearAllMocks();
-  mocks.api.mockImplementation(async (path: string) => {
+  mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
     if (path.startsWith("/admin/reservations/cancellation-policies?")) return [];
     if (path === "/admin/properties") return [{ id: 10, name: "اقامتگاه آزمون" }, { id: 11, name: "اقامتگاه دوم" }];
     if (path.startsWith("/admin/guests")) return [{ id: 40, firstName: "مهمان", lastName: "آزمون", mobile: "09123456789" }];
@@ -37,11 +37,20 @@ beforeEach(() => {
       propertyId: 10, roomTypeId: 20, baseCapacity: 2, maxDeclaredChildren: 0,
       extraGuestAllowed: false, maxExtraGuests: 0, childRate: 0, ruleSource: "SiteDefault",
     };
-    if (path === "/admin/reservations/price-preview") return {
+    if (path === "/admin/reservations/price-preview") {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      const single = body.roomCount === 1;
+      return {
       nightsCount: 2, roomCount: 3, baseAmount: 600, finalAmount: 600, currency: "IRR",
       childAmount: 0, extraGuestAmount: 0, discountAmount: 0,
       roomPrices: [1, 1, 1].map(adults => ({ adults, children: 0, finalAmount: 200, currency: "IRR" })),
-    };
+      ...(single ? { roomCount: 1, baseAmount: 200, finalAmount: 200,
+        roomPrices: [{ adults: body.adults, children: body.children, finalAmount: 200, currency: "IRR" }],
+        occupancyEvaluation: { status: "Normal", errors: [], units: [{ selectedRoomIndex: 0,
+          roomTypeId: body.roomTypeId, status: "Normal", maxAdults: 2, maxChildren: 0,
+          allowExtraGuest: false, maxExtraGuests: 0, adultCapacity: 2, childCapacity: 0,
+          freeChildren: 0, childRateChildren: 0, adultEquivalentChildren: 0 }] } } : {}),
+    }; }
     if (path === "/admin/reservations") return {
       bookingSessionId: 15, sessionCode: "O-123456", totalAmount: 600, currency: "IRR",
       reservations: [30, 32, 33].map((roomId, index) => ({ id: index + 50,
@@ -172,6 +181,84 @@ it("clears the adult-room validation when the requested room count is reduced", 
   fireEvent.click(screen.getByRole("button", { name: "کاهش تعداد اتاق" }));
   expect(screen.queryByText("تعداد بزرگسالان نباید کمتر از تعداد اتاق‌ها باشد.")).toBeNull();
   expect((screen.getByRole("button", { name: "انتخاب اتاق‌ها" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it.each(["NamedRooms", "TypeBasedInventory"])("reevaluates the preserved %s room after guest changes and offers the exception in its row", async inventoryMode => {
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.includes("available-rooms")) return { options: [{ roomTypeId: 20, name: "دبل", inventoryMode,
+      availableCount: 2, bookingMode: "Instant", baseCapacity: 2, maxExtraGuests: 0,
+      rooms: inventoryMode === "NamedRooms" ? [{ id: 30, roomTypeId: 20, name: "اتاق 30", capacity: 2,
+        bookingMode: "Instant", allowExtraGuest: false, maxExtraGuests: 0 }] : [] }], excluded: [] };
+    if (path === "/admin/reservations/price-preview") {
+      const body = JSON.parse(String(init?.body));
+      return { nightsCount: 2, roomCount: 1, baseAmount: 200, finalAmount: 200, currency: "IRR",
+        childAmount: 0, extraGuestAmount: 0, discountAmount: 0,
+        roomPrices: [{ adults: body.adults, children: 0, finalAmount: 200, currency: "IRR" }],
+        occupancyReviewHash: body.evaluateOccupancyOnly ? undefined : "fresh-review",
+        occupancyEvaluation: { status: body.adults === 2 ? "Normal" : "Exceptional", errors: [], units: [{
+          selectedRoomIndex: 0, roomTypeId: 20, status: body.adults === 2 ? "Normal" : "Exceptional",
+          maxAdults: 2, maxChildren: 0, allowExtraGuest: false, maxExtraGuests: 0, adultCapacity: 2,
+          childCapacity: 0, freeChildren: 0, childRateChildren: 0, adultEquivalentChildren: 0 }] } };
+    }
+    return original(path, init);
+  });
+  await openStay();
+  openGuestCounts();
+  for (let i = 0; i < 2; i++) fireEvent.click(screen.getByRole("button", { name: "کاهش تعداد اتاق" }));
+  fireEvent.click(screen.getByRole("button", { name: "کاهش بزرگسال" }));
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
+  const available = await screen.findByRole("region", { name: "اتاق‌های موجود" });
+  fireEvent.click(within(available).getByRole("button", { name: inventoryMode === "NamedRooms" ? /انتخاب همه/ : "افزایش تعداد دبل" }));
+  expect(await screen.findByText("تخصیص عادی")).toBeTruthy();
+  await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
+  const quotesBeforeChange = mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations/price-preview").length;
+  openGuestCounts();
+  fireEvent.click(screen.getByRole("button", { name: "افزایش بزرگسال" }));
+  expect(screen.queryByText("تخصیص عادی")).toBeNull();
+  expect(screen.queryByText(/تخصیص معتبر نیست/)).toBeNull();
+  expect(mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations/price-preview")).toHaveLength(quotesBeforeChange);
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
+  const selected = await screen.findByRole("region", { name: "اتاق‌های انتخاب‌شده" });
+  const exceptional = await within(selected).findByRole("checkbox", { name: "انتخاب استثنایی واحد ۱" });
+  expect(within(selected).getByRole("button", { name: inventoryMode === "NamedRooms" ? "حذف انتخاب اتاق 30" : "حذف انتخاب دبل" })).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: "تخصیص مهمانان به تفکیک واحد و بررسی استثنای ظرفیت" })).toBeNull();
+  expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(exceptional);
+  await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
+  await openReview();
+  expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByLabelText(/دلیل استثنای واحد ۱/)).toBeTruthy();
+});
+
+it("keeps server-denied single-room occupancy invalid and ignores a stale evaluation after returning to stay details", async () => {
+  const original = mocks.api.getMockImplementation()!;
+  let resolveQuote!: (value: unknown) => void;
+  mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === "/admin/reservations/price-preview") return new Promise(resolve => { resolveQuote = resolve; });
+    if (path.includes("available-rooms")) return { options: [{ roomTypeId: 20, name: "دبل", inventoryMode: "TypeBasedInventory",
+      availableCount: 2, bookingMode: "Instant", rooms: [], baseCapacity: 2, maxExtraGuests: 0 }], excluded: [] };
+    return original(path, init);
+  });
+  await openStay(); openGuestCounts();
+  for (let i = 0; i < 2; i++) fireEvent.click(screen.getByRole("button", { name: "کاهش تعداد اتاق" }));
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
+  await screen.findByRole("region", { name: "اتاق‌های موجود" });
+  fireEvent.click(screen.getByRole("button", { name: "افزایش تعداد دبل" }));
+  await waitFor(() => expect(resolveQuote).toBeTypeOf("function"));
+  const stale = resolveQuote;
+  fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
+  openGuestCounts(); fireEvent.click(screen.getByRole("button", { name: "افزایش بزرگسال" }));
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
+  await waitFor(() => expect(resolveQuote).not.toBe(stale));
+  await act(async () => resolveQuote({ occupancyEvaluation: { status: "Invalid", units: [], errors: ["CapacityExceeded"] } }));
+  expect(await screen.findByText(/تخصیص معتبر نیست/)).toBeTruthy();
+  await act(async () => stale({ finalAmount: 200, currency: "IRR", occupancyEvaluation: { status: "Exceptional", units: [] } }));
+  expect(screen.queryByRole("checkbox", { name: /انتخاب استثنایی/ })).toBeNull();
+  expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
+  expect(screen.queryByText(/تخصیص معتبر نیست/)).toBeNull();
 });
 
 it.each(["NamedRooms", "TypeBasedInventory"])("uses server per-unit evaluation and explicit exception consent for %s", async inventoryMode => {
