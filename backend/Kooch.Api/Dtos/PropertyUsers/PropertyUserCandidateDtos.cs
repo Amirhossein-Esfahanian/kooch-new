@@ -15,11 +15,15 @@ public sealed class PropertyUserCandidateRequest
     public string Mobile { get; set; } = string.Empty;
 }
 
-public sealed class PropertyUserCandidateResponse
+[System.Text.Json.Serialization.JsonDerivedType(typeof(AdminPropertyUserCandidateResponse))]
+public class PropertyUserCandidateResponse
 {
     public PropertyUserCandidateOutcome Outcome { get; set; }
     public bool RequiresUserCreation { get; set; }
     public string? MaskedName { get; set; }
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+}
+
+public sealed class AdminPropertyUserCandidateResponse : PropertyUserCandidateResponse
+{
     public bool CanReceiveOccupancyOverride { get; set; }
 }

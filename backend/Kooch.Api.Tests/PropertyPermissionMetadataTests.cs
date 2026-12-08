@@ -112,6 +112,37 @@ public class PropertyPermissionMetadataTests
     }
 
     [Fact]
+    public async Task OccupancyCapability_IsAbsentFromOwnerContracts_ButAvailableToScopedAdmin()
+    {
+        await using var db = await CreateContextAsync();
+        (await db.Users.SingleAsync(u => u.Id == SuperAdminUserId)).PhoneNumber = "09121234567";
+        var target = CreateUser(5, UserRole.AdminAssistant, "target");
+        db.Users.Add(target);
+        db.UserPropertyAccesses.Add(new() { UserId = target.Id, PropertyId = PropertyId,
+            PropertyRole = PropertyUserRole.Reception, Status = PropertyUserStatus.Active,
+            IsActive = true, PermissionMatrixJson = "{}" });
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+        var lookup = new PropertyUserCandidateRequest { Mobile = "09121234567" };
+
+        var ownerCandidate = await service.ResolveCandidateAsync(ManagerUserId, PropertyId, lookup);
+        Assert.IsType<PropertyUserCandidateResponse>(ownerCandidate);
+        Assert.DoesNotContain("CanReceiveOccupancyOverride", JsonSerializer.Serialize(ownerCandidate));
+        var ownerMembers = await service.GetUsersAsync(ManagerUserId, UserRole.Client, PropertyId);
+        Assert.All(ownerMembers, member => Assert.Null(member.CanReceiveOccupancyOverride));
+        Assert.DoesNotContain("CanReceiveOccupancyOverride", JsonSerializer.Serialize(ownerMembers));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ResolveCandidateAsync(
+            ManagerUserId, OtherPropertyId, lookup));
+
+        var adminCandidate = await service.ResolveCandidateAsync(SuperAdminUserId, PropertyId, lookup);
+        Assert.True(Assert.IsType<AdminPropertyUserCandidateResponse>(adminCandidate).CanReceiveOccupancyOverride);
+        Assert.Contains("CanReceiveOccupancyOverride", JsonSerializer.Serialize(adminCandidate));
+        var adminMembers = await service.GetUsersAsync(SuperAdminUserId, UserRole.SuperAdmin, PropertyId);
+        Assert.True(adminMembers.Single(member => member.UserId == target.Id).CanReceiveOccupancyOverride);
+        Assert.Contains("CanReceiveOccupancyOverride", JsonSerializer.Serialize(adminMembers));
+    }
+
+    [Fact]
     public async Task OccupancyPermission_NewAdminMembershipLoadsSavedPermission()
     {
         await using var db = await CreateContextAsync();
@@ -122,7 +153,8 @@ public class PropertyPermissionMetadataTests
         var service = CreateService(db);
         var candidate = await service.ResolveCandidateAsync(SuperAdminUserId, PropertyId,
             new() { Mobile = target.PhoneNumber });
-        Assert.True(candidate.CanReceiveOccupancyOverride);
+        Assert.True(Assert.IsType<AdminPropertyUserCandidateResponse>(candidate).CanReceiveOccupancyOverride);
+        Assert.Contains("CanReceiveOccupancyOverride", JsonSerializer.Serialize(candidate));
         var member = await service.CreateUserAsync(SuperAdminUserId, UserRole.SuperAdmin, PropertyId,
             new() { Mobile = target.PhoneNumber, Role = PropertyUserRole.Reception,
                 Status = PropertyUserStatus.Active, IsActive = true,

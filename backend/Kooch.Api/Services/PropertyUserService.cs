@@ -67,6 +67,7 @@ public class PropertyUserService(
     {
         await EnsureCanUseUsersPermissionAsync(currentUserId, propertyId, "users.view", cancellationToken);
 
+        var includeAdminCapabilities = await IsAdministrativeUserAsync(currentUserId, cancellationToken);
         var property = await dbContext.Properties.AsNoTracking()
             .Include(item => item.Owner)
             .SingleOrDefaultAsync(item => item.Id == propertyId, cancellationToken)
@@ -105,8 +106,9 @@ public class PropertyUserService(
                 PasswordSetupRequired = access.User.PasswordSetupRequired,
                 CanRemove = true,
                 CanReceiveOccupancyOverride =
-                    (currentRole == UserRole.SuperAdmin || currentRole == UserRole.AdminAssistant) &&
-                    (access.User.Role == UserRole.SuperAdmin || access.User.Role == UserRole.AdminAssistant),
+                    includeAdminCapabilities
+                        ? (access.User.Role == UserRole.SuperAdmin || access.User.Role == UserRole.AdminAssistant)
+                        : (bool?)null,
                 Permissions = DeserializeMatrix(access.PermissionMatrixJson),
                 CreatedAtUtc = access.User.CreatedAtUtc,
                 InvitationAcceptedAtUtc = access.User.InvitationAcceptedAtUtc,
@@ -176,13 +178,20 @@ public class PropertyUserService(
             };
         }
 
+        if (await IsAdministrativeUserAsync(currentUserId, cancellationToken))
+            return new AdminPropertyUserCandidateResponse
+            {
+                Outcome = PropertyUserCandidateOutcome.CanContinue,
+                RequiresUserCreation = false,
+                MaskedName = MaskName(user),
+                CanReceiveOccupancyOverride = user.Role is UserRole.SuperAdmin or UserRole.AdminAssistant
+            };
+
         return new PropertyUserCandidateResponse
         {
             Outcome = PropertyUserCandidateOutcome.CanContinue,
             RequiresUserCreation = false,
-            MaskedName = MaskName(user),
-            CanReceiveOccupancyOverride = (user.Role is UserRole.SuperAdmin or UserRole.AdminAssistant) &&
-                await IsAdministrativeUserAsync(currentUserId, cancellationToken)
+            MaskedName = MaskName(user)
         };
     }
 
