@@ -551,7 +551,8 @@ public partial class ReservationService(
                          controlled.Units[u.SelectedRoomIndex].Occupancy.Status == OccupancyAllocationStatus.Exceptional))
                 await ReservationOccupancyOverride.CaptureAsync(dbContext, propertyAuthorizationService,
                     session.Reservations.ElementAt(unit.SelectedRoomIndex), unit.Adults, unit.ChildAges,
-                    unit.Reason!, unit.OwnerGuestSafetyConfirmed, currentUser.UserId, cancellationToken);
+                    unit.Reason!, unit.OwnerGuestSafetyConfirmed, currentUser.UserId, cancellationToken,
+                    referencePricingBasis: ReservationOccupancyOverride.CurrentReferencePricingBasis);
         await codeGenerator.SaveWithSessionCodeRetryAsync(dbContext, reservationNumberGenerator, cancellationToken);
         foreach (var agreement in negotiated)
         {
@@ -681,7 +682,8 @@ public partial class ReservationService(
             RoomPrices = prices.Select((price, index) => new ManualRoomPricePreview(
                 price.Adults, price.Children, price.FinalAmount, price.Currency) {
                 OccupancyMode = controlled?.Units[index].Occupancy.Status.ToString(),
-                ReferencePricing = controlled is null ? null : controlled.Units[index].Occupancy.Status == OccupancyAllocationStatus.Exceptional ? "BaseStayRate" : "Standard",
+                ReferencePricing = controlled is null ? null : controlled.Units[index].Occupancy.Status == OccupancyAllocationStatus.Exceptional ? ReservationOccupancyOverride.CurrentReferencePricingBasis : "Standard",
+                ExceptionalGuestAmount = price.ExceptionalGuestAmount, PricingWarnings = price.PricingWarnings,
                 ActualAdults = controlled?.Rooms[index].Adults, ActualChildAges = controlled?.Rooms[index].ChildAges }).ToArray(),
             PropertyId = property.Id, RoomTypeId = types[0].Id, GuestType = request.GuestType,
             CheckInDate = request.CheckInDate, CheckOutDate = request.CheckOutDate,
@@ -690,6 +692,11 @@ public partial class ReservationService(
             Children = controlled is null ? prices.Sum(price => price.Children) : request.Children, Currency = prices[0].Currency,
             BaseAmount = prices.Sum(price => price.BaseAmount), DiscountAmount = prices.Sum(price => price.DiscountAmount),
             ExtraGuestAmount = prices.Sum(price => price.ExtraGuestAmount), ChildAmount = prices.Sum(price => price.ChildAmount),
+            ExceptionalGuestAmount = prices.Any(price => price.ExceptionalGuestAmount.HasValue)
+                ? prices.Sum(price => price.ExceptionalGuestAmount) : null,
+            PricingWarnings = prices.Any(price => price.PricingWarnings is { Count: > 0 })
+                ? prices.SelectMany((price, index) => (price.PricingWarnings ?? [])
+                    .Select(warning => warning with { SelectedRoomIndex = index })).ToArray() : null,
             ServiceFeeAmount = prices.Sum(price => price.ServiceFeeAmount), TaxAmount = prices.Sum(price => price.TaxAmount),
             FinalAmount = prices.Sum(price => price.FinalAmount),
             Nights = prices.SelectMany(price => price.Nights).GroupBy(night => night.Date).OrderBy(group => group.Key)
@@ -697,6 +704,8 @@ public partial class ReservationService(
                 {
                     Date = group.Key, BasePrice = group.Sum(night => night.BasePrice),
                     ExtraGuestAmount = group.Sum(night => night.ExtraGuestAmount), ChildAmount = group.Sum(night => night.ChildAmount),
+                    ExceptionalGuestAmount = group.Any(night => night.ExceptionalGuestAmount.HasValue)
+                        ? group.Sum(night => night.ExceptionalGuestAmount) : null,
                     DiscountAmount = group.Sum(night => night.DiscountAmount), FinalAmount = group.Sum(night => night.FinalAmount)
                 }).ToArray()
         };

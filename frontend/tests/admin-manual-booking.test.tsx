@@ -92,6 +92,32 @@ it("keeps required child ages inside the floating picker and guest type separate
   expect((screen.getByRole("combobox", { name: "سن کودک ۱" }) as HTMLSelectElement).value).toBe("0");
 });
 
+it.each(["priced", "zero", "missing"])("shows the exceptional surcharge as a subset and the server tariff warning (%s)", async tariff => {
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation(async (path: string, ...args: unknown[]) => {
+    const result = await original(path, ...args);
+    if (path !== "/admin/reservations/price-preview") return result;
+    return { ...result, extraGuestAmount: tariff === "priced" ? 200 : 0,
+      exceptionalGuestAmount: tariff === "priced" ? 100 : 0,
+      finalAmount: tariff === "priced" ? 800 : 600,
+      roomPrices: result.roomPrices.map((price: { finalAmount: number }, index: number) => ({ ...price,
+        finalAmount: tariff === "priced" && index === 0 ? 400 : price.finalAmount })),
+      pricingWarnings: tariff === "missing" ? [{ code: "MissingExceptionalGuestTariff", roomTypeId: 20,
+        dates: ["2035-02-01", "2035-02-02"], selectedRoomIndex: 0 }] : undefined };
+  });
+  await openStay();
+  await selectRooms();
+  const surcharge = await screen.findByText(/سهم استثنای ظرفیت از هزینه نفر اضافه:/);
+  expect(surcharge.textContent).toContain(tariff === "priced" ? "۱۰۰ تومان" : "۰ تومان");
+  const warning = /تعرفهٔ نفر اضافهٔ اقامتگاه ثبت نشده است/;
+  if (tariff === "missing") expect(screen.getByText(warning).textContent).toContain("واحد ۱");
+  else expect(screen.queryByText(warning)).toBeNull();
+  await openReview();
+  expect(screen.getByText(/سهم استثنای ظرفیت از هزینه نفر اضافه:/)).toBeTruthy();
+  expect(Boolean(screen.queryByText(warning))).toBe(tariff === "missing");
+  expect(mocks.api.mock.calls.some(([path]) => path === "/admin/reservations")).toBe(false);
+});
+
 it("does not disguise a failed availability request as empty inventory", async () => {
   const original = mocks.api.getMockImplementation()!;
   mocks.api.mockImplementation((path: string, ...args: unknown[]) => path.startsWith("/admin/reservations/available-rooms")

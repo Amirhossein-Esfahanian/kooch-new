@@ -132,6 +132,9 @@ public class ReservationPricingService(
         }
         else occupancy = ValidateOccupancy(roomType, childRules, request);
         var pricedAdults = checked(request.Adults + occupancy.AdultEquivalentChildren);
+        var exceptionalGuests = baseStayReference
+            ? checked((int)(occupancy.EffectiveAdultGuests - occupancy.AdultCapacity)) : 0;
+        var exceptionalTariff = baseStayReference ? roomType.Property.ExtraGuestPrice : null;
         var nightSnapshots = new List<ReservationNightPriceSnapshot>();
 
         foreach (var night in nights)
@@ -142,26 +145,26 @@ public class ReservationPricingService(
             var effectiveRoomBase = basePrice + (ratePlan?.PriceModifierValue ?? 0);
             if (ratePlan is not null && effectiveRoomBase <= 0)
                 throw new ArgumentException($"Rate plan produces a non-positive room price for {night:yyyy-MM-dd}.");
-            if (baseStayReference)
-            {
-                nightSnapshots.Add(new ReservationNightPriceSnapshot { Date = night, BasePrice = effectiveRoomBase,
-                    FinalAmount = effectiveRoomBase });
-                continue;
-            }
             var calculation = pricingService.CalculateClassifiedNightPrice(
                 roomType.MaxAdults * request.RoomCount,
                 effectiveRoomBase * request.RoomCount,
                 childPricingRuleResolver.ResolveChildPrice(basePrice, childRules),
                 effectiveRules.ExtraGuestPrice,
-                pricedAdults,
+                pricedAdults - exceptionalGuests,
                 occupancy.ChildRateChildren);
+            // Exceptional capacity is authorized separately; its tariff is still the property's
+            // existing nightly tariff, including when ordinary extra guests are disabled.
+            var exceptionalAmount = exceptionalGuests * (exceptionalTariff ?? 0);
+            if (exceptionalAmount < 0)
+                throw new ArgumentException("Exceptional guest tariff cannot be negative.");
             nightSnapshots.Add(new ReservationNightPriceSnapshot
             {
                 Date = night,
                 BasePrice = calculation.BasePrice,
                 ChildAmount = calculation.ChildCharge,
-                ExtraGuestAmount = calculation.ExtraGuestCharge,
-                FinalAmount = calculation.TotalPrice
+                ExtraGuestAmount = calculation.ExtraGuestCharge + exceptionalAmount,
+                ExceptionalGuestAmount = baseStayReference ? exceptionalAmount : null,
+                FinalAmount = calculation.TotalPrice + exceptionalAmount
             });
         }
 
@@ -169,7 +172,7 @@ public class ReservationPricingService(
             nightSnapshots.Select(night => (night.Date, night.FinalAmount)).ToArray(),
             roomType.Id,
             bookingDate,
-            baseStayReference ? [] : promotions);
+            promotions);
         for (var index = 0; index < nightSnapshots.Count; index++)
         {
             var night = nightSnapshots[index];
@@ -191,6 +194,9 @@ public class ReservationPricingService(
             BaseAmount = nightSnapshots.Sum(item => item.BasePrice),
             ChildAmount = nightSnapshots.Sum(item => item.ChildAmount),
             ExtraGuestAmount = nightSnapshots.Sum(item => item.ExtraGuestAmount),
+            ExceptionalGuestAmount = baseStayReference ? nightSnapshots.Sum(item => item.ExceptionalGuestAmount) : null,
+            PricingWarnings = baseStayReference && exceptionalTariff is null
+                ? [new("MissingExceptionalGuestTariff", roomType.Id, nights)] : null,
             DiscountAmount = nightSnapshots.Sum(item => item.DiscountAmount),
             FinalAmount = nightSnapshots.Sum(item => item.FinalAmount),
             Currency = "IRR",

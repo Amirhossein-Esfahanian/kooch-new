@@ -133,6 +133,8 @@ type ReservationPricePreviewResponse = {
   baseAmount: number;
   childAmount: number;
   extraGuestAmount: number;
+  exceptionalGuestAmount?: number;
+  pricingWarnings?: Array<{ code: string; roomTypeId: number; dates: string[]; selectedRoomIndex?: number | null }>;
   discountAmount: number;
   finalAmount: number;
   currency: string;
@@ -1947,6 +1949,16 @@ export function ManualReservationDialog({
   }
 
   const displayedPreview = selectedRoomCount > 0 && !pricePreviewLoading ? pricePreview : null;
+  const exceptionalPricingDetails = displayedPreview && <>
+    {displayedPreview.exceptionalGuestAmount != null && <p className="text-xs text-muted-foreground">
+      سهم استثنای ظرفیت از هزینه نفر اضافه: {formatCurrency(displayedPreview.exceptionalGuestAmount, { currencyLabel: previewCurrencyLabel })}
+    </p>}
+    {displayedPreview.pricingWarnings?.filter(warning => warning.code === "MissingExceptionalGuestTariff").map((warning, index) =>
+      <p key={index} role="status" className="text-sm text-warning">
+        {warning.selectedRoomIndex != null ? `واحد ${toPersianDigits(warning.selectedRoomIndex + 1)}: ` : ""}
+        تعرفهٔ نفر اضافهٔ اقامتگاه ثبت نشده است؛ هزینهٔ استثنای ظرفیت در قیمت منظور نشده است.
+      </p>)}
+  </>;
   const priceSummary = showRooms && <KoochCard className="grid min-w-0 gap-3" padding="sm" variant="elevated">
     <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-3">
       <h3 className="text-sm font-bold text-foreground">خلاصه قیمت</h3>
@@ -1979,6 +1991,7 @@ export function ManualReservationDialog({
         <span>تخفیف پروموشن: {formatCurrency(pricePreview.discountAmount, { currencyLabel: previewCurrencyLabel })}</span>
         <span className="font-bold">مبلغ کل: {formatCurrency(pricePreview.finalAmount, { currencyLabel: previewCurrencyLabel })}</span>
       </div> : <p className="text-sm font-semibold text-muted-foreground">برای محاسبه قیمت، تاریخ و اتاق را انتخاب کنید.</p>}
+    {exceptionalPricingDetails}
   </KoochCard>;
 
   return (
@@ -2670,6 +2683,7 @@ export function ManualReservationDialog({
           )}
 
           {isWizard && wizardStep === 3 && <section aria-label="خلاصه سفارش دستی" className="grid gap-3">
+            {exceptionalPricingDetails}
             {occupancyEnabled && pricePreviewLoading && <p role="status" className="text-sm text-muted-foreground">در حال بازبینی تخصیص و قیمت…</p>}
             {occupancyEnabled && pricePreviewError && <KoochAlert title="ارزیابی تخصیص و قیمت انجام نشد" variant="destructive">{pricePreviewError}</KoochAlert>}
             <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">

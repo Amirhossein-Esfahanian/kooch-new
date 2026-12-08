@@ -10,6 +10,78 @@ namespace Kooch.Api.Tests;
 public sealed class ReservationPricingOccupancyV2Tests
 {
     [Theory]
+    [InlineData(false, 1, null, 0)]
+    [InlineData(false, 3, 0, 0)]
+    [InlineData(false, 3, 30, 90)]
+    [InlineData(true, 2, 30, 60)]
+    public async Task ExceptionalTariff_UsesPropertyNightlyRateAndPreservesOrdinaryCharges(
+        bool ordinaryExtra, int nights, int? tariff, int exceptionalCharge)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        fixture.Property.ExtraGuestPrice = tariff;
+        fixture.Room.AllowExtraGuest = ordinaryExtra;
+        fixture.Room.MaxExtraGuests = 1;
+        fixture.Db.RoomDailyPrices.Add(new RoomDailyPrice { RoomTypeId = 10,
+            Date = Fixture.CheckIn.AddDays(2), GuestType = PricingGuestType.Iranian, BasePrice = 100 });
+        await fixture.Db.SaveChangesAsync();
+        // The older child is adult-equivalent; the younger child retains the ordinary child charge.
+        var request = fixture.Request(ordinaryExtra ? 3 : 2, [15, 8]);
+        request.CheckOutDate = Fixture.CheckIn.AddDays(nights);
+        var quote = await fixture.Pricing.PreviewManualOccupancyReferenceAsync(request);
+        var normalExtra = ordinaryExtra ? (tariff ?? 0) * nights : 0;
+        Assert.Equal(exceptionalCharge, quote.ExceptionalGuestAmount);
+        Assert.Equal(normalExtra + exceptionalCharge, quote.ExtraGuestAmount);
+        Assert.Equal(50m * nights, quote.ChildAmount);
+        Assert.Equal(100m * nights + quote.ChildAmount + normalExtra + exceptionalCharge, quote.FinalAmount);
+        Assert.Equal(request.Adults, quote.Adults);
+        Assert.Equal(2, quote.Children);
+        Assert.Equal(nights, quote.Nights.Count);
+        Assert.All(quote.Nights, night => {
+            Assert.Equal(tariff ?? 0, night.ExceptionalGuestAmount);
+            Assert.Equal(50, night.ChildAmount);
+        });
+        if (tariff is null)
+        {
+            var warning = Assert.Single(quote.PricingWarnings!);
+            Assert.Equal("MissingExceptionalGuestTariff", warning.Code);
+            Assert.Equal(10, warning.RoomTypeId);
+            Assert.Equal(quote.Nights.Select(night => night.Date), warning.Dates);
+            Assert.DoesNotContain(request.CheckOutDate, warning.Dates);
+        }
+        else Assert.Null(quote.PricingWarnings);
+        // Neither the public nor the standard manual pricing path gains exceptional eligibility.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Pricing.PreviewPublicBookingPriceAsync(request));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Pricing.PreviewManualCreationPriceAsync(request));
+    }
+
+    [Fact]
+    public async Task ExceptionalTariff_PreservesRatePlanNightlyPricingAndPromotionsWithoutDoubleCounting()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        fixture.Room.AllowExtraGuest = true;
+        fixture.Room.MaxExtraGuests = 1;
+        (await fixture.Db.RoomDailyPrices.SingleAsync(p => p.Date == Fixture.CheckIn.AddDays(1))).BasePrice = 200;
+        fixture.Db.RatePlans.Add(new RatePlan { Id = 50, RoomTypeId = 10, Name = "Alternative",
+            IsActive = true, PriceModifierType = PriceModifierType.FixedAmount, PriceModifierValue = -10 });
+        fixture.Db.Promotions.Add(new Promotion { Id = 70, PropertyId = 1, Title = "Ten percent",
+            Type = PromotionType.PercentageDiscount, Percentage = 10, StartDate = Fixture.CheckIn,
+            EndDate = Fixture.CheckIn.AddDays(2), Weekdays = PromotionWeekday.All, IsActive = true,
+            PromotionRoomTypes = [new PromotionRoomType { RoomTypeId = 10 }] });
+        await fixture.Db.SaveChangesAsync();
+        var request = fixture.Request(3, [15, 8]);
+        request.RatePlanId = 50;
+        var quote = await fixture.Pricing.PreviewManualOccupancyReferenceAsync(request);
+        Assert.Equal(280m, quote.BaseAmount);
+        Assert.Equal(100m, quote.ChildAmount);
+        Assert.Equal(120m, quote.ExtraGuestAmount);
+        Assert.Equal(60m, quote.ExceptionalGuestAmount);
+        Assert.Equal(50m, quote.DiscountAmount);
+        Assert.Equal(450m, quote.FinalAmount);
+        Assert.Equal(quote.BaseAmount + quote.ChildAmount + quote.ExtraGuestAmount - quote.DiscountAmount, quote.FinalAmount);
+        Assert.Equal(quote.FinalAmount, quote.Nights.Sum(night => night.FinalAmount));
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(17)]
     public async Task InclusiveAgeBoundaries_AreAccepted(int age)

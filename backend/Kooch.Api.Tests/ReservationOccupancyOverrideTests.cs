@@ -54,6 +54,17 @@ public sealed class ReservationOccupancyOverrideTests
         new(2, 2, false, 0), new(4, 5, 12, 1), 1, 1, 1, 1, "هماهنگی انجام شد", true, 1, DateTime.UtcNow);
 
     [Fact]
+    public void Snapshot_ReferencePricingPreservesHistoricalBaseOnlyMeaning()
+    {
+        // A historical JSON payload has no pricing-basis marker.
+        var historical = JsonSerializer.SerializeToNode(Valid())!;
+        historical.AsObject().Remove("ReferencePricingBasis");
+        Assert.Equal("BaseStayRate", ReservationOccupancyOverride.ToAdmin(historical.ToJsonString(), 200, 150)!.ReferencePricingBasis);
+        var current = Valid() with { ReferencePricingBasis = ReservationOccupancyOverride.CurrentReferencePricingBasis };
+        Assert.Equal("BaseStayWithGuestCharges", ReservationOccupancyOverride.ToAdmin(JsonSerializer.Serialize(current), 300, 250)!.ReferencePricingBasis);
+    }
+
+    [Fact]
     public void Snapshot_PreservesActualAgesClassificationsAndLimits_IndependentlyOfPrice()
     {
         var snapshot = Valid();

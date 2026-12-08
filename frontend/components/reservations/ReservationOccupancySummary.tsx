@@ -21,7 +21,8 @@ export function ReservationOccupancySummary({ occupancy, adminDetails, currencyL
     {!guest && adminDetails && <details>
       <summary className="cursor-pointer py-2 font-semibold">جزئیات تأیید و قیمت مرجع</summary>
       <dl className="grid gap-x-4 gap-y-2 pt-2 sm:grid-cols-2">
-        <div><dt className="text-muted-foreground">مبنای قیمت مرجع</dt><dd>{adminDetails.referencePricingBasis === "BaseStayRate" ? "نرخ پایهٔ اقامت" : "نامشخص"}</dd></div>
+        <div><dt className="text-muted-foreground">مبنای قیمت مرجع</dt><dd>{adminDetails.referencePricingBasis === "BaseStayRate" ? "نرخ پایهٔ اقامت"
+          : adminDetails.referencePricingBasis === "BaseStayWithGuestCharges" ? "نرخ پایه با هزینه‌های مهمان و تخفیف‌های قابل اعمال" : "نامشخص"}</dd></div>
         <div><dt className="text-muted-foreground">مبلغ مرجع زمان ثبت</dt><dd>{formatCurrency(adminDetails.referenceAmount, { currencyLabel })}</dd></div>
         <div><dt className="text-muted-foreground">مبلغ نهایی رزرو</dt><dd>{formatCurrency(adminDetails.finalAmount, { currencyLabel })}</dd></div>
         <div><dt className="text-muted-foreground">دلیل داخلی استثنا</dt><dd className="break-words">{adminDetails.reason}</dd></div>

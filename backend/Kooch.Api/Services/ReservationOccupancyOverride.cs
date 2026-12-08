@@ -10,11 +10,12 @@ namespace Kooch.Api.Services;
 internal static class ReservationOccupancyOverride
 {
     internal const string Permission = "bookings.override-occupancy";
+    internal const string CurrentReferencePricingBasis = "BaseStayWithGuestCharges";
     internal sealed record Snapshot(int Version, int Adults, int[] ChildAges,
         RoomTypeOccupancyCapacity OriginalLimits, ChildOccupancyRules ChildRules,
         int FreeChildren, int ChildRateChildren, int AdultEquivalentChildren,
         int AdditionalAdultEquivalentGuests, string Reason, bool OwnerGuestSafetyConfirmed,
-        int ActorUserId, DateTime CapturedAtUtc);
+        int ActorUserId, DateTime CapturedAtUtc, string? ReferencePricingBasis = null);
 
     private static Task<bool> IsAdminAsync(KoochDbContext db, int userId, CancellationToken ct) =>
         db.Users.AsNoTracking().AnyAsync(u => u.Id == userId && u.IsActive &&
@@ -65,7 +66,8 @@ internal static class ReservationOccupancyOverride
 
     internal static async Task CaptureAsync(KoochDbContext db, IPropertyAuthorizationService authorization,
         Reservation reservation, int adults, IReadOnlyList<int> childAges, string reason,
-        bool ownerGuestSafetyConfirmed, int actorUserId, CancellationToken ct = default)
+        bool ownerGuestSafetyConfirmed, int actorUserId, CancellationToken ct = default,
+        string? referencePricingBasis = null)
     {
         if (db.Entry(reservation).State != EntityState.Added || reservation.Source != ReservationSource.AdminCreated ||
             reservation.OccupancyOverrideSnapshotJson is not null)
@@ -83,7 +85,7 @@ internal static class ReservationOccupancyOverride
         var snapshot = new Snapshot(1, adults, childAges.ToArray(), limits, rules, occupancy.FreeChildren,
             occupancy.ChildRateChildren, occupancy.AdultEquivalentChildren,
             checked((int)(occupancy.EffectiveAdultGuests - occupancy.AdultCapacity)), reason?.Trim() ?? "",
-            ownerGuestSafetyConfirmed, actorUserId, DateTime.UtcNow);
+            ownerGuestSafetyConfirmed, actorUserId, DateTime.UtcNow, referencePricingBasis);
         Validate(snapshot);
         reservation.OccupancyOverrideSnapshotJson = JsonSerializer.Serialize(snapshot);
     }
@@ -111,9 +113,9 @@ internal static class ReservationOccupancyOverride
     {
         if (json is null) return null;
         var saved = Read(json);
-        // Version 1 manual override creation uses the base stay rate; TotalPrice preserves that reference.
+        // Older snapshots used base-only pricing. Never relabel their saved reference.
         return new(saved.Reason, saved.ActorUserId, saved.CapturedAtUtc, saved.OwnerGuestSafetyConfirmed,
-            "BaseStayRate", referenceAmount, finalAmount);
+            saved.ReferencePricingBasis ?? "BaseStayRate", referenceAmount, finalAmount);
     }
 
     internal static void Validate(Snapshot snapshot)

@@ -76,7 +76,7 @@ public partial class ReservationService
                     types[u.SelectedRoomIndex].AllowExtraGuest, types[u.SelectedRoomIndex].MaxExtraGuests),
                 validation.Units[u.SelectedRoomIndex].Occupancy.Status,
                 ReferencePricing = validation.Units[u.SelectedRoomIndex].Occupancy.Status == OccupancyAllocationStatus.Exceptional
-                    ? "BaseStayRate" : "Standard",
+                    ? ReservationOccupancyOverride.CurrentReferencePricingBasis : "Standard",
                 Price = prices[u.SelectedRoomIndex]
             })
         })));

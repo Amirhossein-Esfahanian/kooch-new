@@ -55,7 +55,7 @@ export function ManualOccupancyEditor({ names, values, childAges, childRooms, ev
           {!review ? <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={value.approveOverride} disabled={disabled}
             onChange={event => onUnitChange(index, { approveOverride: event.target.checked, coordinated: false, safe: false })} />انتخاب استثنایی واحد {toPersianDigits(index + 1)}</label>
             : <>
-              <p className="text-xs text-warning">قیمت مرجع این واحد، نرخ پایهٔ اقامت است؛ نرخ توافقی اختیاری است.</p>
+              <p className="text-xs text-warning">قیمت مرجع این واحد، نرخ پایهٔ اقامت با هزینه‌های مهمان و تخفیف‌های قابل اعمال است؛ هزینهٔ استثنا طبق تعرفهٔ نفر اضافهٔ اقامتگاه محاسبه می‌شود. نرخ توافقی اختیاری است.</p>
               <KoochField label={`دلیل استثنای واحد ${toPersianDigits(index + 1)}`} required>
                 <KoochTextarea rows={2} maxLength={100} value={value.reason} disabled={disabled}
                   onChange={event => onUnitChange(index, { reason: event.target.value })} />

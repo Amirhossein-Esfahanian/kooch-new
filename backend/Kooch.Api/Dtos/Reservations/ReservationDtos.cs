@@ -561,6 +561,11 @@ public class ReservationPricePreviewResponse
     public decimal BaseAmount { get; set; }
     public decimal DiscountAmount { get; set; }
     public decimal ExtraGuestAmount { get; set; }
+    // Included in ExtraGuestAmount, not an additional amount to add to the total.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExceptionalGuestAmount { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ExceptionalPricingWarning>? PricingWarnings { get; set; }
     public decimal ChildAmount { get; set; }
     public decimal ServiceFeeAmount { get; set; }
     public decimal TaxAmount { get; set; }
@@ -577,6 +582,10 @@ public class ReservationPricePreviewResponse
 public sealed record ManualRoomPricePreview(int Adults, int Children, decimal FinalAmount, string Currency)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExceptionalGuestAmount { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ExceptionalPricingWarning>? PricingWarnings { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OccupancyMode { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReferencePricing { get; init; }
@@ -586,11 +595,17 @@ public sealed record ManualRoomPricePreview(int Adults, int Children, decimal Fi
     public IReadOnlyList<int>? ActualChildAges { get; init; }
 }
 
+public sealed record ExceptionalPricingWarning(string Code, int RoomTypeId, IReadOnlyList<DateOnly> Dates,
+    int? SelectedRoomIndex = null);
+
 public class ReservationNightPriceSnapshot
 {
     public DateOnly Date { get; set; }
     public decimal BasePrice { get; set; }
     public decimal ExtraGuestAmount { get; set; }
+    // Subset of ExtraGuestAmount.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExceptionalGuestAmount { get; set; }
     public decimal ChildAmount { get; set; }
     public decimal DiscountAmount { get; set; }
     public decimal FinalAmount { get; set; }
