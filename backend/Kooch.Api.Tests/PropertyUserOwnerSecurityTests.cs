@@ -454,10 +454,11 @@ public sealed class PropertyUserOwnerSecurityTests
         {
             var connection = new SqliteConnection("Data Source=:memory:");
             await connection.OpenAsync();
+            SqliteTestFunctions.RegisterLen(connection);
             var options = new DbContextOptionsBuilder<KoochDbContext>()
                 .UseSqlite(connection)
                 .Options;
-            var context = new KoochDbContext(options);
+            var context = new SqliteContext(options);
             await context.Database.EnsureCreatedAsync();
 
             context.Users.AddRange(
@@ -486,6 +487,17 @@ public sealed class PropertyUserOwnerSecurityTests
                     PropertyPermissionMatrixDefaults.CreateOwner()));
             await context.SaveChangesAsync();
             return new TestDatabase(connection, context);
+        }
+
+        private sealed class SqliteContext(DbContextOptions<KoochDbContext> options) : KoochDbContext(options)
+        {
+            protected override void OnModelCreating(ModelBuilder builder)
+            {
+                base.OnModelCreating(builder);
+                foreach (var property in builder.Model.GetEntityTypes().SelectMany(type => type.GetProperties())
+                             .Where(property => property.GetColumnType() == "nvarchar(max)"))
+                    property.SetColumnType("TEXT");
+            }
         }
 
         public async ValueTask DisposeAsync()
