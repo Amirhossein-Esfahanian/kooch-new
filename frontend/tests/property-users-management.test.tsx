@@ -116,6 +116,8 @@ function renderFlow(
   candidate: PropertyUserCandidateResponse,
   created = savedMember("Created Member", "Manager"),
   context: "admin" | "owner" = "owner",
+  metadata = permissionMetadata,
+  members: PropertyUserResponse[] = [],
 ) {
   const apiBase = `/${context}/properties/10`;
   ownerApi.apiRequest.mockImplementation(
@@ -124,15 +126,18 @@ function renderFlow(
         return Promise.resolve({ name: "Test Property" });
       }
       if (path === `${apiBase}/users` && !options) {
-        return Promise.resolve([]);
+        return Promise.resolve(members);
       }
       if (path === `${apiBase}/users/permission-metadata`) {
-        return Promise.resolve(permissionMetadata);
+        return Promise.resolve(metadata);
       }
       if (path === `${apiBase}/users/resolve`) {
         return Promise.resolve(candidate);
       }
       if (path === `${apiBase}/users` && options?.method === "POST") {
+        return Promise.resolve(created);
+      }
+      if (path === `${apiBase}/users/${created.userId}` && options?.method === "PUT") {
         return Promise.resolve(created);
       }
       return Promise.reject(new Error(`Unexpected API request: ${path}`));
@@ -156,6 +161,66 @@ function submitCreateForm() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+function occupancyMetadata(): PropertyPermissionMetadataResponse {
+  const defaults = { ...roleDefaults };
+  for (const role of Object.keys(defaults) as PropertyUserRole[]) {
+    defaults[role] = { ...defaults[role], Bookings: { ...noPermissions } };
+  }
+  return {
+    ...permissionMetadata,
+    groups: [...permissionMetadata.groups, { key: "Bookings", label: "رزروها",
+      supportedActions: ["view", "create", "edit", "delete", "export", "overrideOccupancy"] }],
+    actions: [...permissionMetadata.actions, { key: "overrideOccupancy", label: "ثبت رزرو استثنایی خارج از ظرفیت" }],
+    actorAssignablePermissions: { ...permissionMetadata.actorAssignablePermissions,
+      Bookings: { ...allPermissions, overrideOccupancy: true } },
+    roleDefaults: defaults,
+  };
+}
+
+describe("property-scoped occupancy override permission", () => {
+  const label = "رزروها: ثبت رزرو استثنایی خارج از ظرفیت";
+
+  it.each([false, true])("loads and saves the Admin target permission, initially %s", async enabled => {
+    const member = { ...savedMember("مدیر آزمون", "Manager"), canReceiveOccupancyOverride: true,
+      permissions: { Users: { ...allPermissions }, Bookings: { ...noPermissions, overrideOccupancy: enabled } } };
+    renderFlow({ outcome: "CanContinue", requiresUserCreation: false, maskedName: null },
+      member, "admin", occupancyMetadata(), [member]);
+    fireEvent.click(await screen.findByRole("button", { name: "ویرایش" }));
+    const permission = await screen.findByRole("checkbox", { name: label });
+    expect((permission as HTMLInputElement).checked).toBe(enabled);
+    fireEvent.click(permission);
+    submitCreateForm();
+    await waitFor(() => expect(ownerApi.apiRequest).toHaveBeenCalledWith("/admin/properties/10/users/9",
+      expect.objectContaining({ method: "PUT" })));
+    const call = ownerApi.apiRequest.mock.calls.find(([path, options]) =>
+      path === "/admin/properties/10/users/9" && options?.method === "PUT")!;
+    expect(JSON.parse(call[1].body).permissions.Bookings.overrideOccupancy).toBe(!enabled);
+  });
+
+  it("keeps new memberships default-disabled and respects the actor's delegation limit", async () => {
+    const metadata = occupancyMetadata();
+    metadata.actorAssignablePermissions.Bookings.overrideOccupancy = false;
+    renderFlow({ outcome: "CanContinue", requiresUserCreation: false, maskedName: "A***",
+      canReceiveOccupancyOverride: true }, undefined, "admin", metadata);
+    await openCreateFlow();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "09121234567" } });
+    submitCreateForm();
+    const permission = await screen.findByRole("checkbox", { name: label });
+    expect((permission as HTMLInputElement).checked).toBe(false);
+    expect((permission as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it.each(["owner", "guest-target"])("does not expose the special permission in %s context", async variant => {
+    const member = { ...savedMember("مدیر آزمون", "Manager"), canReceiveOccupancyOverride: variant !== "guest-target" };
+    renderFlow({ outcome: "CanContinue", requiresUserCreation: false, maskedName: null },
+      member, variant === "owner" ? "owner" : "admin", occupancyMetadata(), [member]);
+    fireEvent.click(await screen.findByRole("button", { name: "ویرایش" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: label })).toBeNull();
+    expect(screen.queryByText("ثبت رزرو استثنایی خارج از ظرفیت")).toBeNull();
+  });
 });
 
 describe("PropertyUsersManagement creation flow", () => {

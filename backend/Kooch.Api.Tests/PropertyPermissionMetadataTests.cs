@@ -69,6 +69,118 @@ public class PropertyPermissionMetadataTests
             Assert.True(actions.Delete);
             Assert.True(actions.Export);
         });
+        Assert.True(metadata.ActorAssignablePermissions["Bookings"].OverrideOccupancy);
+        Assert.Contains(metadata.Actions, action => action.Key == "overrideOccupancy" &&
+            action.Label == "ثبت رزرو استثنایی خارج از ظرفیت");
+        Assert.Equal(new[] { "Bookings" }, metadata.Groups.Where(group =>
+            group.SupportedActions.Contains("overrideOccupancy")).Select(group => group.Key));
+        Assert.All(metadata.RoleDefaults.Values, matrix =>
+            Assert.All(matrix.Values, actions => Assert.False(actions.OverrideOccupancy)));
+    }
+
+    [Fact]
+    public async Task OccupancyPermission_OwnerMetadataDoesNotExposeSpecialAction()
+    {
+        await using var db = await CreateContextAsync();
+        var metadata = await CreateService(db).GetPermissionMetadataAsync(ManagerUserId, PropertyId);
+        Assert.DoesNotContain(metadata.Actions, action => action.Key == "overrideOccupancy");
+        Assert.All(metadata.Groups, group => Assert.DoesNotContain("overrideOccupancy", group.SupportedActions));
+        Assert.False(metadata.ActorAssignablePermissions["Bookings"].OverrideOccupancy);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OccupancyPermission_AdminAssistantDelegationUsesPropertyPermission(bool allowed)
+    {
+        await using var db = await CreateContextAsync();
+        (await db.Users.SingleAsync(u => u.Id == ManagerUserId)).Role = UserRole.AdminAssistant;
+        var access = await db.UserPropertyAccesses.SingleAsync();
+        access.PermissionMatrixJson = JsonSerializer.Serialize(new PermissionMatrixDto {
+            ["Users"] = new() { View = true, Edit = true },
+            ["Bookings"] = new() { OverrideOccupancy = allowed }
+        });
+        db.UserPermissions.AddRange(
+            new UserPermission { UserId = ManagerUserId, PermissionKey = PermissionKey.ManageUsers, IsAllowed = true },
+            new UserPermission { UserId = ManagerUserId, PermissionKey = PermissionKey.ManageReservations, IsAllowed = true });
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+        var metadata = await service.GetPermissionMetadataAsync(ManagerUserId, PropertyId);
+        Assert.Contains(metadata.Actions, a => a.Key == "overrideOccupancy");
+        Assert.Equal(allowed, metadata.ActorAssignablePermissions["Bookings"].OverrideOccupancy);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.GetPermissionMetadataAsync(ManagerUserId, OtherPropertyId));
+    }
+
+    [Fact]
+    public async Task OccupancyPermission_NewAdminMembershipLoadsSavedPermission()
+    {
+        await using var db = await CreateContextAsync();
+        var target = CreateUser(5, UserRole.AdminAssistant, "target");
+        target.PhoneNumber = "09121234567";
+        db.Users.Add(target);
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+        var candidate = await service.ResolveCandidateAsync(SuperAdminUserId, PropertyId,
+            new() { Mobile = target.PhoneNumber });
+        Assert.True(candidate.CanReceiveOccupancyOverride);
+        var member = await service.CreateUserAsync(SuperAdminUserId, UserRole.SuperAdmin, PropertyId,
+            new() { Mobile = target.PhoneNumber, Role = PropertyUserRole.Reception,
+                Status = PropertyUserStatus.Active, IsActive = true,
+                Permissions = new() { ["Bookings"] = new() { OverrideOccupancy = true } } });
+        Assert.Equal(target.Id, member.UserId);
+        Assert.True(member.CanReceiveOccupancyOverride);
+        Assert.True(member.Permissions["Bookings"].OverrideOccupancy);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OccupancyPermission_AssignmentRequiresAdministrativeTarget_AndRoundTrips(bool adminTarget)
+    {
+        await using var db = await CreateContextAsync();
+        var user = await db.Users.SingleAsync(u => u.Id == ManagerUserId);
+        user.Role = adminTarget ? UserRole.AdminAssistant : UserRole.Client;
+        user.PhoneNumber = "09121234567";
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+        var request = new PropertyUserRequest { FullName = "مدیر آزمون", Mobile = user.PhoneNumber,
+            Email = user.Email, Role = PropertyUserRole.Manager, Status = PropertyUserStatus.Active, IsActive = true,
+            Permissions = new() { ["Bookings"] = new() { OverrideOccupancy = true } } };
+        if (!adminTarget)
+        {
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.UpdateUserAsync(
+                SuperAdminUserId, UserRole.SuperAdmin, PropertyId, ManagerUserId, request));
+            Assert.DoesNotContain("OverrideOccupancy", (await db.UserPropertyAccesses.SingleAsync()).PermissionMatrixJson);
+            return;
+        }
+        var result = await service.UpdateUserAsync(SuperAdminUserId, UserRole.SuperAdmin,
+            PropertyId, ManagerUserId, request);
+        Assert.True(result.CanReceiveOccupancyOverride);
+        Assert.True(result.Permissions["Bookings"].OverrideOccupancy);
+        Assert.True((await service.GetUsersAsync(SuperAdminUserId, UserRole.SuperAdmin, PropertyId))
+            .Single(u => u.UserId == ManagerUserId).Permissions["Bookings"].OverrideOccupancy);
+        request.Permissions["Bookings"].OverrideOccupancy = false;
+        var revoked = await service.UpdateUserAsync(SuperAdminUserId, UserRole.SuperAdmin,
+            PropertyId, ManagerUserId, request);
+        Assert.False(revoked.Permissions["Bookings"].OverrideOccupancy);
+    }
+
+    [Fact]
+    public async Task OccupancyPermission_NonAdminActorCannotDelegate_EvenToAdminTarget()
+    {
+        await using var db = await CreateContextAsync();
+        var target = CreateUser(5, UserRole.AdminAssistant, "target");
+        target.PhoneNumber = "09121234567";
+        db.Users.Add(target);
+        db.UserPropertyAccesses.Add(new() { UserId = 5, PropertyId = PropertyId,
+            PropertyRole = PropertyUserRole.Reception, Status = PropertyUserStatus.Active, IsActive = true,
+            PermissionMatrixJson = "{}" });
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => CreateService(db).UpdateUserAsync(
+            ManagerUserId, UserRole.Client, PropertyId, target.Id,
+            new() { FullName = "مدیر آزمون", Mobile = target.PhoneNumber, Email = target.Email,
+                Role = PropertyUserRole.Reception, Status = PropertyUserStatus.Active, IsActive = true,
+                Permissions = new() { ["Bookings"] = new() { OverrideOccupancy = true } } }));
     }
 
     private static PropertyUserService CreateService(KoochDbContext dbContext)

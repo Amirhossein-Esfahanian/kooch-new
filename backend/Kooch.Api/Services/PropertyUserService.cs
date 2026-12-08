@@ -30,6 +30,16 @@ public class PropertyUserService(
         var supportedActions = PropertyPermissionMatrixDefaults.ActionDefinitions
             .Select(action => action.Key)
             .ToArray();
+        var canManageOccupancyOverride = await IsAdministrativeUserAsync(currentUserId, cancellationToken);
+        var actions = PropertyPermissionMatrixDefaults.ActionDefinitions
+            .Select(action => new PropertyPermissionActionMetadataResponse { Key = action.Key, Label = action.Label })
+            .ToList();
+        if (canManageOccupancyOverride)
+            actions.Add(new() { Key = "overrideOccupancy", Label = "ثبت رزرو استثنایی خارج از ظرفیت" });
+        var assignable = NormalizeMatrix(effectivePermissions.PermissionMatrix);
+        assignable["Bookings"].OverrideOccupancy = canManageOccupancyOverride &&
+            await propertyAuthorizationService.HasPropertyPermissionAsync(currentUserId, propertyId,
+                ReservationOccupancyOverride.Permission, cancellationToken);
 
         return new PropertyPermissionMetadataResponse
         {
@@ -38,19 +48,14 @@ public class PropertyUserService(
                 {
                     Key = group.Key,
                     Label = group.Label,
-                    SupportedActions = supportedActions
+                    SupportedActions = canManageOccupancyOverride && group.Key == "Bookings"
+                        ? [.. supportedActions, "overrideOccupancy"] : supportedActions
                 })
                 .ToArray(),
-            Actions = PropertyPermissionMatrixDefaults.ActionDefinitions
-                .Select(action => new PropertyPermissionActionMetadataResponse
-                {
-                    Key = action.Key,
-                    Label = action.Label
-                })
-                .ToArray(),
+            Actions = actions,
             RoleDefaults = Enum.GetValues<PropertyUserRole>()
                 .ToDictionary(role => role, PropertyPermissionMatrixDefaults.CreateForRole),
-            ActorAssignablePermissions = NormalizeMatrix(effectivePermissions.PermissionMatrix)
+            ActorAssignablePermissions = assignable
         };
     }
 
@@ -99,6 +104,9 @@ public class PropertyUserService(
                 IsActive = access.IsActive && access.User.IsActive,
                 PasswordSetupRequired = access.User.PasswordSetupRequired,
                 CanRemove = true,
+                CanReceiveOccupancyOverride =
+                    (currentRole == UserRole.SuperAdmin || currentRole == UserRole.AdminAssistant) &&
+                    (access.User.Role == UserRole.SuperAdmin || access.User.Role == UserRole.AdminAssistant),
                 Permissions = DeserializeMatrix(access.PermissionMatrixJson),
                 CreatedAtUtc = access.User.CreatedAtUtc,
                 InvitationAcceptedAtUtc = access.User.InvitationAcceptedAtUtc,
@@ -172,7 +180,9 @@ public class PropertyUserService(
         {
             Outcome = PropertyUserCandidateOutcome.CanContinue,
             RequiresUserCreation = false,
-            MaskedName = MaskName(user)
+            MaskedName = MaskName(user),
+            CanReceiveOccupancyOverride = (user.Role is UserRole.SuperAdmin or UserRole.AdminAssistant) &&
+                await IsAdministrativeUserAsync(currentUserId, cancellationToken)
         };
     }
 
@@ -223,6 +233,7 @@ public class PropertyUserService(
         {
             throw CandidateUnavailableException();
         }
+        await EnsureOccupancyOverrideTargetAsync(currentUserId, user?.Role ?? UserRole.Client, permissions, cancellationToken);
 
         if (user is null)
         {
@@ -376,6 +387,8 @@ public class PropertyUserService(
             request.Permissions ?? PropertyPermissionMatrixDefaults.CreateForRole(request.Role),
             DeserializeMatrix(access.PermissionMatrixJson),
             cancellationToken);
+        await EnsureOccupancyOverrideTargetAsync(currentUserId, access.User.Role,
+            request.Permissions ?? PropertyPermissionMatrixDefaults.CreateForRole(request.Role), cancellationToken);
         ApplyRequest(access, request);
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -533,12 +546,26 @@ public class PropertyUserService(
     {
         foreach (var (group, actions) in permissions)
         {
-            if (!PermissionGroups.Contains(group, StringComparer.Ordinal) || actions is null)
+            if (!PermissionGroups.Contains(group, StringComparer.Ordinal) || actions is null ||
+                group != "Bookings" && actions.OverrideOccupancy)
             {
                 throw new ArgumentException(
                     $"Permission group '{group}' is not a property-scoped permission.");
             }
         }
+    }
+
+    private Task<bool> IsAdministrativeUserAsync(int userId, CancellationToken ct) =>
+        dbContext.Users.AsNoTracking().AnyAsync(user => user.Id == userId && user.IsActive &&
+            (user.Role == UserRole.SuperAdmin || user.Role == UserRole.AdminAssistant), ct);
+
+    private async Task EnsureOccupancyOverrideTargetAsync(int actorId, UserRole targetRole,
+        PermissionMatrixDto permissions, CancellationToken ct)
+    {
+        if (permissions.TryGetValue("Bookings", out var bookings) && bookings.OverrideOccupancy &&
+            (targetRole is not (UserRole.SuperAdmin or UserRole.AdminAssistant) ||
+             !await IsAdministrativeUserAsync(actorId, ct)))
+            throw new UnauthorizedAccessException("مجوز ثبت رزرو استثنایی فقط به کاربران Admin مجاز قابل واگذاری است.");
     }
 
     private async Task EnsureCanManageTargetRoleAsync(

@@ -151,9 +151,11 @@ export type PermissionGroup =
   | "Reports"
   | "Settings";
 
-export type PermissionAction = "view" | "create" | "edit" | "delete" | "export";
+export type PermissionAction = "view" | "create" | "edit" | "delete" | "export" | "overrideOccupancy";
 
-export type PermissionActions = Record<PermissionAction, boolean>;
+export type PermissionActions = Record<Exclude<PermissionAction, "overrideOccupancy">, boolean> & {
+  overrideOccupancy?: boolean;
+};
 
 export type PermissionMatrixValue = Record<string, PermissionActions>;
 
@@ -184,6 +186,7 @@ export interface PropertyUserCandidateResponse {
   outcome: PropertyUserCandidateOutcome;
   requiresUserCreation: boolean;
   maskedName: string | null;
+  canReceiveOccupancyOverride?: boolean;
 }
 
 export interface PropertyUserResponse {
@@ -199,6 +202,7 @@ export interface PropertyUserResponse {
   isActive: boolean;
   passwordSetupRequired: boolean;
   canRemove: boolean;
+  canReceiveOccupancyOverride?: boolean;
   permissions: PermissionMatrixValue;
   lastLoginAtUtc?: string | null;
   lastActivityAtUtc?: string | null;

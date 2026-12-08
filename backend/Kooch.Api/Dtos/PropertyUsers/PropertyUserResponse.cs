@@ -16,6 +16,7 @@ public class PropertyUserResponse
     public bool IsActive { get; set; }
     public bool PasswordSetupRequired { get; set; }
     public bool CanRemove { get; set; }
+    public bool CanReceiveOccupancyOverride { get; set; }
     public PermissionMatrixDto Permissions { get; set; } = [];
     public DateTime? LastLoginAtUtc { get; set; }
     public DateTime? LastActivityAtUtc { get; set; }

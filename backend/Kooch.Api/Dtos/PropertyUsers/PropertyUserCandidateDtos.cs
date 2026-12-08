@@ -20,4 +20,6 @@ public sealed class PropertyUserCandidateResponse
     public PropertyUserCandidateOutcome Outcome { get; set; }
     public bool RequiresUserCreation { get; set; }
     public string? MaskedName { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanReceiveOccupancyOverride { get; set; }
 }

@@ -198,6 +198,7 @@ export function PropertyUsersManagement({
   const [candidateRequiresCreation, setCandidateRequiresCreation] =
     useState(false);
   const [candidateMaskedName, setCandidateMaskedName] = useState("");
+  const [candidateCanReceiveOccupancyOverride, setCandidateCanReceiveOccupancyOverride] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<PropertyUserResponse | null>(
     null,
@@ -215,6 +216,9 @@ export function PropertyUsersManagement({
   const { platformRole, refreshSession, user: sessionUser } = useAuthSession();
   const apiBase = `/${context}/properties/${propertyId}/users`;
   const propertyApiBase = `/${context}/properties/${propertyId}`;
+  const canEditOccupancyOverride = context === "admin" &&
+    (platformRole === "SuperAdmin" || platformRole === "AdminAssistant") &&
+    Boolean(editingUser ? editingUser.canReceiveOccupancyOverride : candidateCanReceiveOccupancyOverride);
 
   const ownerCount = useMemo(
     () => users.filter((user) => user.role === "PropertyOwner").length,
@@ -257,6 +261,7 @@ export function PropertyUsersManagement({
   }
 
   function canGrantPermission(group: string, action: PermissionAction) {
+    if (action === "overrideOccupancy" && !canEditOccupancyOverride) return false;
     return Boolean(
       permissionMetadata?.actorAssignablePermissions?.[group]?.[action],
     );
@@ -302,7 +307,12 @@ export function PropertyUsersManagement({
     ]);
     setPropertyName(property?.name ?? "");
     setUsers(userItems);
-    setPermissionMetadata(metadata);
+    setPermissionMetadata(context === "admin" ? metadata : {
+      ...metadata,
+      actions: metadata.actions.filter(action => action.key !== "overrideOccupancy"),
+      groups: metadata.groups.map(group => ({ ...group,
+        supportedActions: group.supportedActions.filter(action => action !== "overrideOccupancy") })),
+    });
     setForm(createEmptyForm(metadata));
   }
 
@@ -323,6 +333,7 @@ export function PropertyUsersManagement({
     setCreateStep("lookup");
     setCandidateRequiresCreation(false);
     setCandidateMaskedName("");
+    setCandidateCanReceiveOccupancyOverride(false);
     setForm({
       ...createEmptyForm(permissionMetadata),
       role: defaultRole,
@@ -393,6 +404,7 @@ export function PropertyUsersManagement({
 
         setCandidateRequiresCreation(candidate.requiresUserCreation);
         setCandidateMaskedName(candidate.maskedName ?? "");
+        setCandidateCanReceiveOccupancyOverride(Boolean(candidate.canReceiveOccupancyOverride));
         setIdentityErrors({});
         setCreateStep(
           candidate.requiresUserCreation ? "identity" : "membership",
@@ -979,7 +991,8 @@ export function PropertyUsersManagement({
                       </p>
                     </div>
                     <PermissionMatrix
-                      actions={permissionMetadata?.actions ?? []}
+                      actions={(permissionMetadata?.actions ?? []).filter(action =>
+                        action.key !== "overrideOccupancy" || canEditOccupancyOverride)}
                       disabled={
                         !hasUserPermission(editingUser ? "edit" : "create")
                       }

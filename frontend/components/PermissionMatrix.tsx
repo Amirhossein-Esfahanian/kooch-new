@@ -63,6 +63,7 @@ export function PermissionMatrix({
                     <td className="px-4 py-3 text-center" key={action.key}>
                       {supported ? (
                         <KoochCheckbox
+                          aria-label={`${group.label}: ${action.label}`}
                           checked={Boolean(value[group.key]?.[action.key])}
                           disabled={
                             disabled ||
