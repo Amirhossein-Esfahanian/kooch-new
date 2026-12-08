@@ -37,7 +37,7 @@ public class ReservationPricingService(
         bool requireValidManualPricing = false, bool baseStayReference = false)
     {
         ValidateRequest(request);
-        if (request.UnitGuestAllocations is not null)
+        if (request.UnitGuestAllocations is not null || request.OccupancyGroups is not null)
             throw new ArgumentException("Per-unit allocation must be validated through the Admin manual quote.");
 
         var roomType = await dbContext.RoomTypes.AsNoTracking()

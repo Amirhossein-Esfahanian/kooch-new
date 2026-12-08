@@ -7,9 +7,12 @@ export type UnitOccupancyDraft = {
 };
 export type OccupancyEvaluation = {
   status: "Normal" | "Exceptional" | "Invalid";
+  canOverrideOccupancy?: boolean;
+  allocations?: ExplicitGuestAllocation[];
   units: Array<{ selectedRoomIndex: number; roomTypeId: number; status: "Normal" | "Exceptional" | "Invalid";
     maxAdults: number; maxChildren: number; allowExtraGuest: boolean; maxExtraGuests: number;
-    adultCapacity: number; childCapacity: number; freeChildren: number; childRateChildren: number; adultEquivalentChildren: number }>;
+    adultCapacity: number; childCapacity: number; freeChildren: number; childRateChildren: number; adultEquivalentChildren: number;
+    additionalAdultEquivalentGuests?: number }>;
   errors: string[];
 };
 export type ExplicitGuestAllocation = { selectedRoomIndex: number; roomTypeId: number; adults: number; childAges: number[];

@@ -500,6 +500,7 @@ public class ReservationPaymentLinkResponse
 
 public class ReservationPricePreviewRequest : IValidatableObject
 {
+    public IReadOnlyList<ManualOccupancyGroupSelection>? OccupancyGroups { get; set; }
     public bool EvaluateOccupancyOnly { get; set; }
     public bool ForManualCreation { get; set; }
     public IReadOnlyList<ExplicitRoomGuestAllocation>? UnitGuestAllocations { get; set; }

@@ -607,11 +607,11 @@ public partial class ReservationService(
         ReservationPricePreviewRequest request, CancellationToken cancellationToken = default,
         (int UserId, UserRole Role)? currentUser = null)
     {
-        if ((request.UnitGuestAllocations is not null || request.EvaluateOccupancyOnly) && (!request.ForManualCreation || currentUser is null))
+        if ((request.UnitGuestAllocations is not null || request.OccupancyGroups is not null || request.EvaluateOccupancyOnly) && (!request.ForManualCreation || currentUser is null))
             throw new UnauthorizedAccessException("تخصیص مهمانان به تفکیک واحد فقط از مسیر پیش‌نمایش رزرو دستی مدیر مجاز است.");
         var hasManualSelections = request.ForManualCreation &&
             (request.RoomIds?.Count > 0 || request.RoomTypeSelections?.Count > 0);
-        if (request.RoomCount == 1 && !hasManualSelections && request.UnitGuestAllocations is null && !request.EvaluateOccupancyOnly)
+        if (request.RoomCount == 1 && !hasManualSelections && request.UnitGuestAllocations is null && request.OccupancyGroups is null && !request.EvaluateOccupancyOnly)
             return request.ForManualCreation
                 ? await pricingService.PreviewManualCreationPriceAsync(request, cancellationToken)
                 : await pricingService.PreviewReservationPriceAsync(request, cancellationToken);
@@ -643,15 +643,19 @@ public partial class ReservationService(
             unitIdentities = types.Select(t => (t.Id, (int?)null)).ToArray();
         }
         ManualGuestAllocationResult? evaluated = null;
-        if (request.EvaluateOccupancyOnly)
+        var canOverride = currentUser is not null && request.ForManualCreation &&
+            await ReservationOccupancyOverride.IsOverrideAuthorizedAsync(dbContext, propertyAuthorizationService,
+                property.Id, currentUser.Value.UserId, cancellationToken);
+        if (request.EvaluateOccupancyOnly || request.OccupancyGroups is not null)
         {
             await ReservationOccupancyOverride.EnsureAccessAsync(dbContext, propertyAuthorizationService, property.Id,
                 currentUser!.Value.UserId, false, cancellationToken);
             evaluated = await ReservationOccupancyOverride.ValidateAllocationAsync(dbContext, propertyAuthorizationService,
                 property.Id, currentUser.Value.UserId, request.Adults, request.ChildAges, types.Select(t => t.Id).ToArray(),
-                request.UnitGuestAllocations, cancellationToken, evaluationOnly: true);
+                request.UnitGuestAllocations, cancellationToken, evaluationOnly: request.EvaluateOccupancyOnly,
+                groups: request.OccupancyGroups);
             if (!evaluated.IsValid)
-                return new ReservationPricePreviewResponse { OccupancyEvaluation = MapOccupancyEvaluation(evaluated, types) };
+                return new ReservationPricePreviewResponse { OccupancyEvaluation = MapOccupancyEvaluation(evaluated, types, canOverride) };
         }
         var controlled = evaluated ?? (request.UnitGuestAllocations is not null ? await ValidateControlledAllocationAsync(property, types,
             request.Adults, request.ChildAges, request.UnitGuestAllocations, currentUser!.Value.UserId, cancellationToken) : null);
@@ -676,9 +680,9 @@ public partial class ReservationService(
             throw new InvalidOperationException("All rooms in an order must use the same currency.");
         return new ReservationPricePreviewResponse
         {
-            OccupancyEvaluation = controlled is null ? null : MapOccupancyEvaluation(controlled, types),
+            OccupancyEvaluation = controlled is null ? null : MapOccupancyEvaluation(controlled, types, canOverride),
             OccupancyReviewHash = controlled is null || request.EvaluateOccupancyOnly ? null : await ControlledReviewHashAsync(property, request.CheckInDate,
-                request.CheckOutDate, unitIdentities, types, request.UnitGuestAllocations!, controlled, prices, cancellationToken),
+                request.CheckOutDate, unitIdentities, types, controlled.Allocations, controlled, prices, cancellationToken),
             RoomPrices = prices.Select((price, index) => new ManualRoomPricePreview(
                 price.Adults, price.Children, price.FinalAmount, price.Currency) {
                 OccupancyMode = controlled?.Units[index].Occupancy.Status.ToString(),

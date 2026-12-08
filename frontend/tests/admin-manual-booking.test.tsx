@@ -40,16 +40,23 @@ beforeEach(() => {
     if (path === "/admin/reservations/price-preview") {
       const body = JSON.parse(String(init?.body ?? "{}"));
       const single = body.roomCount === 1;
+      const allocations = Array.from({ length: body.roomCount }, (_, index) => ({ selectedRoomIndex: index,
+        roomTypeId: 20, adults: Math.floor(body.adults / body.roomCount) + (index < body.adults % body.roomCount ? 1 : 0),
+        childAges: index === (single ? 0 : 1) ? body.childAges : [], approveOverride: false,
+        reason: null, ownerGuestSafetyConfirmed: false }));
       return {
       nightsCount: 2, roomCount: 3, baseAmount: 600, finalAmount: 600, currency: "IRR",
       childAmount: 0, extraGuestAmount: 0, discountAmount: 0,
       roomPrices: [1, 1, 1].map(adults => ({ adults, children: 0, finalAmount: 200, currency: "IRR" })),
       ...(single ? { roomCount: 1, baseAmount: 200, finalAmount: 200,
         roomPrices: [{ adults: body.adults, children: body.children, finalAmount: 200, currency: "IRR" }],
-        occupancyEvaluation: { status: "Normal", errors: [], units: [{ selectedRoomIndex: 0,
-          roomTypeId: body.roomTypeId, status: "Normal", maxAdults: 2, maxChildren: 0,
-          allowExtraGuest: false, maxExtraGuests: 0, adultCapacity: 2, childCapacity: 0,
-          freeChildren: 0, childRateChildren: 0, adultEquivalentChildren: 0 }] } } : {}),
+       } : {}),
+      occupancyReviewHash: body.evaluateOccupancyOnly ? undefined : "server-review",
+      occupancyEvaluation: { status: "Normal", canOverrideOccupancy: true, allocations, errors: [],
+        units: allocations.map(unit => ({ selectedRoomIndex: unit.selectedRoomIndex, roomTypeId: unit.roomTypeId,
+          status: "Normal", maxAdults: 2, maxChildren: 1, allowExtraGuest: false, maxExtraGuests: 0,
+          adultCapacity: 2, childCapacity: 1, freeChildren: 0, childRateChildren: unit.childAges.length,
+          adultEquivalentChildren: 0, additionalAdultEquivalentGuests: 0 })) },
     }; }
     if (path === "/admin/reservations") return {
       bookingSessionId: 15, sessionCode: "O-123456", totalAmount: 600, currency: "IRR",
@@ -176,7 +183,7 @@ it.each([false, true])("blocks step one with fewer actual adults than rooms, inc
   await openStay();
   if (explicit) {
     await selectRooms();
-    fireEvent.click(screen.getByRole("checkbox", { name: "تخصیص مهمانان به تفکیک واحد و بررسی استثنای ظرفیت" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /اختصاص نفر اضافه بر ظرفیت اتاق/ }));
     fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
   }
   openGuestCounts();
@@ -209,131 +216,76 @@ it("clears the adult-room validation when the requested room count is reduced", 
   expect((screen.getByRole("button", { name: "انتخاب اتاق‌ها" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
-it.each(["NamedRooms", "TypeBasedInventory"])("reevaluates the preserved %s room after guest changes and offers the exception in its row", async inventoryMode => {
-  const original = mocks.api.getMockImplementation()!;
-  mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
-    if (path.includes("available-rooms")) return { options: [{ roomTypeId: 20, name: "دبل", inventoryMode,
-      availableCount: 2, bookingMode: "Instant", baseCapacity: 2, maxExtraGuests: 0,
-      rooms: inventoryMode === "NamedRooms" ? [{ id: 30, roomTypeId: 20, name: "اتاق 30", capacity: 2,
-        bookingMode: "Instant", allowExtraGuest: false, maxExtraGuests: 0 }] : [] }], excluded: [] };
-    if (path === "/admin/reservations/price-preview") {
-      const body = JSON.parse(String(init?.body));
-      return { nightsCount: 2, roomCount: 1, baseAmount: 200, finalAmount: 200, currency: "IRR",
-        childAmount: 0, extraGuestAmount: 0, discountAmount: 0,
-        roomPrices: [{ adults: body.adults, children: 0, finalAmount: 200, currency: "IRR" }],
-        occupancyReviewHash: body.evaluateOccupancyOnly ? undefined : "fresh-review",
-        occupancyEvaluation: { status: body.adults === 2 ? "Normal" : "Exceptional", errors: [], units: [{
-          selectedRoomIndex: 0, roomTypeId: 20, status: body.adults === 2 ? "Normal" : "Exceptional",
-          maxAdults: 2, maxChildren: 0, allowExtraGuest: false, maxExtraGuests: 0, adultCapacity: 2,
-          childCapacity: 0, freeChildren: 0, childRateChildren: 0, adultEquivalentChildren: 0 }] } };
-    }
-    return original(path, init);
-  });
-  await openStay();
-  openGuestCounts();
-  for (let i = 0; i < 2; i++) fireEvent.click(screen.getByRole("button", { name: "کاهش تعداد اتاق" }));
-  fireEvent.click(screen.getByRole("button", { name: "کاهش بزرگسال" }));
-  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
-  const available = await screen.findByRole("region", { name: "اتاق‌های موجود" });
-  fireEvent.click(within(available).getByRole("button", { name: inventoryMode === "NamedRooms" ? /انتخاب همه/ : "افزایش تعداد دبل" }));
-  expect(await screen.findByText("تخصیص عادی")).toBeTruthy();
-  await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
-  const quotesBeforeChange = mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations/price-preview").length;
-  openGuestCounts();
-  fireEvent.click(screen.getByRole("button", { name: "افزایش بزرگسال" }));
-  expect(screen.queryByText("تخصیص عادی")).toBeNull();
-  expect(screen.queryByText(/تخصیص معتبر نیست/)).toBeNull();
-  expect(mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations/price-preview")).toHaveLength(quotesBeforeChange);
-  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
-  const selected = await screen.findByRole("region", { name: "اتاق‌های انتخاب‌شده" });
-  const exceptional = await within(selected).findByRole("checkbox", { name: "انتخاب استثنایی واحد ۱" });
-  expect(within(selected).getByRole("button", { name: inventoryMode === "NamedRooms" ? "حذف انتخاب اتاق 30" : "حذف انتخاب دبل" })).toBeTruthy();
-  expect(screen.queryByRole("checkbox", { name: "تخصیص مهمانان به تفکیک واحد و بررسی استثنای ظرفیت" })).toBeNull();
-  expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(exceptional);
-  await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
-  await openReview();
-  expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByLabelText(/دلیل استثنای واحد ۱/)).toBeTruthy();
-});
-
-it("keeps server-denied single-room occupancy invalid and ignores a stale evaluation after returning to stay details", async () => {
-  const original = mocks.api.getMockImplementation()!;
-  let resolveQuote!: (value: unknown) => void;
-  mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
-    if (path === "/admin/reservations/price-preview") return new Promise(resolve => { resolveQuote = resolve; });
-    if (path.includes("available-rooms")) return { options: [{ roomTypeId: 20, name: "دبل", inventoryMode: "TypeBasedInventory",
-      availableCount: 2, bookingMode: "Instant", rooms: [], baseCapacity: 2, maxExtraGuests: 0 }], excluded: [] };
-    return original(path, init);
-  });
-  await openStay(); openGuestCounts();
-  for (let i = 0; i < 2; i++) fireEvent.click(screen.getByRole("button", { name: "کاهش تعداد اتاق" }));
-  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
-  await screen.findByRole("region", { name: "اتاق‌های موجود" });
-  fireEvent.click(screen.getByRole("button", { name: "افزایش تعداد دبل" }));
-  await waitFor(() => expect(resolveQuote).toBeTypeOf("function"));
-  const stale = resolveQuote;
-  fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
-  openGuestCounts(); fireEvent.click(screen.getByRole("button", { name: "افزایش بزرگسال" }));
-  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
-  await waitFor(() => expect(resolveQuote).not.toBe(stale));
-  await act(async () => resolveQuote({ occupancyEvaluation: { status: "Invalid", units: [], errors: ["CapacityExceeded"] } }));
-  expect(await screen.findByText(/تخصیص معتبر نیست/)).toBeTruthy();
-  await act(async () => stale({ finalAmount: 200, currency: "IRR", occupancyEvaluation: { status: "Exceptional", units: [] } }));
-  expect(screen.queryByRole("checkbox", { name: /انتخاب استثنایی/ })).toBeNull();
-  expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
-  expect(screen.queryByText(/تخصیص معتبر نیست/)).toBeNull();
-});
-
-it.each(["NamedRooms", "TypeBasedInventory"])("uses server per-unit evaluation and explicit exception consent for %s", async inventoryMode => {
+it.each(["NamedRooms", "TypeBasedInventory"])("automatically allocates a selected %s group and requires review consent", async inventoryMode => {
   const original = mocks.api.getMockImplementation()!;
   mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
-    if (path.startsWith("/admin/reservations/available-rooms") && inventoryMode === "TypeBasedInventory") return {
-      options: [{ roomTypeId: 20, name: "دبل", inventoryMode, availableCount: 3, bookingMode: "Instant", rooms: [], baseCapacity: 1, maxExtraGuests: 0 }], excluded: [],
-    };
-    if (path === "/admin/reservations/price-preview" && body?.unitGuestAllocations) {
-      const complete = body.unitGuestAllocations.every((unit: { adults: number }) => unit.adults >= 1);
-      const normal = body.unitGuestAllocations[0].adults === 1;
-      const status = !complete ? "Invalid" : normal ? "Normal" : "Exceptional";
-      return { ...await original(path, init), occupancyReviewHash: body.evaluateOccupancyOnly ? undefined : "server-review-hash",
-        occupancyEvaluation: { status, errors: complete ? [] : ["GuestTotalsMismatch"], units: body.unitGuestAllocations.map((unit: { selectedRoomIndex: number }, index: number) => ({
-          selectedRoomIndex: unit.selectedRoomIndex, roomTypeId: 20, status: !complete ? "Invalid" : index === 0 && !normal ? "Exceptional" : "Normal",
-          maxAdults: 1, maxChildren: 0, allowExtraGuest: false, maxExtraGuests: 0, adultCapacity: 1, childCapacity: 0,
-          freeChildren: 0, childRateChildren: 0, adultEquivalentChildren: 0,
-        })) } };
+    if (path.includes("available-rooms") && inventoryMode === "TypeBasedInventory") return { options: [{
+      roomTypeId: 20, name: "دبل", inventoryMode, availableCount: 3, bookingMode: "Instant",
+      rooms: [], baseCapacity: 2, maxExtraGuests: 0 }], excluded: [] };
+    if (path.includes("available-rooms")) {
+      const available = await original(path, init);
+      return { ...available, options: available.options.map((option: { rooms: unknown[] }) => ({ ...option,
+        availableCount: 2, rooms: option.rooms.slice(0, 2) })) };
     }
-    return original(path, init);
+    if (path !== "/admin/reservations/price-preview") return original(path, init);
+    const selected = body.occupancyGroups?.[0];
+    const valid = Boolean(selected);
+    const allocations = [3, 2].map((adults, index) => ({ selectedRoomIndex: index, roomTypeId: 20, adults,
+      childAges: [], approveOverride: index === 0, reason: index === 0 ? selected?.reason : null,
+      ownerGuestSafetyConfirmed: index === 0 && Boolean(selected?.ownerGuestSafetyConfirmed) }));
+    return { nightsCount: 2, roomCount: 2, baseAmount: 400, extraGuestAmount: 100, exceptionalGuestAmount: 100,
+      childAmount: 0, discountAmount: 0, finalAmount: 500, currency: "IRR",
+      roomPrices: valid ? [300, 200].map((finalAmount, index) => ({ adults: allocations[index].adults, children: 0,
+        finalAmount, currency: "IRR", exceptionalGuestAmount: index === 0 ? 100 : undefined })) : undefined,
+      occupancyReviewHash: body.evaluateOccupancyOnly ? undefined : "server-group-review",
+      occupancyEvaluation: { status: valid ? "Exceptional" : "Invalid", canOverrideOccupancy: true,
+        allocations: valid ? allocations : [], errors: valid ? [] : ["CapacityExceeded"],
+        units: valid ? allocations.map((unit, index) => ({ selectedRoomIndex: index, roomTypeId: 20,
+          status: index === 0 ? "Exceptional" : "Normal", additionalAdultEquivalentGuests: index === 0 ? 1 : 0,
+          maxAdults: 2, maxChildren: 0, allowExtraGuest: false, maxExtraGuests: 0,
+          adultCapacity: 2, childCapacity: 0, freeChildren: 0, childRateChildren: 0, adultEquivalentChildren: 0 })) : [] } };
   });
   const receive = inventoryMode === "TypeBasedInventory";
   await openStay(vi.fn(), 10, undefined, () => true, receive);
   openGuestCounts();
-  fireEvent.click(screen.getByRole("button", { name: "افزایش بزرگسال" }));
-  if (inventoryMode === "NamedRooms") await selectRooms();
-  else {
-    fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
-    const available = await screen.findByRole("region", { name: "اتاق‌های موجود" });
-    for (let count = 0; count < 3; count++) fireEvent.click(within(available).getByRole("button", { name: "افزایش تعداد دبل" }));
-    await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "کاهش تعداد اتاق" }));
+  openGuestCounts();
+  for (let i = 0; i < 2; i++) fireEvent.click(screen.getByRole("button", { name: "افزایش بزرگسال" }));
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
+  const available = await screen.findByRole("region", { name: "اتاق‌های موجود" });
+  if (inventoryMode === "NamedRooms") fireEvent.click(within(available).getByRole("button", { name: /انتخاب همه/ }));
+  else for (let i = 0; i < 2; i++) fireEvent.click(within(available).getByRole("button", { name: "افزایش تعداد دبل" }));
+  const choice = await screen.findByRole("checkbox", { name: /اختصاص نفر اضافه بر ظرفیت اتاق/ });
+  expect(screen.getAllByRole("checkbox", { name: /اختصاص نفر اضافه بر ظرفیت اتاق/ })).toHaveLength(1);
+  expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole("spinbutton")).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: /تخصیص مهمانان به تفکیک/ })).toBeNull();
+  fireEvent.click(choice);
+  const warning = await screen.findByText(/۱ مهمان استثنایی؛ هزینه:/);
+  expect(warning.textContent).toContain("۱۰۰ تومان");
+  expect(warning.closest(".border-warning")).toBeTruthy();
+  if (inventoryMode === "TypeBasedInventory") {
+    const quotes = mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations/price-preview").length;
+    fireEvent.change(screen.getByPlaceholderText("جستجوی نوع اتاق..."), { target: { value: "نام دیگر" } });
+    expect((choice as HTMLInputElement).checked).toBe(true);
+    fireEvent.change(screen.getByPlaceholderText("جستجوی نوع اتاق..."), { target: { value: "" } });
+    expect(mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations/price-preview")).toHaveLength(quotes);
   }
-  fireEvent.click(screen.getByRole("checkbox", { name: "تخصیص مهمانان به تفکیک واحد و بررسی استثنای ظرفیت" }));
-  expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(true);
-  for (let index = 0; index < 3; index++) fireEvent.change(screen.getByRole("spinbutton", { name: new RegExp(`بزرگسالان واحد ${["۱", "۲", "۳"][index]}`) }), { target: { value: index === 0 ? "2" : "1" } });
-  const exceptional = await screen.findByRole("checkbox", { name: "انتخاب استثنایی واحد ۱" });
-  if (inventoryMode === "TypeBasedInventory") expect(screen.getByText("تخصیص استثنایی؛ نیازمند تأیید").closest("[class*='border-warning']")).toBeTruthy();
-  expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(exceptional);
+  await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(choice);
+  await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(true));
+  fireEvent.click(choice);
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
   await openReview();
-  expect(screen.getByText(/قیمت مرجع این واحد، نرخ پایه/)).toBeTruthy();
+  expect(screen.getByText(/واحد ۱: ۳ بزرگسال، ۰ کودک/)).toBeTruthy();
+  expect(screen.getByText(/واحد ۲: ۲ بزرگسال، ۰ کودک/)).toBeTruthy();
   const submit = screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" });
   expect((submit as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText(/دلیل استثنای واحد ۱/), { target: { value: "هماهنگی انجام شد" } });
-  fireEvent.click(screen.getByRole("checkbox", { name: "هماهنگی مالک و مهمان برای واحد ۱ انجام شده است." }));
+  fireEvent.change(screen.getByLabelText(/دلیل استثنای/), { target: { value: "هماهنگی انجام شد" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: /هماهنگی مالک و مهمان برای/ }));
   expect((submit as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(screen.getByRole("checkbox", { name: "قانونی و ایمن بودن اقامت در واحد ۱ را تأیید می‌کنم." }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /قانونی و ایمن بودن اقامت در/ }));
   await waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false));
   if (receive) {
     fireEvent.click(screen.getByRole("radio", { name: "ثبت دریافت کامل و تأیید رزرو" }));
@@ -341,63 +293,57 @@ it.each(["NamedRooms", "TypeBasedInventory"])("uses server per-unit evaluation a
   } else fireEvent.click(submit);
   await waitFor(() => expect(mocks.api.mock.calls.some(([path]) => path === "/admin/reservations")).toBe(true));
   const payload = JSON.parse(mocks.api.mock.calls.find(([path]) => path === "/admin/reservations")![1].body);
-  expect(payload.occupancyReviewHash).toBe("server-review-hash");
-  expect(payload.unitGuestAllocations[0]).toEqual({ selectedRoomIndex: 0, roomTypeId: 20, adults: 2, childAges: [],
-    approveOverride: true, reason: "هماهنگی انجام شد", ownerGuestSafetyConfirmed: true });
-  expect(payload.adults).toBe(4);
-  expect(receive ? payload.receivedPayment.idempotencyKey : payload.idempotencyKey).toMatch(/^[a-f0-9-]{36}$/);
-  if (receive) expect(payload.receivedPayment.confirmedAmount).toBe(600);
+  expect(payload.occupancyReviewHash).toBe("server-group-review");
+  expect(payload.unitGuestAllocations.map((unit: { adults: number }) => unit.adults)).toEqual([3, 2]);
+  expect(payload.unitGuestAllocations[0]).toMatchObject({ approveOverride: true, reason: "هماهنگی انجام شد",
+    ownerGuestSafetyConfirmed: true });
+  expect(payload.unitGuestAllocations[1].approveOverride).toBe(false);
+  expect(payload.adults).toBe(5);
+  if (receive) expect(payload.receivedPayment.confirmedAmount).toBe(500);
 });
 
-it("keeps server-invalid allocations unavailable without fabricating an exception", async () => {
+it("keeps denied invalid allocations unavailable and ignores stale evaluations after guest changes", async () => {
   const original = mocks.api.getMockImplementation()!;
+  let resolveQuote!: (value: unknown) => void;
   mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
-    const body = init?.body ? JSON.parse(String(init.body)) : null;
-    if (path === "/admin/reservations/price-preview" && body?.unitGuestAllocations) return {
-      occupancyEvaluation: { status: "Invalid", units: [], errors: ["CapacityExceeded"] },
-    };
+    if (path === "/admin/reservations/price-preview") return new Promise(resolve => { resolveQuote = resolve; });
     return original(path, init);
   });
-  await openStay(); await selectRooms();
-  fireEvent.click(screen.getByRole("checkbox", { name: "تخصیص مهمانان به تفکیک واحد و بررسی استثنای ظرفیت" }));
-  expect(await screen.findByText(/تخصیص معتبر نیست؛ مجموع بزرگسالان/)).toBeTruthy();
-  expect(screen.queryByRole("checkbox", { name: /انتخاب استثنایی/ })).toBeNull();
+  await openStay();
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
+  const available = await screen.findByRole("region", { name: "اتاق‌های موجود" });
+  fireEvent.click(within(available).getByRole("button", { name: /انتخاب همه/ }));
+  await waitFor(() => expect(resolveQuote).toBeTypeOf("function"));
+  const stale = resolveQuote;
+  fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
+  openGuestCounts(); fireEvent.click(screen.getByRole("button", { name: "افزایش بزرگسال" }));
+  expect(screen.queryByText(/ترکیب انتخاب‌شده با ظرفیت/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
+  await waitFor(() => expect(resolveQuote).not.toBe(stale));
+  await act(async () => resolveQuote({ occupancyEvaluation: { status: "Invalid", canOverrideOccupancy: false,
+    allocations: [], units: [], errors: ["CapacityExceeded"] } }));
+  expect(await screen.findByText(/ترکیب انتخاب‌شده با ظرفیت مهمانان سازگار نیست/)).toBeTruthy();
+  await act(async () => stale({ occupancyEvaluation: { status: "Normal", canOverrideOccupancy: true,
+    allocations: [], units: [] } }));
+  expect(screen.queryByRole("checkbox", { name: /اختصاص نفر اضافه بر ظرفیت اتاق/ })).toBeNull();
   expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(screen.getByRole("checkbox", { name: "تخصیص مهمانان به تفکیک واحد و بررسی استثنای ظرفیت" }));
-  await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
 });
 
-it("preserves explicit child ages and a normal multi-room allocation when returning from review", async () => {
-  const original = mocks.api.getMockImplementation()!;
-  mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
-    const body = init?.body ? JSON.parse(String(init.body)) : null;
-    if (path === "/admin/reservations/price-preview" && body?.unitGuestAllocations) {
-      const valid = body.unitGuestAllocations.every((unit: { adults: number }) => unit.adults === 1) &&
-        body.unitGuestAllocations.flatMap((unit: { childAges: number[] }) => unit.childAges).length === 1;
-      return { ...await original(path, init), occupancyReviewHash: body.evaluateOccupancyOnly ? undefined : "normal-review",
-        occupancyEvaluation: { status: valid ? "Normal" : "Invalid", errors: [], units: valid ? [0, 1, 2].map(index => ({
-          selectedRoomIndex: index, roomTypeId: 20, status: "Normal", maxAdults: 2, maxChildren: 1,
-          allowExtraGuest: false, maxExtraGuests: 0, adultCapacity: 2, childCapacity: 1,
-          freeChildren: 0, childRateChildren: index === 1 ? 1 : 0, adultEquivalentChildren: 0,
-        })) : [] } };
-    }
-    return original(path, init);
-  });
+it("preserves server-allocated child ages and normal multi-room selections when returning from review", async () => {
   await openStay(); openGuestCounts();
   fireEvent.click(screen.getByRole("button", { name: "افزایش کودک" }));
   fireEvent.change(screen.getByRole("combobox", { name: "سن کودک ۱" }), { target: { value: "8" } });
-  await selectRooms();
-  fireEvent.click(screen.getByRole("checkbox", { name: "تخصیص مهمانان به تفکیک واحد و بررسی استثنای ظرفیت" }));
-  for (const index of ["۱", "۲", "۳"]) fireEvent.change(screen.getByRole("spinbutton", { name: new RegExp(`بزرگسالان واحد ${index}`) }), { target: { value: "1" } });
-  fireEvent.change(screen.getByRole("combobox", { name: /اتاق کودک ۱/ }), { target: { value: "1" } });
+  await selectRooms(); await openReview();
+  expect(screen.getByText(/واحد ۲: ۱ بزرگسال، ۱ کودک/).textContent).toContain("سن: ۸");
+  expect(screen.queryByLabelText(/دلیل استثنای/)).toBeNull();
+  expect(screen.queryByRole("combobox", { name: /اتاق کودک/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
   await openReview();
-  expect(screen.getByText(/تخصیص واقعی: ۱ بزرگسال، ۱ کودک \(سن: ۸\)/)).toBeTruthy();
-  expect(screen.queryByLabelText(/دلیل استثنای واحد/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
-  expect((screen.getByRole("combobox", { name: /اتاق کودک ۱/ }) as HTMLSelectElement).value).toBe("1");
-  const calls = mocks.api.mock.calls.filter(([path, init]) => path === "/admin/reservations/price-preview" && JSON.parse(init.body).unitGuestAllocations);
-  expect(JSON.parse(calls.at(-1)![1].body).unitGuestAllocations.map((unit: { childAges: number[] }) => unit.childAges)).toEqual([[], [8], []]);
+  expect(screen.getByText(/واحد ۲: ۱ بزرگسال، ۱ کودک/).textContent).toContain("سن: ۸");
+  const calls = mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations/price-preview");
+  expect(JSON.parse(calls.at(-1)![1].body).childAges).toEqual([8]);
+  expect(JSON.parse(calls.at(-1)![1].body).occupancyGroups).toEqual([]);
 });
 
 it.each([false, true])("negotiated pricing requires a reason and explicit confirmation; immediate receipt: %s", async receive => {
@@ -648,6 +594,8 @@ it("defaults to unchanged unpaid creation even for an authorized receipt actor",
   expect(payload.status).toBe("Pending");
   expect(payload.receivedPayment).toBeUndefined();
   expect(payload.reviewedRoomAmounts).toBeUndefined();
+  expect(payload.unitGuestAllocations).toBeUndefined();
+  expect(payload.occupancyReviewHash).toBeUndefined();
 });
 
 it("records a full received receipt only on final submit and shows all confirmed reservation links", async () => {

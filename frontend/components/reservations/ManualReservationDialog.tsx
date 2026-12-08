@@ -9,7 +9,7 @@ import { KoochAlert } from "@/components/KoochAlert";
 import { NumberedSteps } from "@/components/NumberedSteps";
 import { GuestSelector, type GuestSelectorValue } from "@/components/GuestSelector";
 import styles from "./ManualReservationDialog.module.css";
-import { ManualOccupancyEditor, type UnitOccupancyDraft, type OccupancyEvaluation, type ExplicitGuestAllocation } from "./ManualOccupancyEditor";
+import { type OccupancyEvaluation, type ExplicitGuestAllocation } from "./ManualOccupancyEditor";
 import { ManualReceiptFields } from "./ManualReceiptFields";
 import { KoochBadge } from "@/components/KoochBadge";
 import { KoochButton } from "@/components/KoochButton";
@@ -138,7 +138,7 @@ type ReservationPricePreviewResponse = {
   discountAmount: number;
   finalAmount: number;
   currency: string;
-  roomPrices?: Array<{ adults: number; children: number; finalAmount: number; currency: string }>;
+  roomPrices?: Array<{ adults: number; children: number; finalAmount: number; currency: string; exceptionalGuestAmount?: number | null }>;
 };
 
 type ManualBookingCreateResponse = {
@@ -581,8 +581,10 @@ export function ManualReservationDialog({
   const [pricePreviewLoading, setPricePreviewLoading] = useState(false);
   const [pricePreviewError, setPricePreviewError] = useState("");
   const [negotiatedDraft, setNegotiatedDraft] = useState<{ key: string; values: Record<number, { amount: string; reason: string; confirmed: boolean }> }>({ key: "", values: {} });
-  const [occupancyDraft, setOccupancyDraft] = useState<{ key: string; enabled: boolean; units: UnitOccupancyDraft[]; childRooms: string[] }>({ key: "", enabled: false, units: [], childRooms: [] });
-  const [occupancyResult, setOccupancyResult] = useState<{ key: string; value: OccupancyEvaluation } | null>(null);
+  const [occupancyDraft, setOccupancyDraft] = useState<{ key: string; groups: Record<number, {
+    reason: string; coordinated: boolean; safe: boolean;
+  }> }>({ key: "", groups: {} });
+  const [occupancyResult, setOccupancyResult] = useState<{ key: string; context: string; value: OccupancyEvaluation } | null>(null);
   const [effectiveRules, setEffectiveRules] =
     useState<EffectiveReservationRules | null>(null);
   const [wizardRules, setWizardRules] = useState<EffectiveReservationRules[]>([]);
@@ -826,71 +828,79 @@ export function ManualReservationDialog({
     ...typeSelections.flatMap(item => Array.from({ length: item.quantity }, () => ({ roomId: null as number | null, roomTypeId: item.roomTypeId })))];
   const occupancyContext = JSON.stringify([selectedPropertyId, draft.checkInDate, draft.checkOutDate, draft.guestId,
     draft.adults, draft.childAges, draft.guestType, reviewUnits]);
-  const occupancyEnabled = isWizard && occupancyDraft.key === occupancyContext && occupancyDraft.enabled;
-  const occupancyUnits = occupancyEnabled ? occupancyDraft.units : [];
-  const explicitAllocations: ExplicitGuestAllocation[] = occupancyEnabled ? reviewUnits.map((unit, index) => ({
-    selectedRoomIndex: index, roomTypeId: unit.roomTypeId, adults: Number(occupancyUnits[index]?.adults ?? 0),
-    childAges: draft.childAges.filter((_, child) => occupancyDraft.childRooms[child] === String(index)).map(Number),
-    approveOverride: occupancyUnits[index]?.approveOverride ?? false, reason: occupancyUnits[index]?.reason ?? "",
-    ownerGuestSafetyConfirmed: Boolean(occupancyUnits[index]?.coordinated && occupancyUnits[index]?.safe),
-  })) : [];
-  const automaticOccupancy = isWizard && !occupancyEnabled && reviewUnits.length === 1;
-  const evaluatedAllocations: ExplicitGuestAllocation[] = automaticOccupancy ? [{
-    selectedRoomIndex: 0, roomTypeId: reviewUnits[0].roomTypeId, adults: Number(draft.adults),
-    childAges: draft.childAges.map(Number), approveOverride: false, reason: "", ownerGuestSafetyConfirmed: false,
-  }] : explicitAllocations;
-  const allocationShapeKey = JSON.stringify([occupancyContext, evaluatedAllocations.map(unit => [unit.adults, unit.childAges])]);
-  const occupancyEvaluation = (occupancyEnabled || automaticOccupancy) && occupancyResult?.key === allocationShapeKey ? occupancyResult.value : null;
+  const occupancyEnabled = isWizard;
+  const occupancyGroups = occupancyDraft.key === occupancyContext ? occupancyDraft.groups : {};
+  const groupSelections = Object.entries(occupancyGroups).map(([id, value]) => ({ roomTypeId: Number(id),
+    reason: value.reason, ownerGuestSafetyConfirmed: value.coordinated && value.safe }));
+  const allocationShapeKey = JSON.stringify([occupancyContext, groupSelections.map(group => group.roomTypeId)]);
+  const occupancyEvaluation = occupancyEnabled && occupancyResult?.key === allocationShapeKey ? occupancyResult.value : null;
+  const canOverrideOccupancy = occupancyResult?.context === occupancyContext && occupancyResult.value.canOverrideOccupancy === true;
+  const explicitAllocations = pricePreview?.occupancyEvaluation?.allocations ?? [];
   const exceptionalUnits = occupancyEvaluation?.units.filter(unit => unit.status === "Exceptional") ?? [];
-  const occupancyAccepted = (!occupancyEnabled && !automaticOccupancy) || Boolean(occupancyEvaluation &&
+  const exceptionalGroupIds = [...new Set(exceptionalUnits.map(unit => unit.roomTypeId))];
+  const occupancyAccepted = !occupancyEnabled || Boolean(occupancyEvaluation &&
     occupancyEvaluation.units.length === selectedRoomCount && occupancyEvaluation.status !== "Invalid" &&
-    exceptionalUnits.every(unit => occupancyUnits[unit.selectedRoomIndex]?.approveOverride));
-  const evaluateOccupancyOnly = automaticOccupancy || occupancyEnabled && (!occupancyEvaluation || occupancyEvaluation.status === "Invalid" ||
-    exceptionalUnits.some(unit => {
-      const value = occupancyUnits[unit.selectedRoomIndex];
-      return !value?.approveOverride || !value.reason.trim() || !value.coordinated || !value.safe;
-    }));
-  const explicitAllocationsKey = JSON.stringify(evaluatedAllocations);
-  const occupancySubmitReady = !occupancyEnabled || Boolean(occupancyAccepted && !evaluateOccupancyOnly && pricePreview?.occupancyReviewHash);
-  function updateOccupancyUnit(index: number, patch: Partial<UnitOccupancyDraft>) {
+    exceptionalUnits.every(unit => occupancyGroups[unit.roomTypeId]));
+  const evaluateOccupancyOnly = occupancyEnabled && (wizardStep !== 3 || exceptionalGroupIds.some(id => {
+    const value = occupancyGroups[id];
+    return !value?.reason.trim() || !value.coordinated || !value.safe;
+  }));
+  const groupSelectionsKey = JSON.stringify(groupSelections);
+  const occupancySubmitReady = !occupancyEnabled || Boolean(occupancyAccepted && !evaluateOccupancyOnly &&
+    pricePreview?.occupancyReviewHash && explicitAllocations.length === selectedRoomCount);
+  function updateOccupancyGroup(roomTypeId: number, patch: Partial<{ reason: string; coordinated: boolean; safe: boolean }> | null) {
     setPricePreview(null);
-    if (automaticOccupancy) {
-      setOccupancyDraft({ key: occupancyContext, enabled: true,
-        units: [{ adults: draft.adults, approveOverride: false, reason: "", coordinated: false, safe: false, ...patch }],
-        childRooms: draft.childAges.map(() => "0") });
-      return;
-    }
-    setOccupancyDraft(previous => ({ ...previous, units: previous.units.map((unit, i) => i === index ? { ...unit, ...patch } : unit) }));
+    setOccupancyDraft(previous => {
+      const groups = previous.key === occupancyContext ? { ...previous.groups } : {};
+      if (patch === null) delete groups[roomTypeId];
+      else groups[roomTypeId] = { ...(groups[roomTypeId] ?? { reason: "", coordinated: false, safe: false }), ...patch };
+      return { key: occupancyContext, groups };
+    });
   }
-  function updateOccupancyChild(index: number, room: string) {
-    setPricePreview(null);
-    setOccupancyDraft(previous => ({ ...previous, childRooms: previous.childRooms.map((value, i) => i === index ? room : value),
-      units: previous.units.map(unit => ({ ...unit, approveOverride: false, coordinated: false, safe: false })) }));
-  }
-  function enableOccupancy(enabled: boolean) {
-    setPricePreview(null);
-    setOccupancyResult(null);
-    setOccupancyDraft({ key: occupancyContext, enabled,
-      units: reviewUnits.map(() => ({ adults: "",
-        approveOverride: false, reason: "", coordinated: false, safe: false })),
-      childRooms: draft.childAges.map(() => "") });
-  }
-  function roomOccupancy(indices: number[]) {
+  function roomOccupancy(indices: number[], review = false) {
     if (!indices.length || selectedRoomCount !== requestedRoomCount) return null;
-    return <div className="grid gap-2">
-      {!automaticOccupancy && indices.includes(0) && <label className="flex min-h-11 items-center gap-2 text-sm">
-        <input type="checkbox" checked={occupancyEnabled} disabled={submitting}
-          onChange={event => enableOccupancy(event.target.checked)} />تخصیص مهمانان به تفکیک واحد و بررسی استثنای ظرفیت
+    const roomTypeId = reviewUnits[indices[0]].roomTypeId;
+    if (reviewUnits.findIndex(unit => unit.roomTypeId === roomTypeId) !== indices[0]) return null;
+    const units = occupancyEvaluation?.units.filter(unit => unit.roomTypeId === roomTypeId) ?? [];
+    const exceptional = units.some(unit => unit.status === "Exceptional");
+    const invalid = occupancyEvaluation?.status === "Invalid";
+    const value = occupancyGroups[roomTypeId];
+    const exceptionalCount = units.every(unit => unit.additionalAdultEquivalentGuests != null)
+      ? units.reduce((sum, unit) => sum + unit.additionalAdultEquivalentGuests!, 0) : null;
+    const exceptionalPrices = pricePreview?.roomPrices?.filter((_, index) => units.some(unit =>
+      unit.selectedRoomIndex === index && unit.status === "Exceptional"));
+    const surcharge = exceptionalPrices?.every(price => price.exceptionalGuestAmount != null)
+      ? exceptionalPrices.reduce((sum, price) => sum + price.exceptionalGuestAmount!, 0) : null;
+    const name = manualOptions.find(option => option.roomTypeId === roomTypeId)?.name ?? selectedRoomNames[indices[0]];
+    return <div className={`grid gap-2 rounded-lg border p-2 ${exceptional ? "border-warning" : invalid ? "border-destructive" : "border-border"}`}>
+      {!review && canOverrideOccupancy && <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input type="checkbox" checked={Boolean(value)} disabled={submitting}
+          aria-label={`اختصاص نفر اضافه بر ظرفیت اتاق — ${name}`}
+          onChange={event => updateOccupancyGroup(roomTypeId, event.target.checked ? {} : null)} />اختصاص نفر اضافه بر ظرفیت اتاق
       </label>}
-      {!occupancyEnabled && !automaticOccupancy && !indices.includes(0) &&
-        <KoochButton type="button" variant="outline" disabled={submitting} onClick={() => enableOccupancy(true)}>بررسی تخصیص مهمانان این اتاق</KoochButton>}
-      {!occupancyEnabled && !automaticOccupancy && pricePreview && <p className="text-xs text-muted-foreground">تخصیص عادی</p>}
-      {(occupancyEnabled || automaticOccupancy && occupancyEvaluation) &&
-        <ManualOccupancyEditor names={selectedRoomNames} unitIndexes={indices}
-          values={automaticOccupancy ? [{ adults: draft.adults, approveOverride: false, reason: "", coordinated: false, safe: false }] : occupancyUnits}
-          childAges={draft.childAges} childRooms={automaticOccupancy ? draft.childAges.map(() => "0") : occupancyDraft.childRooms}
-          evaluation={occupancyEvaluation} review={false} readOnlyAllocation={automaticOccupancy}
-          disabled={submitting} onUnitChange={updateOccupancyUnit} onChildChange={updateOccupancyChild} />}
+      {occupancyEvaluation && <p className={`flex items-center gap-1 text-xs ${exceptional ? "text-warning" : invalid ? "text-destructive" : "text-muted-foreground"}`}>
+        {(exceptional || invalid) && <KoochIcon name="warning" className="!h-4 !w-4" />}
+        {exceptional ? `${exceptionalCount == null ? "نامشخص" : toPersianDigits(exceptionalCount)} مهمان استثنایی؛ هزینه: ${surcharge == null ? "—" : formatCurrency(surcharge, { currencyLabel: previewCurrencyLabel })}`
+          : invalid ? "ترکیب انتخاب‌شده با ظرفیت مهمانان سازگار نیست." : "تخصیص عادی"}
+      </p>}
+      {review && <>
+        {occupancyEvaluation?.allocations?.filter(unit => unit.roomTypeId === roomTypeId).map(unit => <p key={unit.selectedRoomIndex} className="text-xs text-muted-foreground">
+          واحد {toPersianDigits(unit.selectedRoomIndex + 1)}: {toPersianDigits(unit.adults)} بزرگسال، {toPersianDigits(unit.childAges.length)} کودک
+          {unit.childAges.length > 0 ? ` (سن: ${unit.childAges.map(toPersianDigits).join("، ")})` : ""}
+        </p>)}
+        {units[0] && <p className="text-xs text-muted-foreground">حدود عادی هر واحد: {toPersianDigits(units[0].maxAdults)} بزرگسال پایه، {toPersianDigits(units[0].allowExtraGuest ? units[0].maxExtraGuests : 0)} نفر اضافه؛ {toPersianDigits(units[0].maxChildren)} کودک</p>}
+        {exceptional && value && <>
+          <p className="text-xs text-warning">هزینهٔ استثنا طبق تعرفهٔ نفر اضافه محاسبه می‌شود؛ در نبود تعرفه، هزینه‌ای منظور نمی‌شود. نرخ توافقی اختیاری است.</p>
+          <KoochField label={`دلیل استثنای ${name}`} required>
+            <KoochTextarea rows={2} maxLength={100} value={value.reason} disabled={submitting}
+              onChange={event => updateOccupancyGroup(roomTypeId, { reason: event.target.value })} />
+          </KoochField>
+          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={value.coordinated} disabled={submitting}
+            onChange={event => updateOccupancyGroup(roomTypeId, { coordinated: event.target.checked })} />هماهنگی مالک و مهمان برای {name} انجام شده است.</label>
+          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={value.safe} disabled={submitting}
+            onChange={event => updateOccupancyGroup(roomTypeId, { safe: event.target.checked })} />قانونی و ایمن بودن اقامت در {name} را تأیید می‌کنم.</label>
+        </>}
+      </>}
     </div>;
   }
   function updateNegotiated(index: number, patch: Partial<{ amount: string; reason: string; confirmed: boolean }>) {
@@ -1202,7 +1212,7 @@ export function ManualReservationDialog({
     setPricePreviewError("");
     setPricePreviewLoading(false);
     setOccupancyResult(null);
-    setOccupancyDraft({ key: "", enabled: false, units: [], childRooms: [] });
+    setOccupancyDraft({ key: "", groups: {} });
     const roomsChanged = String(value.rooms) !== draft.requestedRooms;
     if (roomsChanged) invalidateWizardAvailability();
     setDraft(current => ({ ...current, requestedRooms: String(value.rooms), adults: String(value.adults),
@@ -1314,7 +1324,7 @@ export function ManualReservationDialog({
     setCreatedOrder(null);
     setRecordReceived(false);
     setNegotiatedDraft({ key: "", values: {} });
-    setOccupancyDraft({ key: "", enabled: false, units: [], childRooms: [] });
+    setOccupancyDraft({ key: "", groups: {} });
     setOccupancyResult(null);
     setReceiptMethod("BankTransfer");
     setReceiptReference("");
@@ -1621,14 +1631,14 @@ export function ManualReservationDialog({
           roomCount: selectedRoomCount,
           guestType: draft.guestType,
           ...(isWizard ? { forManualCreation: true, roomIds: draft.roomIds.map(Number), roomTypeSelections: typeSelections } : {}),
-          ...(occupancyEnabled || automaticOccupancy ? { unitGuestAllocations: evaluatedAllocations, evaluateOccupancyOnly } : {}),
+          ...(occupancyEnabled ? { occupancyGroups: groupSelections, evaluateOccupancyOnly } : {}),
         }),
       },
     )
       .then((preview) => {
         if (pricePreviewRequestId.current === requestId) {
-          if ((occupancyEnabled || automaticOccupancy) && preview.occupancyEvaluation) setOccupancyResult({ key: allocationShapeKey, value: preview.occupancyEvaluation });
-          setPricePreview((occupancyEnabled || automaticOccupancy) && (!preview.occupancyEvaluation || preview.occupancyEvaluation.status === "Invalid") ? null : preview);
+          if (occupancyEnabled && preview.occupancyEvaluation) setOccupancyResult({ key: allocationShapeKey, context: occupancyContext, value: preview.occupancyEvaluation });
+          setPricePreview(occupancyEnabled && (!preview.occupancyEvaluation || preview.occupancyEvaluation.status === "Invalid") ? null : preview);
           setPricePreviewError("");
         }
       })
@@ -1674,9 +1684,8 @@ export function ManualReservationDialog({
     isWizard,
     wizardAvailabilityReady,
     previewStageActive,
-    automaticOccupancy,
     occupancyEnabled,
-    explicitAllocationsKey,
+    groupSelectionsKey,
     allocationShapeKey,
     evaluateOccupancyOnly,
   ]);
@@ -1833,12 +1842,12 @@ export function ManualReservationDialog({
           finalAmount: Number(value.amount), currency: pricePreview.currency, reason: value.reason.trim(), confirmed: value.confirmed }));
         payload.reviewedRoomAmounts = roomPrices.map(price => price.finalAmount);
       }
-      if (occupancyEnabled && pricePreview) {
+      if (occupancyEnabled && exceptionalUnits.length > 0 && pricePreview) {
         payload.unitGuestAllocations = explicitAllocations;
         payload.occupancyReviewHash = pricePreview.occupancyReviewHash;
         payload.reviewedRoomAmounts = roomPrices.map(price => price.finalAmount);
       }
-      if ((willRecordReceived || negotiatedEntries.length > 0 || occupancyEnabled) && pricePreview) {
+      if ((willRecordReceived || negotiatedEntries.length > 0 || occupancyEnabled && exceptionalUnits.length > 0) && pricePreview) {
         const fingerprint = JSON.stringify({ payload, amount: confirmationTotal, currency: pricePreview.currency,
           roomAmounts: roomPrices.map(price => price.finalAmount), method: receiptMethod, reference: receiptReference.trim() });
         if (receivedSubmission.current?.fingerprint !== fingerprint) receivedSubmission.current = {
@@ -2693,9 +2702,10 @@ export function ManualReservationDialog({
               <div><dt className="text-muted-foreground">خروج</dt><dd><time dateTime={draft.checkOutDate}>{displayDateParts(draft.checkOutDate, "jalali").date}</time></dd></div>
               <div><dt className="text-muted-foreground">مهمانان</dt><dd>{toPersianDigits(draft.adults)} بزرگسال، {toPersianDigits(draft.children)} کودک</dd></div>
             </dl>
-            {occupancyEnabled && <ManualOccupancyEditor names={selectedRoomNames} values={occupancyUnits}
-              childAges={draft.childAges} childRooms={occupancyDraft.childRooms} evaluation={occupancyEvaluation}
-              review disabled={submitting} onUnitChange={updateOccupancyUnit} onChildChange={updateOccupancyChild} />}
+            {occupancyEnabled && [...new Set(reviewUnits.map(unit => unit.roomTypeId))].map(id =>
+              <div key={id} aria-label={`تخصیص ${manualOptions.find(option => option.roomTypeId === id)?.name ?? id}`}>
+                {roomOccupancy(reviewUnits.flatMap((unit, index) => unit.roomTypeId === id ? [index] : []), true)}
+              </div>)}
             <ul aria-label="قیمت اتاق‌های انتخاب‌شده" className="divide-y divide-border rounded-lg border border-border">
               {selectedRoomNames.map((name, index) => <li key={draft.roomIds[index] ?? `${draft.roomTypeId}-${index}`} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
                 <span>{name}</span>

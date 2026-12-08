@@ -21,7 +21,7 @@ internal static class ReservationOccupancyOverride
         db.Users.AsNoTracking().AnyAsync(u => u.Id == userId && u.IsActive &&
             (u.Role == UserRole.SuperAdmin || u.Role == UserRole.AdminAssistant), ct);
 
-    private static async Task<bool> IsOverrideAuthorizedAsync(KoochDbContext db,
+    internal static async Task<bool> IsOverrideAuthorizedAsync(KoochDbContext db,
         IPropertyAuthorizationService authorization, int propertyId, int actorUserId, CancellationToken ct) =>
         await IsAdminAsync(db, actorUserId, ct) &&
         await authorization.HasPropertyPermissionAsync(actorUserId, propertyId, Permission, ct);
@@ -32,7 +32,7 @@ internal static class ReservationOccupancyOverride
         IPropertyAuthorizationService authorization, int propertyId, int actorUserId, int adults,
         IReadOnlyList<int> childAges, IReadOnlyList<int> selectedRoomTypeIds,
         IReadOnlyList<ExplicitRoomGuestAllocation>? explicitAllocations = null, CancellationToken ct = default,
-        bool evaluationOnly = false)
+        bool evaluationOnly = false, IReadOnlyList<ManualOccupancyGroupSelection>? groups = null)
     {
         if (!await IsAdminAsync(db, actorUserId, ct) ||
             !await authorization.HasPropertyPermissionAsync(actorUserId, propertyId, "bookings.create", ct))
@@ -40,6 +40,10 @@ internal static class ReservationOccupancyOverride
         if (selectedRoomTypeIds is null || selectedRoomTypeIds.Count is < 1 or > 100)
             return ManualGuestAllocationResult.Invalid(ManualAllocationFailure.InvalidInput);
         var ids = selectedRoomTypeIds.Distinct().ToArray();
+        if (groups is not null && (explicitAllocations is not null || groups.Count > ids.Length ||
+            groups.Any(group => group is null || !ids.Contains(group.RoomTypeId)) ||
+            groups.Select(group => group.RoomTypeId).Distinct().Count() != groups.Count))
+            return ManualGuestAllocationResult.Invalid(ManualAllocationFailure.InvalidInput);
         var types = await db.RoomTypes.AsNoTracking().Include(t => t.Property)
             .Where(t => ids.Contains(t.Id) && t.PropertyId == propertyId && t.IsActive).ToDictionaryAsync(t => t.Id, ct);
         if (types.Count != ids.Length)
@@ -50,9 +54,16 @@ internal static class ReservationOccupancyOverride
             property.MaxFreeChildren, property.ChildPrice, await resolver.GetGlobalDefaultsAsync(ct)));
         var selections = selectedRoomTypeIds.Select(id => types[id]).Select(t => new GuestRoomTypeSelection(t.Id,
             new(t.MaxAdults, t.MaxChildren, t.AllowExtraGuest, t.MaxExtraGuests), 1)).ToArray();
-        var authorized = (evaluationOnly || explicitAllocations?.Any(a => a?.ApproveOverride == true) == true) &&
+        var authorized = (evaluationOnly || groups is { Count: > 0 } || explicitAllocations?.Any(a => a?.ApproveOverride == true) == true) &&
             await IsOverrideAuthorizedAsync(db, authorization, propertyId, actorUserId, ct);
-        return GuestRoomAllocator.ValidateManualAllocation(rules, adults, childAges, selections, explicitAllocations, authorized, evaluationOnly);
+        // Preserve selected-unit order (including interleaved NamedRooms), while enabling
+        // the existing automatic allocator for every unit of an explicitly selected type.
+        var approvals = groups is null ? null : selectedRoomTypeIds.Select((id, index) => new {
+            Index = index, Group = groups.SingleOrDefault(group => group.RoomTypeId == id)
+        }).Where(item => item.Group is not null).Select(item => new ManualRoomGroupOverride(
+            item.Index, item.Group!.Reason, item.Group.OwnerGuestSafetyConfirmed)).ToArray();
+        return GuestRoomAllocator.ValidateManualAllocation(rules, adults, childAges, selections, explicitAllocations,
+            authorized, evaluationOnly, approvals);
     }
 
     internal static async Task EnsureAccessAsync(KoochDbContext db, IPropertyAuthorizationService authorization,
