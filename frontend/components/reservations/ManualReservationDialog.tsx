@@ -141,6 +141,15 @@ type ReservationPricePreviewResponse = {
   roomPrices?: Array<{ adults: number; children: number; finalAmount: number; currency: string; exceptionalGuestAmount?: number | null }>;
 };
 
+// Consent metadata is revalidated at submission; all prices, limits and actual allocations must still match review.
+function pricingReviewSignature(preview: ReservationPricePreviewResponse) {
+  const { occupancyReviewHash: _hash, occupancyEvaluation, ...pricing } = preview;
+  return JSON.stringify({ pricing, occupancy: occupancyEvaluation && {
+    status: occupancyEvaluation.status, units: occupancyEvaluation.units,
+    allocations: occupancyEvaluation.allocations?.map(({ reason: _reason, ownerGuestSafetyConfirmed: _consent, ...allocation }) => allocation),
+  } });
+}
+
 type ManualBookingCreateResponse = {
   bookingSessionId: number;
   sessionCode: string;
@@ -604,6 +613,7 @@ export function ManualReservationDialog({
   const [savingGuest, setSavingGuest] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const pricePreviewRequestId = useRef(0);
+  const pricePreviewInputsRef = useRef("");
   const availabilityAbortRef = useRef<AbortController | null>(null);
   const availabilityRequestId = useRef(0);
   const eligibilityRequestKey = useRef("");
@@ -893,17 +903,16 @@ export function ManualReservationDialog({
     setOccupancyConsent(previous => previous.key === occupancyConsentKey ? previous
       : { ...previous, key: occupancyConsentKey, coordinated: false, safe: false });
   }, [occupancyConsentKey]);
-  const groupSelections = selectedOccupancyGroupIds.map(roomTypeId => ({ roomTypeId,
-    reason: sharedOccupancyConsent.reason,
-    ownerGuestSafetyConfirmed: sharedOccupancyConsent.coordinated && sharedOccupancyConsent.safe }));
+  const groupSelections = selectedOccupancyGroupIds.map(roomTypeId => ({ roomTypeId }));
   const occupancyAccepted = !occupancyEnabled || Boolean(occupancyEvaluation &&
     occupancyEvaluation.units.length === selectedRoomCount && occupancyEvaluation.status !== "Invalid" &&
     exceptionalUnits.every(unit => occupancyGroups[unit.roomTypeId]));
-  const evaluateOccupancyOnly = occupancyEnabled && (wizardStep !== 3 || exceptionalUnits.length > 0 &&
-    (!sharedOccupancyConsent.reason.trim() || !sharedOccupancyConsent.coordinated || !sharedOccupancyConsent.safe));
+  const evaluateOccupancyOnly = occupancyEnabled;
   const groupSelectionsKey = JSON.stringify(groupSelections);
-  const occupancySubmitReady = !occupancyEnabled || Boolean(occupancyAccepted && !evaluateOccupancyOnly &&
-    pricePreview?.occupancyReviewHash && explicitAllocations.length === selectedRoomCount);
+  const occupancySubmitReady = !occupancyEnabled || Boolean(occupancyAccepted &&
+    explicitAllocations.length === selectedRoomCount && (exceptionalUnits.length === 0 ||
+      sharedOccupancyConsent.reason.trim().length > 0 && sharedOccupancyConsent.reason.trim().length <= 100 &&
+      sharedOccupancyConsent.coordinated && sharedOccupancyConsent.safe));
   function updateOccupancyGroup(roomTypeId: number, enabled: boolean) {
     setPricePreview(null);
     setOccupancyDraft(previous => {
@@ -914,8 +923,20 @@ export function ManualReservationDialog({
     });
   }
   function updateOccupancyConsent(patch: Partial<{ reason: string; coordinated: boolean; safe: boolean }>) {
-    setPricePreview(null);
     setOccupancyConsent({ ...sharedOccupancyConsent, ...patch, key: occupancyConsentKey });
+  }
+  function pricePreviewRequest(reviewConsent = false) {
+    return {
+      status: selectedStatus, propertyId: selectedPropertyId, roomTypeId: Number(draft.roomTypeId),
+      checkInDate: draft.checkInDate, checkOutDate: draft.checkOutDate,
+      adults: toPositiveInt(draft.adults, 1), children: toNonNegativeInt(draft.children),
+      childAges: childAgesPayload(draft.childAges, toNonNegativeInt(draft.children)),
+      roomCount: selectedRoomCount, guestType: draft.guestType,
+      ...(isWizard ? { forManualCreation: true, roomIds: draft.roomIds.map(Number), roomTypeSelections: typeSelections } : {}),
+      ...(occupancyEnabled ? { occupancyGroups: groupSelections.map(group => reviewConsent ? { ...group,
+        reason: sharedOccupancyConsent.reason, ownerGuestSafetyConfirmed: sharedOccupancyConsent.coordinated && sharedOccupancyConsent.safe } : group),
+        evaluateOccupancyOnly: reviewConsent ? false : evaluateOccupancyOnly } : {}),
+    };
   }
   function roomOccupancy(indices: number[]) {
     if (!indices.length || selectedRoomCount !== requestedRoomCount) return null;
@@ -1708,29 +1729,16 @@ export function ManualReservationDialog({
     setPricePreviewLoading(true);
     const controller = new AbortController();
     pricePreviewAbortRef.current = controller;
+    const requestBody = JSON.stringify(pricePreviewRequest());
+    if (pricePreviewInputsRef.current !== requestBody) setPricePreview(null);
+    pricePreviewInputsRef.current = requestBody;
 
     apiRequest<ReservationPricePreviewResponse>(
       "/admin/reservations/price-preview",
       {
         method: "POST",
         signal: controller.signal,
-        body: JSON.stringify({
-          status: selectedStatus,
-          propertyId: selectedPropertyId,
-          roomTypeId: Number(draft.roomTypeId),
-          checkInDate: draft.checkInDate,
-          checkOutDate: draft.checkOutDate,
-          adults: toPositiveInt(draft.adults, 1),
-          children: toNonNegativeInt(draft.children),
-          childAges: childAgesPayload(
-            draft.childAges,
-            toNonNegativeInt(draft.children),
-          ),
-          roomCount: selectedRoomCount,
-          guestType: draft.guestType,
-          ...(isWizard ? { forManualCreation: true, roomIds: draft.roomIds.map(Number), roomTypeSelections: typeSelections } : {}),
-          ...(occupancyEnabled ? { occupancyGroups: groupSelections, evaluateOccupancyOnly } : {}),
-        }),
+        body: requestBody,
       },
     )
       .then((preview) => {
@@ -1786,6 +1794,7 @@ export function ManualReservationDialog({
     groupSelectionsKey,
     allocationShapeKey,
     evaluateOccupancyOnly,
+    wizardStep,
   ]);
 
   async function addGuest() {
@@ -1910,6 +1919,26 @@ export function ManualReservationDialog({
         return;
       }
 
+      let consentReview = pricePreview;
+      if (occupancyEnabled && exceptionalUnits.length > 0 && pricePreview) {
+        const requestVersion = pricePreviewRequestId.current;
+        const reviewed = await apiRequest<ReservationPricePreviewResponse>("/admin/reservations/price-preview", {
+          method: "POST", body: JSON.stringify(pricePreviewRequest(true)),
+        });
+        if (requestVersion !== pricePreviewRequestId.current || !reviewed.occupancyReviewHash ||
+            reviewed.occupancyEvaluation?.status === "Invalid" ||
+            reviewed.occupancyEvaluation?.allocations?.length !== selectedRoomCount ||
+            pricingReviewSignature(reviewed) !== pricingReviewSignature(pricePreview)) {
+          setPricePreview(null);
+          if (reviewed.occupancyEvaluation) setOccupancyResult({ key: allocationShapeKey, context: occupancyContext, value: reviewed.occupancyEvaluation });
+          setPriceReviewVersion(version => version + 1);
+          setWizardStep(2);
+          setSubmissionError("قیمت، ارز یا تخصیص مهمانان تغییر کرده است؛ پیش از ثبت، بررسی نهایی را دوباره انجام دهید.");
+          return;
+        }
+        consentReview = reviewed;
+      }
+
       const payload = buildReservationMutationPayload({
             ...(isWizard && selectedCancellationPolicy ? {
               cancellationPolicyId: selectedCancellationPolicy.id,
@@ -1941,8 +1970,8 @@ export function ManualReservationDialog({
         payload.reviewedRoomAmounts = roomPrices.map(price => price.finalAmount);
       }
       if (occupancyEnabled && exceptionalUnits.length > 0 && pricePreview) {
-        payload.unitGuestAllocations = explicitAllocations;
-        payload.occupancyReviewHash = pricePreview.occupancyReviewHash;
+        payload.unitGuestAllocations = consentReview?.occupancyEvaluation?.allocations;
+        payload.occupancyReviewHash = consentReview?.occupancyReviewHash;
         payload.reviewedRoomAmounts = roomPrices.map(price => price.finalAmount);
       }
       if ((willRecordReceived || negotiatedEntries.length > 0 || occupancyEnabled && exceptionalUnits.length > 0) && pricePreview) {
@@ -2055,7 +2084,7 @@ export function ManualReservationDialog({
     </div>;
   }
 
-  const displayedPreview = selectedRoomCount > 0 && !pricePreviewLoading ? pricePreview : null;
+  const displayedPreview = selectedRoomCount > 0 ? pricePreview : null;
   const exceptionalPricingDetails = displayedPreview && <>
     {displayedPreview.exceptionalGuestAmount != null && <p className="text-xs text-muted-foreground">
       سهم استثنای ظرفیت از هزینه نفر اضافه: {formatCurrency(displayedPreview.exceptionalGuestAmount, { currencyLabel: previewCurrencyLabel })}

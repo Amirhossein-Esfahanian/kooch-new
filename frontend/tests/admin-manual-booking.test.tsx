@@ -433,6 +433,61 @@ async function confirmSharedException() {
   await waitFor(() => expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(false));
 }
 
+it("keeps prices and textarea identity stable through repeated exception reason typing without preview requests", async () => {
+  await openSharedExceptionReview();
+  const review = screen.getByRole("region", { name: "خلاصه سفارش دستی" });
+  const reason = screen.getByLabelText(/^دلیل استثنای ظرفیت سفارش/) as HTMLTextAreaElement;
+  const body = reason.closest("[data-slot='dialog-body']") as HTMLElement;
+  const previews = () => mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations/price-preview").length;
+  const before = previews();
+  const submit = screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  expect(within(review).getByText("مبلغ کل سفارش").parentElement?.textContent).toContain("۸۰۰ تومان");
+  act(() => reason.focus());
+  body.scrollTop = 180;
+  for (const text of ["ه", "هم", "هماهنگی", "هماهنگی با مالک", "هماهنگی با مالک و مهمان"]) {
+    fireEvent.change(reason, { target: { value: text } });
+    reason.setSelectionRange(text.length, text.length);
+    expect(screen.getByLabelText(/^دلیل استثنای ظرفیت سفارش/)).toBe(reason);
+    expect(document.activeElement).toBe(reason);
+    expect(reason.selectionStart).toBe(text.length);
+    expect(body.scrollTop).toBe(180);
+    expect(within(review).queryByText("قیمت آماده نیست")).toBeNull();
+    expect(within(review).getByText("مبلغ کل سفارش").parentElement?.textContent).toContain("۸۰۰ تومان");
+    expect(submit.disabled).toBe(true);
+  }
+  fireEvent.click(screen.getByRole("checkbox", { name: /هماهنگی مالک و مهمان برای تخصیص استثنایی سفارش/ }));
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("checkbox", { name: /قانونی و ایمن بودن اقامت در واحدهای استثنایی/ }));
+  expect(submit.disabled).toBe(false);
+  fireEvent.change(reason, { target: { value: "" } });
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(submit);
+  fireEvent.submit(document.getElementById("manual-reservation-form")!);
+  await act(async () => { await Promise.resolve(); });
+  expect(previews()).toBe(before);
+  expect(mocks.api.mock.calls.some(([path]) => path === "/admin/reservations")).toBe(false);
+  expect(within(review).getByText("مبلغ کل سفارش").parentElement?.textContent).toContain("۸۰۰ تومان");
+});
+
+it.each(["price", "currency", "allocation"])("requires renewed review instead of creating with stale exceptional %s", async changed => {
+  await openSharedExceptionReview();
+  await confirmSharedException();
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
+    const response = await original(path, init);
+    if (path !== "/admin/reservations/price-preview" || JSON.parse(String(init?.body)).evaluateOccupancyOnly) return response;
+    if (changed === "price") return { ...response, finalAmount: response.finalAmount + 10 };
+    if (changed === "currency") return { ...response, currency: "USD" };
+    return { ...response, occupancyEvaluation: { ...response.occupancyEvaluation,
+      allocations: response.occupancyEvaluation.allocations.map((unit: { adults: number }, index: number) => ({ ...unit, adults: unit.adults + (index === 0 ? 1 : -1) })) } };
+  });
+  fireEvent.click(screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }));
+  expect(await screen.findByText(/قیمت، ارز یا تخصیص مهمانان تغییر کرده است/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "بررسی نهایی" })).toBeTruthy();
+  expect(mocks.api.mock.calls.some(([path]) => path === "/admin/reservations")).toBe(false);
+});
+
 it("uses one order exception reason and confirmations only for actual exceptional units, without double counting", async () => {
   await openSharedExceptionReview();
   expect(screen.getAllByLabelText(/دلیل استثنای/)).toHaveLength(1);
