@@ -17,6 +17,7 @@ public sealed record ManualOccupancyEvaluation(string Status, IReadOnlyList<Manu
     IReadOnlyList<string> Errors)
 {
     public bool CanOverrideOccupancy { get; init; }
+    public IReadOnlyList<int> OverrideContributingRoomTypeIds { get; init; } = [];
     public IReadOnlyList<ExplicitRoomGuestAllocation> Allocations { get; init; } = [];
 }
 

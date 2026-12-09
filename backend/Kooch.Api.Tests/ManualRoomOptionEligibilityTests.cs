@@ -26,6 +26,46 @@ public sealed class ManualRoomOptionEligibilityTests
             o => new RoomTypeOccupancyCapacity(o.BaseCapacity!.Value, 0, false, 0)), Rules, query, authorized);
 
     [Theory]
+    [InlineData(InventoryMode.TypeBasedInventory, 2)]
+    [InlineData(InventoryMode.TypeBasedInventory, 3)]
+    [InlineData(InventoryMode.NamedRooms, 2)]
+    [InlineData(InventoryMode.NamedRooms, 3)]
+    public void FullSingleRoomSelection_DoesNotChangeOtherOptionsOccupancyStatus(InventoryMode mode, int selectedType)
+    {
+        var options = new[] { Option(1, 1, mode: mode), Option(2, 2, mode: mode), Option(3, 3, mode: mode) };
+        var query = new ManualBookingEligibilityQuery { Adults = 3, RequestedRoomCount = 1 };
+        Evaluate(options, query);
+        var before = options.Select(o => o.Eligibility.Status).ToArray();
+        if (mode == InventoryMode.NamedRooms) query.RoomIds = [selectedType * 100];
+        else query.RoomTypeSelections = [new() { RoomTypeId = selectedType, Quantity = 1 }];
+        Evaluate(options, query);
+        Assert.Equal(before, options.Select(o => o.Eligibility.Status));
+        Assert.DoesNotContain(options, o => o.Eligibility.Reasons.Contains("RequestedRoomCountExceeded"));
+    }
+
+    [Fact]
+    public void FullMixedSelection_EvaluatesReplacementCombinationsWithoutWholePartyComparison()
+    {
+        var options = new[] { Option(1, 1), Option(2, 2), Option(3, 3) };
+        Evaluate(options, new() { Adults = 3, RequestedRoomCount = 2,
+            RoomTypeSelections = [new() { RoomTypeId = 1, Quantity = 1 }, new() { RoomTypeId = 2, Quantity = 1 }] });
+        Assert.All(options, option => Assert.Equal("Normal", option.Eligibility.Status));
+    }
+
+    [Fact]
+    public void OverrideContributors_RequireAnActualResolvableDeficitAndAuthorization()
+    {
+        GuestRoomTypeSelection[] rooms = [new(1, new(1, 0, false, 0), 1), new(2, new(2, 1, false, 0), 1)];
+        Assert.Empty(GuestRoomAllocator.FindOverrideContributors(Rules, 3, [8], rooms, true));
+        Assert.Empty(GuestRoomAllocator.FindOverrideContributors(Rules, 4, [8], rooms, false));
+        var contributors = GuestRoomAllocator.FindOverrideContributors(Rules, 4, [8], rooms, true);
+        Assert.NotEmpty(contributors);
+        Assert.All(contributors, id => Assert.Contains(rooms, room => room.RoomTypeId == id));
+        Assert.Empty(GuestRoomAllocator.FindOverrideContributors(Rules, 6, [8], rooms, true));
+        Assert.Empty(GuestRoomAllocator.FindOverrideContributors(Rules, 3, [8, 8], rooms, true));
+    }
+
+    [Theory]
     [InlineData(InventoryMode.TypeBasedInventory, true)]
     [InlineData(InventoryMode.TypeBasedInventory, false)]
     [InlineData(InventoryMode.NamedRooms, true)]

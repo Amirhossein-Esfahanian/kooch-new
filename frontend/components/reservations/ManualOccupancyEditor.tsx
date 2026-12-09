@@ -8,6 +8,7 @@ export type UnitOccupancyDraft = {
 export type OccupancyEvaluation = {
   status: "Normal" | "Exceptional" | "Invalid";
   canOverrideOccupancy?: boolean;
+  overrideContributingRoomTypeIds?: number[];
   allocations?: ExplicitGuestAllocation[];
   units: Array<{ selectedRoomIndex: number; roomTypeId: number; status: "Normal" | "Exceptional" | "Invalid";
     maxAdults: number; maxChildren: number; allowExtraGuest: boolean; maxExtraGuests: number;

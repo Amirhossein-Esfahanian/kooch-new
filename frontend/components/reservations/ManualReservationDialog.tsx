@@ -925,6 +925,9 @@ export function ManualReservationDialog({
     const exceptional = units.some(unit => unit.status === "Exceptional");
     const invalid = units.some(unit => unit.status === "Invalid");
     const value = occupancyGroups[roomTypeId];
+    const showOverride = canOverrideOccupancy &&
+      occupancyResult?.value.overrideContributingRoomTypeIds?.includes(roomTypeId);
+    if (!showOverride && !exceptional && !invalid) return null;
     const exceptionalCount = units.every(unit => unit.additionalAdultEquivalentGuests != null)
       ? units.reduce((sum, unit) => sum + unit.additionalAdultEquivalentGuests!, 0) : null;
     const exceptionalPrices = pricePreview?.roomPrices?.filter((_, index) => units.some(unit =>
@@ -933,12 +936,12 @@ export function ManualReservationDialog({
       ? exceptionalPrices.reduce((sum, price) => sum + price.exceptionalGuestAmount!, 0) : null;
     const name = manualOptions.find(option => option.roomTypeId === roomTypeId)?.name ?? selectedRoomNames[indices[0]];
     return <div className={`grid gap-2 rounded-lg border p-2 ${exceptional ? "border-warning" : invalid ? "border-destructive" : "border-border"}`}>
-      {canOverrideOccupancy && <label className="flex min-h-11 items-center gap-2 text-sm">
+      {showOverride && <label className="flex min-h-11 items-center gap-2 text-sm">
         <input type="checkbox" checked={Boolean(value)} disabled={submitting}
           aria-label={`اختصاص نفر اضافه بر ظرفیت اتاق — ${name}`}
           onChange={event => updateOccupancyGroup(roomTypeId, event.target.checked)} />اختصاص نفر اضافه بر ظرفیت اتاق
       </label>}
-      {occupancyEvaluation && <p className={`flex items-center gap-1 text-xs ${exceptional ? "text-warning" : invalid ? "text-destructive" : "text-muted-foreground"}`}>
+      {occupancyEvaluation && (exceptional || invalid) && <p className={`flex items-center gap-1 text-xs ${exceptional ? "text-warning" : "text-destructive"}`}>
         {(exceptional || invalid) && <KoochIcon name="warning" className="!h-4 !w-4" />}
         {exceptional ? `${exceptionalCount == null ? "نامشخص" : toPersianDigits(exceptionalCount)} مهمان استثنایی؛ هزینه: ${surcharge == null ? "—" : formatCurrency(surcharge, { currencyLabel: previewCurrencyLabel })}`
           : invalid ? "تخصیص این نوع اتاق نامعتبر است." : "تخصیص عادی"}

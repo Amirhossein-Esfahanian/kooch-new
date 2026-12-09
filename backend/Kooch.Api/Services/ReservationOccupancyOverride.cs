@@ -62,8 +62,14 @@ internal static class ReservationOccupancyOverride
             Index = index, Group = groups.SingleOrDefault(group => group.RoomTypeId == id)
         }).Where(item => item.Group is not null).Select(item => new ManualRoomGroupOverride(
             item.Index, item.Group!.Reason, item.Group.OwnerGuestSafetyConfirmed)).ToArray();
-        return GuestRoomAllocator.ValidateManualAllocation(rules, adults, childAges, selections, explicitAllocations,
+        var result = GuestRoomAllocator.ValidateManualAllocation(rules, adults, childAges, selections, explicitAllocations,
             authorized, evaluationOnly, approvals);
+        if (!evaluationOnly) return result;
+        var contributors = GuestRoomAllocator.FindOverrideContributors(rules, adults, childAges, selections, authorized);
+        if (contributors.Count > 0 && result.IsValid)
+            contributors = contributors.Concat(result.Units.Where(unit => unit.Occupancy.Status == OccupancyAllocationStatus.Exceptional)
+                .Select(unit => selectedRoomTypeIds[unit.SelectedRoomIndex])).Distinct().ToArray();
+        return result with { OverrideContributingRoomTypeIds = contributors };
     }
 
     internal static async Task EnsureAccessAsync(KoochDbContext db, IPropertyAuthorizationService authorization,

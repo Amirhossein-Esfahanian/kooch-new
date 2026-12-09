@@ -32,7 +32,8 @@ public partial class ReservationService
                 AdditionalAdultEquivalentGuests = unit.Occupancy.Status == OccupancyAllocationStatus.Exceptional
                     ? checked((int)(result.EffectiveAdultGuests - result.AdultCapacity)) : 0 };
         }).ToArray(), evaluation.Errors.Select(e => e.Reason.ToString()).Distinct().ToArray()) {
-            CanOverrideOccupancy = canOverride, Allocations = evaluation.Allocations };
+            CanOverrideOccupancy = canOverride, Allocations = evaluation.Allocations,
+            OverrideContributingRoomTypeIds = evaluation.OverrideContributingRoomTypeIds };
 
     private async Task<ManualGuestAllocationResult> ValidateControlledAllocationAsync(Property property,
         IReadOnlyList<RoomType> types, int adults, IReadOnlyList<int> ages,

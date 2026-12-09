@@ -49,15 +49,27 @@ public sealed partial class ManualBookingAvailabilityService
         {
             ct.ThrowIfCancellationRequested();
             var units = counts.ToArray();
-            // A selected type means retaining its current quantity; another type means adding one unit.
+            // Full selection disables addition in the UI, not occupancy suitability. Probe replacements.
             if (units[candidate] == 0) units[candidate] = 1;
-            if (units.Sum() > query.RequestedRoomCount.Value)
-            { options[candidate].Eligibility = new("Invalid", ["RequestedRoomCountExceeded"]); continue; }
+            if (counts.Sum() > query.RequestedRoomCount.Value)
+            { options[candidate].Eligibility = new("Undetermined", ["SelectedRoomCountExceeded"]); continue; }
             var localBudget = EligibilityOptionBudget;
             var exhausted = false;
             var exceptional = false;
             var permissionRequired = false;
-            var normal = Search(0, query.RequestedRoomCount.Value - units.Sum());
+            var normal = false;
+            if (units.Sum() > query.RequestedRoomCount.Value)
+            {
+                for (var replaced = 0; replaced < counts.Length; replaced++)
+                {
+                    if (counts[replaced] == 0) continue;
+                    units[replaced]--;
+                    normal = Search(0, 0);
+                    units[replaced]++;
+                    if (normal || exhausted) break;
+                }
+            }
+            else normal = Search(0, query.RequestedRoomCount.Value - units.Sum());
             options[candidate].Eligibility = normal ? new("Normal", ["FeasibleAllocation"])
                 : exceptional ? new("Exceptional", ["ExplicitOverrideRequired"])
                 : query.RequestedRoomCount.Value == 1 && !exhausted

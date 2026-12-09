@@ -192,6 +192,53 @@ function enableNegotiatedUnit(index: number) {
   fireEvent.click(screen.getByRole("button", { name: `تعیین نرخ توافقی واحد ${["۱", "۲", "۳"][index]}` }));
 }
 
+it.each(["TypeBasedInventory", "NamedRooms"])("keeps occupancy colors and order at the selection limit and hides standard exception controls (%s)", async mode => {
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (!path.includes("available-rooms")) return original(path, init);
+    return { options: [[20, "مناسب", "Normal"], [21, "استثنایی", "Exceptional"], [22, "کوچک", "Invalid"]].map(([id, name, status]) => ({
+      roomTypeId: id, name, inventoryMode: mode, availableCount: 2, baseCapacity: 3, maxExtraGuests: 0,
+      bookingMode: "Instant", eligibility: { status, reasons: [] }, rooms: mode === "NamedRooms"
+        ? [{ id, name, roomTypeId: id, capacity: 3, allowExtraGuest: false, maxExtraGuests: 0, bookingMode: "Instant" }] : [] })), excluded: [] };
+  });
+  await openStay(); openGuestCounts();
+  fireEvent.click(screen.getByRole("button", { name: "کاهش تعداد اتاق" }));
+  fireEvent.click(screen.getByRole("button", { name: "کاهش تعداد اتاق" }));
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
+  const available = await screen.findByRole("region", { name: "اتاق‌های موجود" });
+  const statuses = () => [...available.querySelectorAll("[data-room-eligibility]")].map(node => node.getAttribute("data-room-eligibility"));
+  expect(statuses()).toEqual(["Normal", "Exceptional", "Invalid"]);
+  fireEvent.click(within(available).getByRole("button", { name: mode === "NamedRooms" ? "مناسب" : "افزایش تعداد مناسب" }));
+  await waitFor(() => expect(mocks.api.mock.calls.filter(([path]) => path.includes("available-rooms"))).toHaveLength(2));
+  await waitFor(() => expect(statuses()).toEqual(["Normal", "Exceptional", "Invalid"]));
+  expect((within(available).getByRole("button", { name: mode === "NamedRooms" ? "استثنایی" : "افزایش تعداد استثنایی" }) as HTMLButtonElement).disabled).toBe(true);
+  await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
+  expect(screen.queryByRole("checkbox", { name: /اختصاص نفر اضافه بر ظرفیت اتاق/ })).toBeNull();
+  expect(screen.queryByText("تخصیص عادی")).toBeNull();
+  const remove = within(available).getByRole("button", { name: mode === "NamedRooms" ? "مناسب" : "حذف مناسب" });
+  expect((remove as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("only offers server-identified contributing groups for a real mixed-room deficit", async () => {
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.includes("available-rooms")) return { options: [20, 21].map(id => ({ roomTypeId: id,
+      name: id === 20 ? "عادی" : "کمک‌کننده", inventoryMode: "TypeBasedInventory", availableCount: id === 20 ? 2 : 1,
+      baseCapacity: 1, maxExtraGuests: 0, bookingMode: "Instant", rooms: [], eligibility: { status: "Undetermined", reasons: [] } })), excluded: [] };
+    if (path === "/admin/reservations/price-preview") return { occupancyEvaluation: {
+      status: "Invalid", canOverrideOccupancy: true, overrideContributingRoomTypeIds: [21], units: [], errors: ["CapacityExceeded"] } };
+    return original(path, init);
+  });
+  await openStay(); openGuestCounts();
+  fireEvent.click(screen.getByRole("button", { name: "افزایش بزرگسال" }));
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
+  await selectType("عادی"); await selectType("عادی"); await selectType("کمک‌کننده");
+  const choice = await screen.findByRole("checkbox", { name: "اختصاص نفر اضافه بر ظرفیت اتاق — کمک‌کننده" });
+  expect(choice).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: "اختصاص نفر اضافه بر ظرفیت اتاق — عادی" })).toBeNull();
+  expect(screen.queryByText("تخصیص عادی")).toBeNull();
+});
+
 it.each(["TypeBasedInventory", "NamedRooms"])("renders server option eligibility before selection with stable ordering and removal (%s)", async mode => {
   const original = mocks.api.getMockImplementation()!;
   const rows = [
@@ -342,7 +389,7 @@ async function openSharedExceptionReview() {
       occupancyReviewHash: body.evaluateOccupancyOnly ? undefined : changed ? "changed-review" : "original-review",
       roomPrices: valid ? allocations.map(unit => ({ adults: unit.adults, children: 0,
         finalAmount: unit.adults === 3 ? 300 : 200, exceptionalGuestAmount: unit.adults === 3 ? 100 : null, currency: "IRR" })) : undefined,
-      occupancyEvaluation: { status: valid ? "Exceptional" : "Invalid", canOverrideOccupancy: true,
+      occupancyEvaluation: { status: valid ? "Exceptional" : "Invalid", canOverrideOccupancy: true, overrideContributingRoomTypeIds: [20, 21],
         allocations: valid ? allocations : [], errors: valid ? [] : ["CapacityExceeded"],
         units: valid ? allocations.map(unit => ({ selectedRoomIndex: unit.selectedRoomIndex, roomTypeId: unit.roomTypeId,
           status: unit.approveOverride ? "Exceptional" : "Normal", additionalAdultEquivalentGuests: unit.approveOverride ? 1 : 0,
@@ -465,7 +512,7 @@ it.each(["NamedRooms", "TypeBasedInventory"])("automatically allocates a selecte
       roomPrices: valid ? [300, 200].map((finalAmount, index) => ({ adults: allocations[index].adults, children: 0,
         finalAmount, currency: "IRR", exceptionalGuestAmount: index === 0 ? 100 : undefined })) : undefined,
       occupancyReviewHash: body.evaluateOccupancyOnly ? undefined : "server-group-review",
-      occupancyEvaluation: { status: valid ? "Exceptional" : "Invalid", canOverrideOccupancy: true,
+      occupancyEvaluation: { status: valid ? "Exceptional" : "Invalid", canOverrideOccupancy: true, overrideContributingRoomTypeIds: [20],
         allocations: valid ? allocations : [], errors: valid ? [] : ["CapacityExceeded"],
         units: valid ? allocations.map((unit, index) => ({ selectedRoomIndex: index, roomTypeId: 20,
           status: index === 0 ? "Exceptional" : "Normal", additionalAdultEquivalentGuests: index === 0 ? 1 : 0,

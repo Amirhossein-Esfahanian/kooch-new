@@ -9,6 +9,26 @@ namespace Kooch.Api.Tests;
 
 public sealed partial class AdminManualBookingTests
 {
+    [Theory]
+    [InlineData(2, "Normal", false)]
+    [InlineData(3, "Invalid", true)]
+    [InlineData(4, "Invalid", false)]
+    public async Task Occupancy_PreviewOnlyOffersContributorsForResolvableDeficits(int adults, string status, bool contributes)
+    {
+        await using var h = await Setup();
+        var type = (await h.DbContext.RoomTypes.FindAsync(20))!;
+        type.MaxAdults = 2; type.AllowExtraGuest = false; type.MaxExtraGuests = 0;
+        await h.DbContext.SaveChangesAsync();
+        var quote = await NegotiatedService(h).PreviewManualBookingPriceAsync(new() {
+            PropertyId = 10, RoomTypeId = 20, RoomIds = [30], RoomCount = 1,
+            Adults = adults, CheckInDate = h.CheckIn, CheckOutDate = h.CheckOut,
+            ForManualCreation = true, EvaluateOccupancyOnly = true, OccupancyGroups = []
+        }, default, h.SuperAdmin);
+        Assert.Equal(status, quote.OccupancyEvaluation!.Status);
+        Assert.Equal(contributes ? new[] { 20 } : [], quote.OccupancyEvaluation.OverrideContributingRoomTypeIds);
+        Assert.Empty(h.DbContext.Reservations);
+    }
+
     [Fact]
     public async Task Occupancy_TooFewActualAdultsReturnsPersianValidation_WithoutWrites()
     {

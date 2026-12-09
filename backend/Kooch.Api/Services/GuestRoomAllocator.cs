@@ -41,6 +41,7 @@ public sealed record ManualGuestAllocationResult(OccupancyAllocationStatus Statu
     IReadOnlyList<ManualUnitAllocationValidation> Units, IReadOnlyList<ManualAllocationError> Errors)
 {
     public IReadOnlyList<ExplicitRoomGuestAllocation> Allocations { get; init; } = [];
+    public IReadOnlyList<int> OverrideContributingRoomTypeIds { get; init; } = [];
     public bool IsValid => Status != OccupancyAllocationStatus.Invalid;
     internal static ManualGuestAllocationResult Invalid(ManualAllocationFailure reason) => new(
         OccupancyAllocationStatus.Invalid, [], [], [new(reason)]);
@@ -49,6 +50,20 @@ public sealed record ManualGuestAllocationResult(OccupancyAllocationStatus Statu
 /// <summary>Pure allocation of stay-level guests to selected room units; it does not price or reserve rooms.</summary>
 public static class GuestRoomAllocator
 {
+    // Read-only UI capability: only groups used by a feasible exceptional allocation of an actual deficit.
+    internal static IReadOnlyList<int> FindOverrideContributors(ChildOccupancyRules rules, int adults,
+        IReadOnlyList<int> ages, IReadOnlyList<GuestRoomTypeSelection> selections, bool authorized)
+    {
+        if (!authorized || ValidateManualAllocation(rules, adults, ages, selections, evaluationOnly: true).IsValid)
+            return [];
+        var probe = ValidateManualAllocation(rules, adults, ages, selections, overrideAuthorized: true,
+            evaluationOnly: true, groupOverrides: selections.Select((_, index) => new ManualRoomGroupOverride(index, null, false)).ToArray());
+        if (!probe.IsValid) return [];
+        var types = selections.SelectMany(s => Enumerable.Repeat(s.RoomTypeId, s.Quantity)).ToArray();
+        return probe.Units.Where(unit => unit.Occupancy.Status == OccupancyAllocationStatus.Exceptional)
+            .Select(unit => types[unit.SelectedRoomIndex]).Distinct().ToArray();
+    }
+
     // No API accepts overrideAuthorized; the manual server boundary resolves it from property authorization.
     internal static ManualGuestAllocationResult ValidateManualAllocation(ChildOccupancyRules rules,
         int totalAdults, IReadOnlyList<int> childAges, IReadOnlyList<GuestRoomTypeSelection> selections,
