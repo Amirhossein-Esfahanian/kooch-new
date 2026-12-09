@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 
 const koochIcons = {
   edit: "/svgs/edit.svg",
+  reset: "/svgs/repeat-3.svg",
   delete: "/svgs/trash-alt.svg",
   listl: "/svgs/list-l.svg",
   editl: "/svgs/edit-l.svg",

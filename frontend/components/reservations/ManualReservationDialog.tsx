@@ -974,11 +974,6 @@ export function ManualReservationDialog({
     setNegotiatedDraft({ key: negotiatedContext, values: { ...negotiatedValues,
       [index]: { ...previous, confirmed: false, ...patch } } });
   }
-  function toggleNegotiatedEditor(index: number, enabled: boolean) {
-    setNegotiatedEditors({ key: negotiatedContext, units: enabled ? [...new Set([...negotiatedEditorUnits, index])]
-      : negotiatedEditorUnits.filter(unit => unit !== index) });
-    if (!enabled) updateNegotiated(index, { amount: "", reason: "", confirmed: false });
-  }
   const selectionsValid = draft.roomIds.every(id => rooms.some(room => String(room.roomId) === id)) &&
     Object.entries(draft.typeQuantities).every(([id, quantity]) => /^\d+$/.test(quantity) &&
       (Number(quantity) === 0 || selectedTypeOptions.some(option => String(option.roomTypeId) === id && Number(quantity) <= option.availableCount)));
@@ -2870,7 +2865,20 @@ export function ManualReservationDialog({
                     <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{group.name} × {toPersianDigits(group.indexes.length)}</h3>
                       {group.indexes.some(index => negotiatedValues[index]?.amount) && <KoochBadge variant="muted">نرخ توافقی</KoochBadge>}
                     </div>
-                    <strong>{amountReady ? formatCurrency(group.indexes.reduce((sum, index) => sum + finalRoomAmounts[index], 0), { currencyLabel }) : "قیمت آماده نیست"}</strong>
+                    <div className="flex items-center gap-1">
+                      <strong>{amountReady ? formatCurrency(group.indexes.reduce((sum, index) => sum + finalRoomAmounts[index], 0), { currencyLabel }) : "قیمت آماده نیست"}</strong>
+                      {negotiatedEnabled && amountReady && <KoochButton type="button" size="icon" variant="ghost" disabled={submitting}
+                        aria-label={`ویرایش قیمت ${group.name}`} title={`ویرایش قیمت ${group.name}`}
+                        aria-expanded={group.indexes.some(index => negotiatedEditorUnits.includes(index))} aria-controls={`manual-price-group-${group.id}`}
+                        onClick={() => {
+                          const open = !group.indexes.some(index => negotiatedEditorUnits.includes(index));
+                          setNegotiatedEditors({ key: negotiatedContext, units: open
+                            ? [...new Set([...negotiatedEditorUnits, ...group.indexes])]
+                            : negotiatedEditorUnits.filter(index => !group.indexes.includes(index)) });
+                        }}>
+                        <KoochIcon name="edit" className="!h-4 !w-4" style={{ backgroundColor: "var(--primary)" }} />
+                      </KoochButton>}
+                    </div>
                   </div>
                   <p className={`flex items-center gap-1 text-xs ${exceptional ? "text-warning" : "text-muted-foreground"}`}>
                     {exceptional && <KoochIcon name="warning" className="!h-4 !w-4" style={{ backgroundColor: "var(--theme-warning)" }} />}
@@ -2885,8 +2893,6 @@ export function ManualReservationDialog({
                       const allocation = occupancyEvaluation?.allocations?.find(unit => unit.selectedRoomIndex === index);
                       const evaluation = occupancyEvaluation?.units.find(unit => unit.selectedRoomIndex === index);
                       const name = selectedRoomNames[index];
-                      const unitLabel = `${name} · واحد ${toPersianDigits(index + 1)}`;
-                      const editing = negotiatedEditorUnits.includes(index);
                       return <div key={index} role="group" aria-label={`واحد ${toPersianDigits(index + 1)}`}
                         className={`grid min-w-0 gap-2 rounded-lg border p-2 ${evaluation?.status === "Exceptional" ? "border-warning" : "border-border"}`}>
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -2898,37 +2904,55 @@ export function ManualReservationDialog({
                           حدود عادی: {toPersianDigits(evaluation.maxAdults)} بزرگسال پایه، {toPersianDigits(evaluation.allowExtraGuest ? evaluation.maxExtraGuests : 0)} نفر اضافه؛ {toPersianDigits(evaluation.maxChildren)} کودک.
                           {" "}کودک رایگان: {toPersianDigits(evaluation.freeChildren)}؛ با نرخ کودک: {toPersianDigits(evaluation.childRateChildren)}؛ معادل بزرگسال: {toPersianDigits(evaluation.adultEquivalentChildren)}
                         </p>}
-                        {negotiatedEnabled && roomPrices[index] && <>
-                          <KoochButton type="button" size="sm" variant="ghost" className="justify-self-start" disabled={submitting}
-                            aria-expanded={editing} aria-controls={`manual-negotiated-${index}`}
-                            onClick={() => toggleNegotiatedEditor(index, !editing)}>
-                            {editing ? "حفظ قیمت محاسبه‌شده" : `تعیین نرخ توافقی واحد ${toPersianDigits(index + 1)}`}
-                          </KoochButton>
-                          {editing && <div id={`manual-negotiated-${index}`} className="grid gap-2 sm:grid-cols-2">
-                            <KoochField label={`مبلغ نهایی توافقی — ${unitLabel}`} helperText={`قیمت محاسبه‌شده: ${formatCurrency(roomPrices[index].finalAmount, { currencyLabel })}`}
-                              error={negotiatedValues[index]?.amount && !validNegotiatedAmount(negotiatedValues[index].amount) ? "مبلغ باید مثبت و حداکثر دارای دو رقم اعشار باشد." : undefined}>
-                              <KoochAmountInput currencyLabel={currencyLabel} disabled={submitting} value={negotiatedValues[index]?.amount ?? ""}
-                                onValueChange={amount => updateNegotiated(index, { amount })} />
-                            </KoochField>
-                            {negotiatedValues[index]?.amount !== undefined && negotiatedValues[index].amount !== "" && <>
-                              <KoochField label={`دلیل نرخ توافقی — ${unitLabel}`} required>
-                                <KoochTextarea rows={2} maxLength={100} disabled={submitting} value={negotiatedValues[index].reason}
-                                  onChange={event => updateNegotiated(index, { reason: event.target.value })} />
-                              </KoochField>
-                              {negotiatedValues[index].confirmed ? <p role="status">نرخ توافقی تأیید شد.</p>
-                                : <KoochConfirmDialog title="تأیید نرخ توافقی" confirmText="تأیید مبلغ توافقی" cancelText="بازگشت" variant="warning"
-                                  description={`مبلغ نهایی ${unitLabel}: ${formatCurrency(finalRoomAmounts[index], { currencyLabel })}. این مبلغ مبنای دریافت وجه خواهد بود.`}
-                                  onConfirm={() => updateNegotiated(index, { confirmed: true })}
-                                  trigger={<KoochButton type="button" size="sm" variant="outline"
-                                    disabled={!validNegotiatedAmount(negotiatedValues[index].amount) || !negotiatedValues[index].reason.trim()}
-                                    aria-label={`تأیید نرخ توافقی ${unitLabel}`}>تأیید نرخ توافقی</KoochButton>} />}
-                            </>}
-                          </div>}
-                        </>}
                       </div>;
                     })}
                     </div>
                   </details>
+                  {negotiatedEnabled && <details className={disclosureStyles.animated}
+                    open={group.indexes.some(index => negotiatedEditorUnits.includes(index))}>
+                    <summary hidden>ویرایش قیمت {group.name}</summary>
+                    <div id={`manual-price-group-${group.id}`} aria-hidden={!group.indexes.some(index => negotiatedEditorUnits.includes(index))}
+                      inert={!group.indexes.some(index => negotiatedEditorUnits.includes(index))} className="grid gap-3 border-t border-border pt-2">
+                      {group.indexes.map(index => {
+                        if (!roomPrices[index]) return null;
+                        const unitLabel = `${selectedRoomNames[index]} · واحد ${toPersianDigits(index + 1)}`;
+                        const adjustment = negotiatedValues[index];
+                        const adjusted = Boolean(adjustment?.amount);
+                        return <div key={index} role="group" aria-label={`قیمت واحد ${toPersianDigits(index + 1)}`} className="grid gap-2 sm:grid-cols-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
+                            <span className="text-xs font-semibold">{group.indexes.length > 1 ? `واحد ${toPersianDigits(index + 1)} · ` : ""}{adjusted ? "نرخ توافقی" : "قیمت محاسبه‌شده"}</span>
+                            <KoochButton type="button" size="sm" variant="ghost" disabled={submitting || !adjusted}
+                              aria-label={`بازگردانی قیمت ${unitLabel}`} onClick={() => {
+                                const values = { ...negotiatedValues };
+                                delete values[index];
+                                setNegotiatedDraft({ key: negotiatedContext, values });
+                              }}>
+                              <KoochIcon name="reset" className="!h-4 !w-4" />بازگردانی قیمت
+                            </KoochButton>
+                          </div>
+                          <KoochField label="مبلغ توافقی" helperText={`قیمت محاسبه‌شده: ${formatCurrency(roomPrices[index].finalAmount, { currencyLabel })}`}
+                            error={adjustment?.amount && !validNegotiatedAmount(adjustment.amount) ? "مبلغ باید مثبت و حداکثر دارای دو رقم اعشار باشد." : undefined}>
+                            <KoochAmountInput currencyLabel={currencyLabel} disabled={submitting}
+                              value={adjustment?.amount ?? String(roomPrices[index].finalAmount)}
+                              onValueChange={amount => updateNegotiated(index, { amount })} />
+                          </KoochField>
+                          {adjusted && <>
+                            <KoochField label={`دلیل نرخ توافقی — ${unitLabel}`} required>
+                              <KoochTextarea rows={2} maxLength={100} disabled={submitting} value={adjustment.reason}
+                                onChange={event => updateNegotiated(index, { reason: event.target.value })} />
+                            </KoochField>
+                            {adjustment.confirmed ? <p role="status">نرخ توافقی تأیید شد.</p>
+                              : <KoochConfirmDialog title="تأیید نرخ توافقی" confirmText="تأیید مبلغ توافقی" cancelText="بازگشت" variant="warning"
+                                description={`مبلغ نهایی ${unitLabel}: ${formatCurrency(finalRoomAmounts[index], { currencyLabel })}. این مبلغ مبنای دریافت وجه خواهد بود.`}
+                                onConfirm={() => updateNegotiated(index, { confirmed: true })}
+                                trigger={<KoochButton type="button" size="sm" variant="outline"
+                                  disabled={!validNegotiatedAmount(adjustment.amount) || !adjustment.reason.trim()}
+                                  aria-label={`تأیید نرخ توافقی ${unitLabel}`}>تأیید نرخ توافقی</KoochButton>} />}
+                          </>}
+                        </div>;
+                      })}
+                    </div>
+                  </details>}
                 </li>;
               })}
             </ul>
