@@ -109,17 +109,23 @@ it.each(["priced", "zero", "missing"])("shows the exceptional surcharge as a sub
       finalAmount: tariff === "priced" ? 800 : 600,
       roomPrices: result.roomPrices.map((price: { finalAmount: number }, index: number) => ({ ...price,
         finalAmount: tariff === "priced" && index === 0 ? 400 : price.finalAmount })),
-      pricingWarnings: tariff === "missing" ? [{ code: "MissingExceptionalGuestTariff", roomTypeId: 20,
-        dates: ["2035-02-01", "2035-02-02"], selectedRoomIndex: 0 }] : undefined };
+      pricingWarnings: tariff === "missing" ? [0, 0, 1].map(selectedRoomIndex => ({ code: "MissingExceptionalGuestTariff", roomTypeId: 20,
+        dates: ["2035-02-01", "2035-02-02"], selectedRoomIndex })) : undefined };
   });
   await openStay();
   await selectRooms();
   const surcharge = await screen.findByText(/سهم استثنای ظرفیت از هزینه نفر اضافه:/);
   expect(surcharge.textContent).toContain(tariff === "priced" ? "۱۰۰ تومان" : "۰ تومان");
   const warning = /تعرفهٔ نفر اضافهٔ اقامتگاه ثبت نشده است/;
-  if (tariff === "missing") expect(screen.getByText(warning).textContent).toContain("واحد ۱");
+  if (tariff === "missing") {
+    expect(screen.getAllByText(warning)).toHaveLength(1);
+    expect(screen.getByText(warning).textContent).toContain("واحدهای ۱، ۲");
+  }
   else expect(screen.queryByText(warning)).toBeNull();
   await openReview();
+  expect(screen.getByRole("region", { name: "مهمان و اقامت" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "قیمت و تخصیص اتاق‌ها" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "تنظیمات رزرو" })).toBeTruthy();
   expect(screen.getByText(/سهم استثنای ظرفیت از هزینه نفر اضافه:/)).toBeTruthy();
   expect(Boolean(screen.queryByText(warning))).toBe(tariff === "missing");
   expect(mocks.api.mock.calls.some(([path]) => path === "/admin/reservations")).toBe(false);
@@ -208,6 +214,11 @@ it.each(["TypeBasedInventory", "NamedRooms"])("keeps occupancy colors and order 
   const available = await screen.findByRole("region", { name: "اتاق‌های موجود" });
   const statuses = () => [...available.querySelectorAll("[data-room-eligibility]")].map(node => node.getAttribute("data-room-eligibility"));
   expect(statuses()).toEqual(["Normal", "Exceptional", "Invalid"]);
+  for (const [status, token] of [["Normal", "--theme-success"], ["Exceptional", "--theme-warning"], ["Invalid", "--destructive"]]) {
+    const icon = available.querySelector<HTMLElement>(`[data-room-eligibility="${status}"] [role="img"]`);
+    expect(icon?.style.backgroundColor).toBe(`var(${token})`);
+    expect(icon?.style.mask).toContain("/svgs/");
+  }
   fireEvent.click(within(available).getByRole("button", { name: mode === "NamedRooms" ? "مناسب" : "افزایش تعداد مناسب" }));
   await waitFor(() => expect(mocks.api.mock.calls.filter(([path]) => path.includes("available-rooms"))).toHaveLength(2));
   await waitFor(() => expect(statuses()).toEqual(["Normal", "Exceptional", "Invalid"]));
@@ -490,6 +501,11 @@ it.each(["price", "currency", "allocation"])("requires renewed review instead of
 
 it("uses one order exception reason and confirmations only for actual exceptional units, without double counting", async () => {
   await openSharedExceptionReview();
+  for (const name of [/هماهنگی مالک و مهمان برای/, /قانونی و ایمن بودن/]) {
+    const label = screen.getByRole("checkbox", { name }).closest("label");
+    expect(label?.querySelector(".text-destructive")?.textContent).toBe("*");
+  }
+  expect(screen.getByLabelText(/دلیل استثنای/).classList.contains("!min-h-16")).toBe(true);
   expect(screen.getAllByLabelText(/دلیل استثنای/)).toHaveLength(1);
   expect(screen.getAllByRole("checkbox", { name: /هماهنگی مالک و مهمان برای/ })).toHaveLength(1);
   expect(screen.getAllByRole("checkbox", { name: /قانونی و ایمن بودن/ })).toHaveLength(1);

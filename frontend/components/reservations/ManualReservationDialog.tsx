@@ -776,7 +776,7 @@ export function ManualReservationDialog({
     return <div className="shrink-0" data-room-eligibility={status}><KoochInfoHint openOnHoverFocus floating popoverRole="tooltip"
       ariaLabel={`وضعیت تخصیص ${option?.name ?? "اتاق"}: ${label}`} triggerClassName={color}
       content={eligibilityMessage(option)} icon={<KoochIcon name={status === "Normal" ? "success" : status === "Undetermined" ? "info" : "warning"}
-        className="!h-4 !w-4" aria-label={label} />} /></div>;
+        className="!h-4 !w-4" style={{ backgroundColor: `var(${status === "Normal" ? "--theme-success" : status === "Exceptional" ? "--theme-warning" : status === "Invalid" ? "--destructive" : "--muted-foreground"})` }} aria-label={label} />} /></div>;
   }
   const selectedTypeIdsKey = [...new Set([
     ...draft.roomIds.map(id => selectableRooms.find(room => String(room.roomId) === id)?.roomTypeId),
@@ -963,7 +963,7 @@ export function ManualReservationDialog({
           onChange={event => updateOccupancyGroup(roomTypeId, event.target.checked)} />اختصاص نفر اضافه بر ظرفیت اتاق
       </label>}
       {occupancyEvaluation && (exceptional || invalid) && <p className={`flex items-center gap-1 text-xs ${exceptional ? "text-warning" : "text-destructive"}`}>
-        {(exceptional || invalid) && <KoochIcon name="warning" className="!h-4 !w-4" />}
+        {(exceptional || invalid) && <KoochIcon name="warning" className="!h-4 !w-4" style={{ backgroundColor: exceptional ? "var(--theme-warning)" : "var(--destructive)" }} />}
         {exceptional ? `${exceptionalCount == null ? "نامشخص" : toPersianDigits(exceptionalCount)} مهمان استثنایی؛ هزینه: ${surcharge == null ? "—" : formatCurrency(surcharge, { currencyLabel: previewCurrencyLabel })}`
           : invalid ? "تخصیص این نوع اتاق نامعتبر است." : "تخصیص عادی"}
       </p>}
@@ -2089,11 +2089,13 @@ export function ManualReservationDialog({
     {displayedPreview.exceptionalGuestAmount != null && <p className="text-xs text-muted-foreground">
       سهم استثنای ظرفیت از هزینه نفر اضافه: {formatCurrency(displayedPreview.exceptionalGuestAmount, { currencyLabel: previewCurrencyLabel })}
     </p>}
-    {displayedPreview.pricingWarnings?.filter(warning => warning.code === "MissingExceptionalGuestTariff").map((warning, index) =>
-      <p key={index} role="status" className="text-sm text-warning">
-        {warning.selectedRoomIndex != null ? `واحد ${toPersianDigits(warning.selectedRoomIndex + 1)}: ` : ""}
-        تعرفهٔ نفر اضافهٔ اقامتگاه ثبت نشده است؛ هزینهٔ استثنای ظرفیت در قیمت منظور نشده است.
-      </p>)}
+    {displayedPreview.pricingWarnings?.some(warning => warning.code === "MissingExceptionalGuestTariff") &&
+      <p role="status" className="flex items-start gap-1.5 rounded-lg border border-warning bg-[var(--theme-warning-soft)] p-2 text-xs text-warning">
+        <KoochIcon name="warning" className="!h-4 !w-4" style={{ backgroundColor: "var(--theme-warning)" }} />
+        <span>تعرفهٔ نفر اضافهٔ اقامتگاه ثبت نشده است؛ هزینهٔ استثنا برای واحدهای {Array.from(new Set(displayedPreview.pricingWarnings
+          .filter(warning => warning.code === "MissingExceptionalGuestTariff" && warning.selectedRoomIndex != null)
+          .map(warning => toPersianDigits(warning.selectedRoomIndex! + 1)))).join("، ") || "مربوط"} محاسبه نشده است.</span>
+      </p>}
   </>;
   const priceSummary = showRooms && <KoochCard className="grid min-w-0 gap-3" padding="sm" variant="elevated">
     <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-3">
@@ -2842,9 +2844,10 @@ export function ManualReservationDialog({
           )}
 
           {isWizard && wizardStep === 3 && <section aria-label="خلاصه سفارش دستی" className="grid gap-3">
-            {exceptionalPricingDetails}
             {occupancyEnabled && pricePreviewLoading && <p role="status" className="text-sm text-muted-foreground">در حال بازبینی تخصیص و قیمت…</p>}
             {occupancyEnabled && pricePreviewError && <KoochAlert title="ارزیابی تخصیص و قیمت انجام نشد" variant="destructive">{pricePreviewError}</KoochAlert>}
+            <section aria-label="مهمان و اقامت" className="grid gap-2 rounded-lg border border-border p-3">
+            <h3 className="text-sm font-semibold">مهمان و اقامت</h3>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
               <div><dt className="text-xs text-muted-foreground">اقامتگاه</dt><dd className="break-words font-semibold">{properties.find(property => property.id === selectedPropertyId)?.name}</dd></div>
               <div><dt className="text-xs text-muted-foreground">مهمان</dt><dd className="break-words">{selectedGuest ? guestName(selectedGuest) : draft.guestSearch}</dd></div>
@@ -2853,6 +2856,10 @@ export function ManualReservationDialog({
               <div><dt className="text-xs text-muted-foreground">خروج</dt><dd><time dateTime={draft.checkOutDate}>{displayDateParts(draft.checkOutDate, "jalali").date}</time></dd></div>
               <div><dt className="text-xs text-muted-foreground">اتاق‌ها</dt><dd>{toPersianDigits(selectedRoomCount)} واحد</dd></div>
             </dl>
+            </section>
+            <section aria-label="قیمت و تخصیص اتاق‌ها" className="grid gap-2 rounded-lg border border-border p-3">
+            <h3 className="text-sm font-semibold">قیمت و تخصیص اتاق‌ها</h3>
+            {exceptionalPricingDetails}
             <ul aria-label="قیمت اتاق‌های انتخاب‌شده" className="divide-y divide-border">
               {reviewRoomGroups.map(group => {
                 const units = occupancyEvaluation?.units.filter(unit => unit.roomTypeId === group.id) ?? [];
@@ -2866,7 +2873,7 @@ export function ManualReservationDialog({
                     <strong>{amountReady ? formatCurrency(group.indexes.reduce((sum, index) => sum + finalRoomAmounts[index], 0), { currencyLabel }) : "قیمت آماده نیست"}</strong>
                   </div>
                   <p className={`flex items-center gap-1 text-xs ${exceptional ? "text-warning" : "text-muted-foreground"}`}>
-                    {exceptional && <KoochIcon name="warning" className="!h-4 !w-4" />}
+                    {exceptional && <KoochIcon name="warning" className="!h-4 !w-4" style={{ backgroundColor: "var(--theme-warning)" }} />}
                     {exceptional ? "دارای تخصیص استثنایی؛ نیازمند تأیید مشترک سفارش" : "تخصیص عادی مهمانان"}
                   </p>
                   <details className={disclosureStyles.animated}>
@@ -2925,18 +2932,21 @@ export function ManualReservationDialog({
                 </li>;
               })}
             </ul>
+            </section>
             {exceptionalUnits.length > 0 && <fieldset className="grid gap-2 rounded-lg border border-warning p-3" disabled={submitting}>
               <legend className="px-1 text-sm font-semibold text-warning">تأیید استثنای ظرفیت سفارش</legend>
               <p className="text-xs text-muted-foreground">این دلیل و تأییدها فقط برای واحدهای دارای تخصیص استثنایی ثبت می‌شوند.</p>
               <KoochField label="دلیل استثنای ظرفیت سفارش" required>
-                <KoochTextarea rows={2} maxLength={100} value={sharedOccupancyConsent.reason}
+                <KoochTextarea rows={2} className="!min-h-16" maxLength={100} value={sharedOccupancyConsent.reason}
                   onChange={event => updateOccupancyConsent({ reason: event.target.value })} />
               </KoochField>
               <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={sharedOccupancyConsent.coordinated}
-                onChange={event => updateOccupancyConsent({ coordinated: event.target.checked })} />هماهنگی مالک و مهمان برای تخصیص استثنایی سفارش انجام شده است.</label>
+                onChange={event => updateOccupancyConsent({ coordinated: event.target.checked })} /><span>هماهنگی مالک و مهمان برای تخصیص استثنایی سفارش انجام شده است.<span aria-hidden="true" className="mr-1 text-destructive">*</span></span></label>
               <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={sharedOccupancyConsent.safe}
-                onChange={event => updateOccupancyConsent({ safe: event.target.checked })} />قانونی و ایمن بودن اقامت در واحدهای استثنایی را تأیید می‌کنم.</label>
+                onChange={event => updateOccupancyConsent({ safe: event.target.checked })} /><span>قانونی و ایمن بودن اقامت در واحدهای استثنایی را تأیید می‌کنم.<span aria-hidden="true" className="mr-1 text-destructive">*</span></span></label>
             </fieldset>}
+            <section aria-label="تنظیمات رزرو" className="grid gap-2 rounded-lg border border-border p-3">
+            <h3 className="text-sm font-semibold">تنظیمات رزرو</h3>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid content-start gap-1">
                 <KoochField label="شرایط لغو" error={policiesError || undefined}>
@@ -2957,7 +2967,8 @@ export function ManualReservationDialog({
               <KoochField label="یادداشت داخلی"><KoochTextarea rows={2} value={draft.notes} disabled={submitting}
                 onChange={event => updateDraft("notes", event.target.value)} /></KoochField>
             </div>
-            <fieldset className="grid gap-2" disabled={submitting} aria-labelledby="manual-mode-label">
+            </section>
+            <fieldset className="grid gap-2 border-t border-border pt-3" disabled={submitting} aria-labelledby="manual-mode-label">
               <div className="flex items-center gap-2 text-sm font-semibold"><span id="manual-mode-label">نحوه ثبت رزرو</span>
                 <KoochInfoHint ariaLabel="توضیح نحوه ثبت رزرو" floating content={<div className="grid gap-2">
                   <p>ثبت بدون دریافت وجه فقط سفارش و رزروهای آن را ایجاد می‌کند؛ رسید یا پرداختی ثبت نمی‌شود و رزروها تأیید نشده‌اند. آماده‌سازی برای پرداخت، اقدام جداگانه‌ای است. رزروهای درخواستی در انتظار تأیید می‌مانند.</p>
