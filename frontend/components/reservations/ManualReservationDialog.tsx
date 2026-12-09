@@ -203,6 +203,7 @@ type ManualRoomTypeOption = {
   maxExtraGuests?: number | null;
   bookingMode: "Instant" | "OnRequest";
   rooms: AvailableRoomApiResponse[];
+  eligibility?: { status: "Normal" | "Exceptional" | "Undetermined" | "Invalid"; reasons: string[] };
 };
 type ManualAvailability = {
   options: ManualRoomTypeOption[];
@@ -605,6 +606,10 @@ export function ManualReservationDialog({
   const pricePreviewRequestId = useRef(0);
   const availabilityAbortRef = useRef<AbortController | null>(null);
   const availabilityRequestId = useRef(0);
+  const eligibilityRequestKey = useRef("");
+  const [eligibilityResultKey, setEligibilityResultKey] = useState("");
+  const [eligibilityRefreshing, setEligibilityRefreshing] = useState(false);
+  const [eligibilityError, setEligibilityError] = useState("");
   const rulesAbortRef = useRef<AbortController | null>(null);
   const pricePreviewAbortRef = useRef<AbortController | null>(null);
   const guestSearchAbortRef = useRef<AbortController | null>(null);
@@ -726,6 +731,43 @@ export function ManualReservationDialog({
   const selectedRoomCount = draft.roomIds.length + typeSelections.reduce((sum, selection) => sum + selection.quantity, 0);
 
   const requestedRoomCount = toPositiveInt(draft.requestedRooms, 1);
+  const eligibilityCriteriaKey = JSON.stringify([draft.propertyId, draft.checkInDate, draft.checkOutDate,
+    draft.guestType, draft.adults, draft.children, draft.childAges, requestedRoomCount,
+    [...draft.roomIds].sort(), Object.entries(draft.typeQuantities).filter(([, quantity]) => Number(quantity) > 0)
+      .sort(([a], [b]) => Number(a) - Number(b))]);
+  const eligibilityCriteriaRef = useRef(eligibilityCriteriaKey);
+  eligibilityCriteriaRef.current = eligibilityCriteriaKey;
+  const eligibilityCurrent = eligibilityResultKey === eligibilityCriteriaKey;
+  function optionEligibility(option?: ManualRoomTypeOption) {
+    return eligibilityCurrent ? option?.eligibility?.status ?? "Undetermined" : "Undetermined";
+  }
+  const eligibilityRank = { Normal: 0, Exceptional: 1, Undetermined: 2, Invalid: 3 };
+  const sortedTypeOptions = manualOptions.filter(option => option.inventoryMode === "TypeBasedInventory")
+    .map((option, index) => ({ option, index })).sort((a, b) =>
+      eligibilityRank[a.option.eligibility?.status ?? "Undetermined"] - eligibilityRank[b.option.eligibility?.status ?? "Undetermined"] || a.index - b.index)
+    .map(({ option }) => option);
+  function eligibilityMessage(option?: ManualRoomTypeOption) {
+    const status = optionEligibility(option);
+    if (status === "Normal") return requestedRoomCount > 1 ? "در ترکیب مناسب قابل تخصیص است." : "ظرفیت عادی مناسب است.";
+    if (status === "Exceptional") return "امکان تخصیص استثنایی؛ انتخاب صریح و تأیید لازم است.";
+    if (status === "Invalid") {
+      if (option?.eligibility?.reasons.includes("OverridePermissionRequired")) return "نیازمند مجوز استثنای ظرفیت است.";
+      if (option?.eligibility?.reasons.includes("RequestedRoomCountExceeded")) return "ابتدا یکی از انتخاب‌های فعلی را حذف کنید.";
+      if (option?.eligibility?.reasons.includes("ActualAdultRequiredPerUnit")) return "برای هر اتاق حداقل یک بزرگسال لازم است.";
+      return "با معیارها و انتخاب فعلی قابل تخصیص نیست.";
+    }
+    return "تناسب ترکیب هنوز قطعی نیست؛ امکان انتخاب و بررسی وجود دارد.";
+  }
+  function eligibilityNotice(option?: ManualRoomTypeOption) {
+    const status = optionEligibility(option);
+    const color = status === "Exceptional" ? "text-warning" : status === "Invalid" ? "text-destructive"
+      : status === "Normal" ? "text-[var(--theme-success)]" : "text-muted-foreground";
+    return <span className={`flex items-start gap-1 text-xs leading-5 ${color}`} data-room-eligibility={status}>
+      <KoochIcon name={status === "Normal" ? "success" : status === "Undetermined" ? "info" : "warning"}
+        className="!h-4 !w-4" aria-label={status === "Normal" ? "تخصیص عادی" : status === "Exceptional" ? "تخصیص استثنایی" : status === "Invalid" ? "تخصیص نامعتبر" : "تخصیص نامشخص"} />
+      {eligibilityMessage(option)}
+    </span>;
+  }
   const selectedTypeIdsKey = [...new Set([
     ...draft.roomIds.map(id => selectableRooms.find(room => String(room.roomId) === id)?.roomTypeId),
     ...typeSelections.map(selection => selection.roomTypeId),
@@ -881,7 +923,7 @@ export function ManualReservationDialog({
     if (reviewUnits.findIndex(unit => unit.roomTypeId === roomTypeId) !== indices[0]) return null;
     const units = occupancyEvaluation?.units.filter(unit => unit.roomTypeId === roomTypeId) ?? [];
     const exceptional = units.some(unit => unit.status === "Exceptional");
-    const invalid = occupancyEvaluation?.status === "Invalid";
+    const invalid = units.some(unit => unit.status === "Invalid");
     const value = occupancyGroups[roomTypeId];
     const exceptionalCount = units.every(unit => unit.additionalAdultEquivalentGuests != null)
       ? units.reduce((sum, unit) => sum + unit.additionalAdultEquivalentGuests!, 0) : null;
@@ -899,7 +941,7 @@ export function ManualReservationDialog({
       {occupancyEvaluation && <p className={`flex items-center gap-1 text-xs ${exceptional ? "text-warning" : invalid ? "text-destructive" : "text-muted-foreground"}`}>
         {(exceptional || invalid) && <KoochIcon name="warning" className="!h-4 !w-4" />}
         {exceptional ? `${exceptionalCount == null ? "نامشخص" : toPersianDigits(exceptionalCount)} مهمان استثنایی؛ هزینه: ${surcharge == null ? "—" : formatCurrency(surcharge, { currencyLabel: previewCurrencyLabel })}`
-          : invalid ? "ترکیب انتخاب‌شده با ظرفیت مهمانان سازگار نیست." : "تخصیص عادی"}
+          : invalid ? "تخصیص این نوع اتاق نامعتبر است." : "تخصیص عادی"}
       </p>}
     </div>;
   }
@@ -940,6 +982,10 @@ export function ManualReservationDialog({
   }
 
   function invalidateWizardAvailability() {
+    eligibilityRequestKey.current = "";
+    setEligibilityResultKey("");
+    setEligibilityRefreshing(false);
+    setEligibilityError("");
     availabilityRequestId.current += 1;
     availabilityAbortRef.current?.abort();
     rulesAbortRef.current?.abort();
@@ -959,10 +1005,14 @@ export function ManualReservationDialog({
     setPricePreviewError("");
   }
 
-  async function checkWizardAvailability() {
-    if (!isWizard || !dialogOpen || !stayInputsValid || loadingRooms) return;
-    invalidateWizardAvailability();
-    const requestId = availabilityRequestId.current;
+  async function checkWizardAvailability(refresh = false) {
+    if (!isWizard || !dialogOpen || !stayInputsValid || (!refresh && loadingRooms)) return;
+    const requestKey = eligibilityCriteriaKey;
+    if (eligibilityRequestKey.current === requestKey) return;
+    if (!refresh) invalidateWizardAvailability();
+    availabilityAbortRef.current?.abort();
+    const requestId = ++availabilityRequestId.current;
+    eligibilityRequestKey.current = requestKey;
     const controller = new AbortController();
     availabilityAbortRef.current = controller;
     const params = new URLSearchParams({
@@ -971,14 +1021,24 @@ export function ManualReservationDialog({
       checkOutDate: draft.checkOutDate,
       forCreation: "true",
       guestType: draft.guestType,
+      adults: String(toPositiveInt(draft.adults, 1)),
+      children: String(toNonNegativeInt(draft.children)),
+      requestedRoomCount: String(requestedRoomCount),
     });
-    setLoadingRooms(true);
+    childAgesPayload(draft.childAges, toNonNegativeInt(draft.children)).forEach(age => params.append("childAges", String(age)));
+    draft.roomIds.forEach(id => params.append("roomIds", id));
+    Object.entries(draft.typeQuantities).filter(([, quantity]) => Number(quantity) > 0).forEach(([id, quantity], index) => {
+      params.set(`roomTypeSelections[${index}].roomTypeId`, id);
+      params.set(`roomTypeSelections[${index}].quantity`, quantity);
+    });
+    if (refresh) setEligibilityRefreshing(true); else setLoadingRooms(true);
+    setEligibilityError("");
     try {
       const response = await apiRequest<ManualAvailability>(
         `/admin/reservations/available-rooms?${params.toString()}`,
         { signal: controller.signal },
       );
-      if (controller.signal.aborted || availabilityRequestId.current !== requestId) return;
+      if (controller.signal.aborted || availabilityRequestId.current !== requestId || eligibilityCriteriaRef.current !== requestKey) return;
       if (!Array.isArray(response.options) || !Array.isArray(response.excluded))
         throw new Error("پاسخ فهرست اتاق‌ها معتبر نیست؛ دوباره تلاش کنید.");
       const items = response.options.flatMap(option => option.rooms);
@@ -986,11 +1046,12 @@ export function ManualReservationDialog({
         .filter((room): room is AvailableRoomResponse => room !== null);
       if (availableRooms.length !== items.length)
         throw new Error("پاسخ فهرست اتاق‌ها معتبر نیست؛ دوباره تلاش کنید.");
-      setRooms(availableRooms);
+      setRooms(current => JSON.stringify(current) === JSON.stringify(availableRooms) ? current : availableRooms);
       setManualOptions(response.options);
+      setEligibilityResultKey(requestKey);
       setExcludedOptions(response.excluded);
       setAvailabilityLoaded(true);
-      setDraft(current => {
+      if (!refresh) setDraft(current => {
         const roomIds = current.roomIds.filter(id => availableRooms.some(room => String(room.roomId) === id));
         const typeQuantities = Object.fromEntries(response.options.filter(option => option.inventoryMode === "TypeBasedInventory")
           .map(option => [option.roomTypeId, String(Math.min(toNonNegativeInt(current.typeQuantities[option.roomTypeId] ?? "0"), option.availableCount))]));
@@ -998,14 +1059,35 @@ export function ManualReservationDialog({
           ?? Object.keys(typeQuantities).find(id => Number(typeQuantities[id]) > 0) ?? "";
         return { ...current, roomIds, roomTypeId, typeQuantities };
       });
-      if (response.options.length > 0) goToStep(2);
+      if (!refresh && response.options.length > 0) goToStep(2);
     } catch (caught) {
-      if (controller.signal.aborted || availabilityRequestId.current !== requestId) return;
-      setAvailabilityError(caught instanceof Error ? caught.message : "دریافت اتاق‌ها انجام نشد.");
+      if (controller.signal.aborted || availabilityRequestId.current !== requestId || eligibilityCriteriaRef.current !== requestKey) return;
+      if (refresh) { setEligibilityResultKey(""); setEligibilityError("ارزیابی گزینه‌ها انجام نشد؛ دوباره تلاش کنید."); }
+      else setAvailabilityError(caught instanceof Error ? caught.message : "دریافت اتاق‌ها انجام نشد.");
     } finally {
-      if (availabilityRequestId.current === requestId) setLoadingRooms(false);
+      if (availabilityRequestId.current === requestId) {
+        eligibilityRequestKey.current = "";
+        setLoadingRooms(false); setEligibilityRefreshing(false);
+      }
     }
   }
+
+  useEffect(() => {
+    if (!isWizard || !dialogOpen || wizardStep !== 2 || !availabilityLoaded ||
+        eligibilityResultKey === eligibilityCriteriaKey) return;
+    const timer = window.setTimeout(() => { void checkWizardAvailability(true); }, 150);
+    return () => {
+      window.clearTimeout(timer);
+      if (eligibilityRequestKey.current === eligibilityCriteriaKey) {
+        availabilityRequestId.current++;
+        availabilityAbortRef.current?.abort();
+        eligibilityRequestKey.current = "";
+        setEligibilityRefreshing(false);
+      }
+    };
+    // The serialized key includes every request input, but excludes search text and presentation state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isWizard, dialogOpen, wizardStep, availabilityLoaded, eligibilityCriteriaKey]);
 
   useEffect(() => () => {
     availabilityRequestId.current += 1;
@@ -1056,6 +1138,12 @@ export function ManualReservationDialog({
         })),
     [selectableRooms],
   );
+  const sortedNamedOptions = roomOptions.map((option, index) => {
+    const typeId = rooms.find(room => String(room.roomId) === String(option.value))?.roomTypeId;
+    const type = manualOptions.find(item => item.roomTypeId === typeId);
+    return { option, type, index };
+  }).sort((a, b) => eligibilityRank[a.type?.eligibility?.status ?? "Undetermined"] -
+    eligibilityRank[b.type?.eligibility?.status ?? "Undetermined"] || a.index - b.index);
   const stayDateField = showStay && <KoochField
     className={`md:col-span-2 ${isWizard ? styles.stayDates : ""}`}
     label="بازه اقامت"
@@ -2379,7 +2467,7 @@ export function ManualReservationDialog({
                       <KoochMultiSelect
                         id="manual-room-types"
                         inline
-                        options={manualOptions.filter(option => option.inventoryMode === "TypeBasedInventory").map(option => {
+                        options={sortedTypeOptions.map(option => {
                           return { value: String(option.roomTypeId), label: option.name, searchText: option.name,
                             description: <span className="flex flex-wrap gap-x-3 gap-y-1">
                               <span>ظرفیت پایه: {option.baseCapacity != null ? `${toPersianDigits(option.baseCapacity)} نفر` : "نامشخص"}</span>
@@ -2387,7 +2475,7 @@ export function ManualReservationDialog({
                               <span>{toPersianDigits(option.availableCount)} واحد موجود</span>
                             </span>,
                             disabled: !selectedTypeOptions.some(selected => selected.roomTypeId === option.roomTypeId) &&
-                              (option.availableCount <= 0 || selectedRoomCount >= requestedRoomCount),
+                              (option.availableCount <= 0 || selectedRoomCount >= requestedRoomCount || optionEligibility(option) === "Invalid"),
                           };
                         })}
                         value={selectedTypeOptions.map(option => String(option.roomTypeId))}
@@ -2408,12 +2496,11 @@ export function ManualReservationDialog({
                         renderInlineOption={item => {
                       const option = manualOptions.find(option => String(option.roomTypeId) === String(item.value))!;
                       const quantity = toNonNegativeInt(draft.typeQuantities[option.roomTypeId] ?? "0");
-                      const exceptional = occupancyEvaluation?.units.some(unit => unit.roomTypeId === option.roomTypeId && unit.status === "Exceptional");
-                      return <div className={`${styles.roomOption} ${exceptional ? "rounded-lg border border-warning p-2" : ""}`}>
+                      return <div className={styles.roomOption} data-eligibility={optionEligibility(option)}>
                         <div className="grid min-w-0 gap-1">
                           <p className="break-words text-sm font-semibold text-foreground">{option.name}</p>
                           <div className="grid gap-0.5 text-xs text-muted-foreground">{item.description}</div>
-                          {exceptional && <span className="flex items-center gap-1 text-xs text-warning"><KoochIcon name="warning" className="!h-4 !w-4" />تخصیص استثنایی؛ نیازمند تأیید</span>}
+                          {eligibilityNotice(option)}
                         </div>
                         <div role="group" aria-label={`انتخاب ${option.name}`} className="flex shrink-0 items-center gap-2" dir="ltr">
                           {quantity > 0 && <>
@@ -2428,7 +2515,7 @@ export function ManualReservationDialog({
                               className="min-w-6 text-center text-sm font-semibold tabular-nums">{toPersianDigits(quantity)}</output>
                           </>}
                           <KoochButton type="button" size="icon" variant="outline" data-room-increase aria-label={`افزایش تعداد ${option.name}`}
-                            disabled={!availabilityLoaded || loadingRooms || quantity >= option.availableCount || selectedRoomCount >= requestedRoomCount}
+                            disabled={!availabilityLoaded || loadingRooms || quantity >= option.availableCount || selectedRoomCount >= requestedRoomCount || optionEligibility(option) === "Invalid"}
                             onClick={() => updateTypeSelection(String(option.roomTypeId), String(quantity + 1))}>
                             <span aria-hidden="true">+</span>
                           </KoochButton>
@@ -2440,8 +2527,21 @@ export function ManualReservationDialog({
                     {rooms.length > 0 && <KoochField label="اتاق" required>
                       <KoochMultiSelect inline id="manual-named-rooms"
                         disabled={!selectedPropertyId || loadingRooms || Boolean(availabilityError) || !availabilityLoaded}
-                        options={roomOptions.map(option => ({ ...option,
-                          disabled: !draft.roomIds.includes(String(option.value)) && selectedRoomCount >= requestedRoomCount }))}
+                        options={sortedNamedOptions.map(({ option, type }) => ({ ...option,
+                          disabled: !draft.roomIds.includes(String(option.value)) &&
+                            (selectedRoomCount >= requestedRoomCount || optionEligibility(type) === "Invalid") }))}
+                        renderInlineOption={(item, checked) => {
+                          const type = sortedNamedOptions.find(({ option }) => String(option.value) === String(item.value))?.type;
+                          return <div className={styles.roomOption} data-eligibility={optionEligibility(type)}>
+                            <KoochButton type="button" variant="ghost" className="h-auto w-full whitespace-normal text-start"
+                              aria-label={String(item.label)} aria-pressed={checked} disabled={item.disabled}
+                              onClick={() => updateSelectedRooms(checked ? draft.roomIds.filter(id => id !== String(item.value))
+                                : [...draft.roomIds, String(item.value)])}>
+                              <span className="grid min-w-0 flex-1 gap-1"><span>{item.label}</span>{item.description}{eligibilityNotice(type)}</span>
+                              <span aria-hidden="true">{checked ? "✓" : "+"}</span>
+                            </KoochButton>
+                          </div>;
+                        }}
                         value={draft.roomIds} onChange={value => updateSelectedRooms(value.map(String))}
                         placeholder="انتخاب اتاق‌ها" searchPlaceholder="جستجوی اتاق..." emptyText="اتاقی با این جستجو پیدا نشد." />
                     </KoochField>}
@@ -2473,6 +2573,10 @@ export function ManualReservationDialog({
                       </div>)}
                     </section>
                   </div>
+                  {eligibilityRefreshing && <p role="status" className="text-xs text-muted-foreground">در حال ارزیابی گزینه‌های اتاق…</p>}
+                  {eligibilityError && <div role="alert" className="flex items-center gap-2 text-sm text-destructive">{eligibilityError}
+                    <KoochButton type="button" variant="ghost" onClick={() => void checkWizardAvailability(true)}>تلاش دوباره برای ارزیابی</KoochButton></div>}
+                  {occupancyEvaluation?.status === "Invalid" && <p role="alert" className="text-sm text-destructive">ترکیب انتخاب‌شده با ظرفیت مهمانان سازگار نیست.</p>}
                   {priceSummary}
                   </>}
                   {!isEditMode && !isWizard && <>

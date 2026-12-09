@@ -192,6 +192,83 @@ function enableNegotiatedUnit(index: number) {
   fireEvent.click(screen.getByRole("button", { name: `تعیین نرخ توافقی واحد ${["۱", "۲", "۳"][index]}` }));
 }
 
+it.each(["TypeBasedInventory", "NamedRooms"])("renders server option eligibility before selection with stable ordering and removal (%s)", async mode => {
+  const original = mocks.api.getMockImplementation()!;
+  const rows = [
+    [20, "نامعتبر", "Invalid"], [21, "نامشخص", "Undetermined"], [22, "استثنایی", "Exceptional"],
+    [23, "عادی اول", "Normal"], [24, "عادی دوم", "Normal"],
+  ] as const;
+  mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (!path.includes("available-rooms")) return original(path, init);
+    const params = new URL(path, "http://test").searchParams;
+    const selected = params.has("roomIds") || params.has("roomTypeSelections[0].roomTypeId");
+    return { options: rows.map(([id, name, status]) => ({ roomTypeId: id, name, inventoryMode: mode,
+      baseCapacity: 2, maxExtraGuests: 0, availableCount: 2, bookingMode: "Instant",
+      eligibility: { status: selected ? "Invalid" : status, reasons: [] }, rooms: mode === "NamedRooms"
+        ? [{ id, name, roomTypeId: id, capacity: 2, allowExtraGuest: false, maxExtraGuests: 0, bookingMode: "Instant" }] : [] })), excluded: [] };
+  });
+  await openStay();
+  openGuestCounts();
+  fireEvent.click(screen.getByRole("button", { name: "افزایش کودک" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "سن کودک ۱" }), { target: { value: "8" } });
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
+  const available = await screen.findByRole("region", { name: "اتاق‌های موجود" });
+  const statuses = () => [...available.querySelectorAll("[data-room-eligibility]")].map(node => node.getAttribute("data-room-eligibility"));
+  expect(statuses()).toEqual(["Normal", "Normal", "Exceptional", "Undetermined", "Invalid"]);
+  expect(within(available).getByRole("img", { name: "تخصیص استثنایی" })).toBeTruthy();
+  expect(within(available).getByRole("img", { name: "تخصیص نامعتبر" })).toBeTruthy();
+  const invalid = within(available).getByRole("button", { name: mode === "NamedRooms" ? "نامعتبر" : "افزایش تعداد نامعتبر" }) as HTMLButtonElement;
+  expect(invalid.disabled).toBe(true);
+  const unknown = within(available).getByRole("button", { name: mode === "NamedRooms" ? "نامشخص" : "افزایش تعداد نامشخص" }) as HTMLButtonElement;
+  expect(unknown.disabled).toBe(false);
+  const request = mocks.api.mock.calls.find(([path]) => path.includes("available-rooms"))![0];
+  const params = new URL(request, "http://test").searchParams;
+  expect(params.get("adults")).toBe("3"); expect(params.get("children")).toBe("1");
+  expect(params.get("requestedRoomCount")).toBe("3"); expect(params.getAll("childAges")).toEqual(["8"]);
+  fireEvent.click(unknown);
+  await waitFor(() => expect(mocks.api.mock.calls.filter(([path]) => path.includes("available-rooms"))).toHaveLength(2));
+  await waitFor(() => expect(statuses().every(status => status === "Invalid")).toBe(true));
+  const removal = mode === "NamedRooms" ? within(available).getByRole("button", { name: "نامشخص" })
+    : within(available).getByRole("button", { name: "حذف نامشخص" });
+  expect((removal as HTMLButtonElement).disabled).toBe(false);
+  const latest = new URL(mocks.api.mock.calls.filter(([path]) => path.includes("available-rooms")).at(-1)![0], "http://test").searchParams;
+  expect(latest.get(mode === "NamedRooms" ? "roomIds" : "roomTypeSelections[0].roomTypeId")).toBe("21");
+  fireEvent.change(screen.getByPlaceholderText(mode === "NamedRooms" ? "جستجوی اتاق..." : "جستجوی نوع اتاق..."), { target: { value: "عادی" } });
+  await new Promise(resolve => setTimeout(resolve, 200));
+  expect(mocks.api.mock.calls.filter(([path]) => path.includes("available-rooms"))).toHaveLength(2);
+});
+
+it("keeps mixed-room options undetermined when the selected combination is invalid and ignores stale option responses", async () => {
+  const original = mocks.api.getMockImplementation()!;
+  const pending: Array<(value: unknown) => void> = [];
+  let first = true;
+  const result = (status: string) => ({ options: [{ roomTypeId: 20, name: "دبل", inventoryMode: "TypeBasedInventory",
+    availableCount: 3, baseCapacity: 2, bookingMode: "Instant", rooms: [], eligibility: { status, reasons: [] } }], excluded: [] });
+  mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.includes("available-rooms")) {
+      if (first) { first = false; return result("Undetermined"); }
+      return new Promise(resolve => pending.push(resolve));
+    }
+    if (path === "/admin/reservations/price-preview") return { occupancyEvaluation: {
+      status: "Invalid", units: [], errors: ["CapacityExceeded"], canOverrideOccupancy: true } };
+    return original(path, init);
+  });
+  await openStay();
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
+  const available = await screen.findByRole("region", { name: "اتاق‌های موجود" });
+  await selectType("دبل");
+  await waitFor(() => expect(pending).toHaveLength(1));
+  await selectType("دبل");
+  await waitFor(() => expect(pending).toHaveLength(2));
+  await act(async () => pending[1](result("Undetermined")));
+  await act(async () => pending[0](result("Invalid")));
+  expect(available.querySelector("[data-room-eligibility]")?.getAttribute("data-room-eligibility")).toBe("Undetermined");
+  expect((screen.getByRole("button", { name: "افزایش تعداد دبل" }) as HTMLButtonElement).disabled).toBe(false);
+  await selectType("دبل");
+  expect(await screen.findByText("ترکیب انتخاب‌شده با ظرفیت مهمانان سازگار نیست.")).toBeTruthy();
+  expect(available.querySelector("[data-room-eligibility]")?.getAttribute("data-room-eligibility")).not.toBe("Invalid");
+});
+
 it("keeps compact review grouped, unit details collapsed and negotiated inputs opt-in", async () => {
   await openStay(vi.fn(), 10, undefined, () => true, false, true);
   await selectRooms(); await openReview();
@@ -676,7 +753,7 @@ it("keeps numeric amounts and internal codes unchanged while using the configure
   expect(screen.getByText("قیمت پایه").parentElement?.textContent).toContain("۵٬۰۰۰٬۰۰۰ تومان");
   expect(screen.queryByText(/IRR/)).toBeNull();
   await openReview();
-  expect(screen.getByText("۵٬۰۰۰٬۰۰۰ تومان")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "خلاصه سفارش دستی" })).getByText("مبلغ کل سفارش").parentElement?.textContent).toContain("۵٬۰۰۰٬۰۰۰ تومان");
   fireEvent.click(screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }));
   const result = await screen.findByRole("dialog", { name: "سفارش دستی ثبت شد" });
   expect(within(result).getByText(/مبلغ کل سفارش/).parentElement?.textContent).toContain("۵٬۰۰۰٬۰۰۰ تومان");
@@ -845,7 +922,7 @@ it("requires a new review after a stale price or currency response without recor
   expect(await screen.findByRole("heading", { name: "اتاق‌های قابل رزرو" })).toBeTruthy();
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
   await openReview();
-  expect(screen.getByText("۶۶۰ تومان")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "خلاصه سفارش دستی" })).getByText("مبلغ کل سفارش").parentElement?.textContent).toContain("۶۶۰ تومان");
   expect((screen.getByRole("radio", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLInputElement).checked).toBe(true);
   expect(mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations")).toHaveLength(1);
 });
@@ -985,7 +1062,7 @@ it("preserves guests and eligible selections on Back and fresh date checks", asy
   await selectRooms();
   await openReview();
   fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
-  expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false);
+  await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
   openGuestCounts();
   expect(screen.getByRole("status", { name: "بزرگسال" }).textContent).toBe("۳");
@@ -1001,9 +1078,10 @@ it("preserves guests and eligible selections on Back and fresh date checks", asy
 it("keeps the selected rooms on unchanged Back/Forward while checking current availability again", async () => {
   await openStay(); await selectRooms();
   fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
+  const beforeReturn = mocks.api.mock.calls.filter(([path]) => path.includes("available-rooms")).length;
   fireEvent.click(screen.getByRole("button", { name: "انتخاب اتاق‌ها" }));
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
-  expect(mocks.api.mock.calls.filter(([path]) => path.includes("available-rooms"))).toHaveLength(2);
+  expect(mocks.api.mock.calls.filter(([path]) => path.includes("available-rooms"))).toHaveLength(beforeReturn + 1);
   await openReview();
   expect(reviewRoomUnits()).toHaveLength(3);
   expect(mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations")).toHaveLength(0);

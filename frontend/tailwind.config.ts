@@ -24,6 +24,7 @@ const config: Config = {
         popover: "var(--popover)",
         "popover-foreground": "var(--popover-foreground)",
         destructive: "var(--destructive)",
+        warning: "var(--theme-warning)",
         "destructive-foreground": "var(--destructive-foreground)",
         ring: "var(--ring)",
         ink: "#19362f",
