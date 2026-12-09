@@ -44,12 +44,14 @@ public class AdminReservationsController(
         [FromQuery] int? excludeReservationId,
         CancellationToken cancellationToken,
         [FromQuery] bool forCreation = false,
-        [FromQuery] PricingGuestType guestType = PricingGuestType.Iranian)
+        [FromQuery] PricingGuestType guestType = PricingGuestType.Iranian,
+        [FromQuery] ManualBookingEligibilityQuery? eligibility = null)
     {
         await EnsurePropertyPermissionAsync(propertyId, "bookings.view", cancellationToken);
         if (forCreation)
             return Ok(await (manualBookingAvailability ?? throw new InvalidOperationException("Manual availability is not configured."))
-                .GetAsync(propertyId, checkInDate, checkOutDate, guestType, cancellationToken));
+                .GetAsync(propertyId, checkInDate, checkOutDate, guestType, cancellationToken,
+                    eligibility, GetCurrentUser().UserId));
         return Ok(await reservationAvailabilityService.GetAvailableRoomsAsync(
             propertyId,
             checkInDate,

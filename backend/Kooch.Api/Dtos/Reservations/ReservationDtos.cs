@@ -268,6 +268,23 @@ public sealed class ManualBookingRoomTypeOption
     public int? MaxExtraGuests { get; set; }
     public ReservationBookingModeFilter BookingMode { get; set; }
     public IReadOnlyList<AvailableRoomResponse> Rooms { get; set; } = [];
+    public ManualRoomOptionEligibility Eligibility { get; set; } = new("Undetermined", ["MissingGuestCriteria"]);
+}
+
+// Feasibility only: Exceptional never grants or records an occupancy override.
+public sealed record ManualRoomOptionEligibility(string Status, IReadOnlyList<string> Reasons);
+
+public sealed class ManualBookingEligibilityQuery
+{
+    [Range(1, 100)]
+    public int? Adults { get; set; }
+    [Range(0, 100)]
+    public int Children { get; set; }
+    [Range(1, 100)]
+    public int? RequestedRoomCount { get; set; }
+    public List<int> ChildAges { get; set; } = [];
+    public List<int> RoomIds { get; set; } = [];
+    public List<ManualRoomTypeSelection> RoomTypeSelections { get; set; } = [];
 }
 
 public enum ManualBookingExclusionReason { NoAvailability, MissingNightlyPricing, NoEligibleNamedRooms, GuestCapacityExceeded }

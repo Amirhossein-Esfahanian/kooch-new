@@ -5,16 +5,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kooch.Api.Services;
 
-public sealed class ManualBookingAvailabilityService(KoochDbContext db,
-    IEffectiveAvailabilityService availability, IReservationPricingService pricing)
+public sealed partial class ManualBookingAvailabilityService(KoochDbContext db,
+    IEffectiveAvailabilityService availability, IReservationPricingService pricing,
+    IPropertyAuthorizationService? authorization = null)
 {
     public async Task<ManualBookingAvailabilityResponse> GetAsync(int propertyId,
-        DateOnly checkIn, DateOnly checkOut, PricingGuestType guestType, CancellationToken ct = default)
+        DateOnly checkIn, DateOnly checkOut, PricingGuestType guestType, CancellationToken ct = default,
+        ManualBookingEligibilityQuery? eligibility = null, int? actorUserId = null)
     {
         if (checkIn >= checkOut || !Enum.IsDefined(guestType))
             throw new ArgumentException("Invalid stay dates or guest type.");
-        if (!await db.Properties.AsNoTracking().AnyAsync(p => p.Id == propertyId, ct))
-            throw new KeyNotFoundException("Property not found.");
+        var property = await db.Properties.AsNoTracking().SingleOrDefaultAsync(p => p.Id == propertyId, ct)
+            ?? throw new KeyNotFoundException("Property not found.");
         var types = await db.RoomTypes.AsNoTracking().Include(t => t.Rooms.Where(r => r.IsActive))
             .Where(t => t.PropertyId == propertyId && t.IsActive)
             .OrderBy(t => t.Name).ThenBy(t => t.Id).ToListAsync(ct);
@@ -71,6 +73,18 @@ public sealed class ManualBookingAvailabilityService(KoochDbContext db,
                 MaxExtraGuests = type.AllowExtraGuest ? type.MaxExtraGuests : 0,
                 BookingMode = mode, Rooms = rooms
             });
+        }
+        if (eligibility is not null)
+        {
+            var resolver = new ChildPricingRuleResolver(db);
+            var rules = ChildOccupancyRules.FromResolved(resolver.Resolve(property.FreeChildAgeLimit,
+                property.MaxFreeChildren, property.ChildPrice, await resolver.GetGlobalDefaultsAsync(ct)));
+            var canOverride = actorUserId.HasValue && authorization is not null &&
+                await ReservationOccupancyOverride.IsOverrideAuthorizedAsync(db, authorization,
+                    propertyId, actorUserId.Value, ct);
+            EvaluateOptions(options, types.ToDictionary(t => t.Id,
+                t => new RoomTypeOccupancyCapacity(t.MaxAdults, t.MaxChildren, t.AllowExtraGuest, t.MaxExtraGuests)),
+                rules, eligibility, canOverride, ct);
         }
         return new() { Options = options, Excluded = excluded };
     }
