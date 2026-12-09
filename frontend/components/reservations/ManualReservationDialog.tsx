@@ -581,9 +581,9 @@ export function ManualReservationDialog({
   const [pricePreviewLoading, setPricePreviewLoading] = useState(false);
   const [pricePreviewError, setPricePreviewError] = useState("");
   const [negotiatedDraft, setNegotiatedDraft] = useState<{ key: string; values: Record<number, { amount: string; reason: string; confirmed: boolean }> }>({ key: "", values: {} });
-  const [occupancyDraft, setOccupancyDraft] = useState<{ key: string; groups: Record<number, {
-    reason: string; coordinated: boolean; safe: boolean;
-  }> }>({ key: "", groups: {} });
+  const [negotiatedEditors, setNegotiatedEditors] = useState<{ key: string; units: number[] }>({ key: "", units: [] });
+  const [occupancyDraft, setOccupancyDraft] = useState<{ key: string; groups: Record<number, true> }>({ key: "", groups: {} });
+  const [occupancyConsent, setOccupancyConsent] = useState({ key: "", reason: "", coordinated: false, safe: false });
   const [occupancyResult, setOccupancyResult] = useState<{ key: string; context: string; value: OccupancyEvaluation } | null>(null);
   const [effectiveRules, setEffectiveRules] =
     useState<EffectiveReservationRules | null>(null);
@@ -815,6 +815,7 @@ export function ManualReservationDialog({
   const negotiatedContext = JSON.stringify([selectedPropertyId, draft.guestId, draft.checkInDate, draft.checkOutDate,
     draft.roomIds, typeSelections, draft.adults, draft.children, draft.childAges, draft.guestType, roomPrices]);
   const negotiatedValues = negotiatedDraft.key === negotiatedContext ? negotiatedDraft.values : {};
+  const negotiatedEditorUnits = negotiatedEditors.key === negotiatedContext ? negotiatedEditors.units : [];
   const negotiatedEnabled = isWizard && Boolean(canNegotiatePrice?.(selectedPropertyId));
   const negotiatedEntries = Object.entries(negotiatedValues).filter(([, value]) => value.amount !== "");
   const validNegotiatedAmount = (value: string) => /^\d+(?:\.\d{1,2})?$/.test(value) && Number(value) > 0 && Number(value) <= 9999999999999999.99;
@@ -826,38 +827,55 @@ export function ManualReservationDialog({
     : pricePreview ? pricePreview.finalAmount + existingManualAdjustment : reservation?.finalAmount ?? reservation?.totalPrice ?? null;
   const reviewUnits = [...draft.roomIds.map(id => ({ roomId: Number(id), roomTypeId: rooms.find(room => String(room.roomId) === id)?.roomTypeId ?? 0 })),
     ...typeSelections.flatMap(item => Array.from({ length: item.quantity }, () => ({ roomId: null as number | null, roomTypeId: item.roomTypeId })))];
+  const reviewRoomGroups = [...new Set(reviewUnits.map(unit => unit.roomTypeId))].map(id => ({
+    id, name: manualOptions.find(option => option.roomTypeId === id)?.name ?? selectedRoomNames[reviewUnits.findIndex(unit => unit.roomTypeId === id)],
+    indexes: reviewUnits.flatMap((unit, index) => unit.roomTypeId === id ? [index] : []),
+  }));
   const occupancyContext = JSON.stringify([selectedPropertyId, draft.checkInDate, draft.checkOutDate, draft.guestId,
     draft.adults, draft.childAges, draft.guestType, reviewUnits]);
   const occupancyEnabled = isWizard;
   const occupancyGroups = occupancyDraft.key === occupancyContext ? occupancyDraft.groups : {};
-  const groupSelections = Object.entries(occupancyGroups).map(([id, value]) => ({ roomTypeId: Number(id),
-    reason: value.reason, ownerGuestSafetyConfirmed: value.coordinated && value.safe }));
-  const allocationShapeKey = JSON.stringify([occupancyContext, groupSelections.map(group => group.roomTypeId)]);
+  const selectedOccupancyGroupIds = Object.keys(occupancyGroups).map(Number);
+  const allocationShapeKey = JSON.stringify([occupancyContext, selectedOccupancyGroupIds]);
   const occupancyEvaluation = occupancyEnabled && occupancyResult?.key === allocationShapeKey ? occupancyResult.value : null;
   const canOverrideOccupancy = occupancyResult?.context === occupancyContext && occupancyResult.value.canOverrideOccupancy === true;
   const explicitAllocations = pricePreview?.occupancyEvaluation?.allocations ?? [];
   const exceptionalUnits = occupancyEvaluation?.units.filter(unit => unit.status === "Exceptional") ?? [];
-  const exceptionalGroupIds = [...new Set(exceptionalUnits.map(unit => unit.roomTypeId))];
+  const occupancyConsentKey = JSON.stringify([allocationShapeKey, exceptionalUnits.map(unit => {
+    const allocation = occupancyEvaluation?.allocations?.find(item => item.selectedRoomIndex === unit.selectedRoomIndex);
+    return [unit, allocation?.adults, allocation?.childAges];
+  })]);
+  const sharedOccupancyConsent = occupancyConsent.key === occupancyConsentKey ? occupancyConsent
+    : { ...occupancyConsent, coordinated: false, safe: false };
+  useEffect(() => {
+    setOccupancyConsent(previous => previous.key === occupancyConsentKey ? previous
+      : { ...previous, key: occupancyConsentKey, coordinated: false, safe: false });
+  }, [occupancyConsentKey]);
+  const groupSelections = selectedOccupancyGroupIds.map(roomTypeId => ({ roomTypeId,
+    reason: sharedOccupancyConsent.reason,
+    ownerGuestSafetyConfirmed: sharedOccupancyConsent.coordinated && sharedOccupancyConsent.safe }));
   const occupancyAccepted = !occupancyEnabled || Boolean(occupancyEvaluation &&
     occupancyEvaluation.units.length === selectedRoomCount && occupancyEvaluation.status !== "Invalid" &&
     exceptionalUnits.every(unit => occupancyGroups[unit.roomTypeId]));
-  const evaluateOccupancyOnly = occupancyEnabled && (wizardStep !== 3 || exceptionalGroupIds.some(id => {
-    const value = occupancyGroups[id];
-    return !value?.reason.trim() || !value.coordinated || !value.safe;
-  }));
+  const evaluateOccupancyOnly = occupancyEnabled && (wizardStep !== 3 || exceptionalUnits.length > 0 &&
+    (!sharedOccupancyConsent.reason.trim() || !sharedOccupancyConsent.coordinated || !sharedOccupancyConsent.safe));
   const groupSelectionsKey = JSON.stringify(groupSelections);
   const occupancySubmitReady = !occupancyEnabled || Boolean(occupancyAccepted && !evaluateOccupancyOnly &&
     pricePreview?.occupancyReviewHash && explicitAllocations.length === selectedRoomCount);
-  function updateOccupancyGroup(roomTypeId: number, patch: Partial<{ reason: string; coordinated: boolean; safe: boolean }> | null) {
+  function updateOccupancyGroup(roomTypeId: number, enabled: boolean) {
     setPricePreview(null);
     setOccupancyDraft(previous => {
       const groups = previous.key === occupancyContext ? { ...previous.groups } : {};
-      if (patch === null) delete groups[roomTypeId];
-      else groups[roomTypeId] = { ...(groups[roomTypeId] ?? { reason: "", coordinated: false, safe: false }), ...patch };
+      if (!enabled) delete groups[roomTypeId];
+      else groups[roomTypeId] = true;
       return { key: occupancyContext, groups };
     });
   }
-  function roomOccupancy(indices: number[], review = false) {
+  function updateOccupancyConsent(patch: Partial<{ reason: string; coordinated: boolean; safe: boolean }>) {
+    setPricePreview(null);
+    setOccupancyConsent({ ...sharedOccupancyConsent, ...patch, key: occupancyConsentKey });
+  }
+  function roomOccupancy(indices: number[]) {
     if (!indices.length || selectedRoomCount !== requestedRoomCount) return null;
     const roomTypeId = reviewUnits[indices[0]].roomTypeId;
     if (reviewUnits.findIndex(unit => unit.roomTypeId === roomTypeId) !== indices[0]) return null;
@@ -873,40 +891,27 @@ export function ManualReservationDialog({
       ? exceptionalPrices.reduce((sum, price) => sum + price.exceptionalGuestAmount!, 0) : null;
     const name = manualOptions.find(option => option.roomTypeId === roomTypeId)?.name ?? selectedRoomNames[indices[0]];
     return <div className={`grid gap-2 rounded-lg border p-2 ${exceptional ? "border-warning" : invalid ? "border-destructive" : "border-border"}`}>
-      {!review && canOverrideOccupancy && <label className="flex min-h-11 items-center gap-2 text-sm">
+      {canOverrideOccupancy && <label className="flex min-h-11 items-center gap-2 text-sm">
         <input type="checkbox" checked={Boolean(value)} disabled={submitting}
           aria-label={`اختصاص نفر اضافه بر ظرفیت اتاق — ${name}`}
-          onChange={event => updateOccupancyGroup(roomTypeId, event.target.checked ? {} : null)} />اختصاص نفر اضافه بر ظرفیت اتاق
+          onChange={event => updateOccupancyGroup(roomTypeId, event.target.checked)} />اختصاص نفر اضافه بر ظرفیت اتاق
       </label>}
       {occupancyEvaluation && <p className={`flex items-center gap-1 text-xs ${exceptional ? "text-warning" : invalid ? "text-destructive" : "text-muted-foreground"}`}>
         {(exceptional || invalid) && <KoochIcon name="warning" className="!h-4 !w-4" />}
         {exceptional ? `${exceptionalCount == null ? "نامشخص" : toPersianDigits(exceptionalCount)} مهمان استثنایی؛ هزینه: ${surcharge == null ? "—" : formatCurrency(surcharge, { currencyLabel: previewCurrencyLabel })}`
           : invalid ? "ترکیب انتخاب‌شده با ظرفیت مهمانان سازگار نیست." : "تخصیص عادی"}
       </p>}
-      {review && <>
-        {occupancyEvaluation?.allocations?.filter(unit => unit.roomTypeId === roomTypeId).map(unit => <p key={unit.selectedRoomIndex} className="text-xs text-muted-foreground">
-          واحد {toPersianDigits(unit.selectedRoomIndex + 1)}: {toPersianDigits(unit.adults)} بزرگسال، {toPersianDigits(unit.childAges.length)} کودک
-          {unit.childAges.length > 0 ? ` (سن: ${unit.childAges.map(toPersianDigits).join("، ")})` : ""}
-        </p>)}
-        {units[0] && <p className="text-xs text-muted-foreground">حدود عادی هر واحد: {toPersianDigits(units[0].maxAdults)} بزرگسال پایه، {toPersianDigits(units[0].allowExtraGuest ? units[0].maxExtraGuests : 0)} نفر اضافه؛ {toPersianDigits(units[0].maxChildren)} کودک</p>}
-        {exceptional && value && <>
-          <p className="text-xs text-warning">هزینهٔ استثنا طبق تعرفهٔ نفر اضافه محاسبه می‌شود؛ در نبود تعرفه، هزینه‌ای منظور نمی‌شود. نرخ توافقی اختیاری است.</p>
-          <KoochField label={`دلیل استثنای ${name}`} required>
-            <KoochTextarea rows={2} maxLength={100} value={value.reason} disabled={submitting}
-              onChange={event => updateOccupancyGroup(roomTypeId, { reason: event.target.value })} />
-          </KoochField>
-          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={value.coordinated} disabled={submitting}
-            onChange={event => updateOccupancyGroup(roomTypeId, { coordinated: event.target.checked })} />هماهنگی مالک و مهمان برای {name} انجام شده است.</label>
-          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={value.safe} disabled={submitting}
-            onChange={event => updateOccupancyGroup(roomTypeId, { safe: event.target.checked })} />قانونی و ایمن بودن اقامت در {name} را تأیید می‌کنم.</label>
-        </>}
-      </>}
     </div>;
   }
   function updateNegotiated(index: number, patch: Partial<{ amount: string; reason: string; confirmed: boolean }>) {
     const previous = negotiatedValues[index] ?? { amount: "", reason: "", confirmed: false };
     setNegotiatedDraft({ key: negotiatedContext, values: { ...negotiatedValues,
       [index]: { ...previous, confirmed: false, ...patch } } });
+  }
+  function toggleNegotiatedEditor(index: number, enabled: boolean) {
+    setNegotiatedEditors({ key: negotiatedContext, units: enabled ? [...new Set([...negotiatedEditorUnits, index])]
+      : negotiatedEditorUnits.filter(unit => unit !== index) });
+    if (!enabled) updateNegotiated(index, { amount: "", reason: "", confirmed: false });
   }
   const selectionsValid = draft.roomIds.every(id => rooms.some(room => String(room.roomId) === id)) &&
     Object.entries(draft.typeQuantities).every(([id, quantity]) => /^\d+$/.test(quantity) &&
@@ -1213,6 +1218,7 @@ export function ManualReservationDialog({
     setPricePreviewLoading(false);
     setOccupancyResult(null);
     setOccupancyDraft({ key: "", groups: {} });
+    setOccupancyConsent({ key: "", reason: "", coordinated: false, safe: false });
     const roomsChanged = String(value.rooms) !== draft.requestedRooms;
     if (roomsChanged) invalidateWizardAvailability();
     setDraft(current => ({ ...current, requestedRooms: String(value.rooms), adults: String(value.adults),
@@ -1325,6 +1331,7 @@ export function ManualReservationDialog({
     setRecordReceived(false);
     setNegotiatedDraft({ key: "", values: {} });
     setOccupancyDraft({ key: "", groups: {} });
+    setOccupancyConsent({ key: "", reason: "", coordinated: false, safe: false });
     setOccupancyResult(null);
     setReceiptMethod("BankTransfer");
     setReceiptReference("");
@@ -2695,57 +2702,117 @@ export function ManualReservationDialog({
             {exceptionalPricingDetails}
             {occupancyEnabled && pricePreviewLoading && <p role="status" className="text-sm text-muted-foreground">در حال بازبینی تخصیص و قیمت…</p>}
             {occupancyEnabled && pricePreviewError && <KoochAlert title="ارزیابی تخصیص و قیمت انجام نشد" variant="destructive">{pricePreviewError}</KoochAlert>}
-            <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
-              <div><dt className="text-muted-foreground">اقامتگاه</dt><dd className="font-semibold">{properties.find(property => property.id === selectedPropertyId)?.name}</dd></div>
-              <div><dt className="text-muted-foreground">مهمان</dt><dd>{selectedGuest ? guestName(selectedGuest) : draft.guestSearch}</dd></div>
-              <div><dt className="text-muted-foreground">ورود</dt><dd><time dateTime={draft.checkInDate}>{displayDateParts(draft.checkInDate, "jalali").date}</time></dd></div>
-              <div><dt className="text-muted-foreground">خروج</dt><dd><time dateTime={draft.checkOutDate}>{displayDateParts(draft.checkOutDate, "jalali").date}</time></dd></div>
-              <div><dt className="text-muted-foreground">مهمانان</dt><dd>{toPersianDigits(draft.adults)} بزرگسال، {toPersianDigits(draft.children)} کودک</dd></div>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+              <div><dt className="text-xs text-muted-foreground">اقامتگاه</dt><dd className="break-words font-semibold">{properties.find(property => property.id === selectedPropertyId)?.name}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">مهمان</dt><dd className="break-words">{selectedGuest ? guestName(selectedGuest) : draft.guestSearch}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">مهمانان</dt><dd>{toPersianDigits(draft.adults)} بزرگسال، {toPersianDigits(draft.children)} کودک</dd></div>
+              <div><dt className="text-xs text-muted-foreground">ورود</dt><dd><time dateTime={draft.checkInDate}>{displayDateParts(draft.checkInDate, "jalali").date}</time></dd></div>
+              <div><dt className="text-xs text-muted-foreground">خروج</dt><dd><time dateTime={draft.checkOutDate}>{displayDateParts(draft.checkOutDate, "jalali").date}</time></dd></div>
+              <div><dt className="text-xs text-muted-foreground">اتاق‌ها</dt><dd>{toPersianDigits(selectedRoomCount)} واحد</dd></div>
             </dl>
-            {occupancyEnabled && [...new Set(reviewUnits.map(unit => unit.roomTypeId))].map(id =>
-              <div key={id} aria-label={`تخصیص ${manualOptions.find(option => option.roomTypeId === id)?.name ?? id}`}>
-                {roomOccupancy(reviewUnits.flatMap((unit, index) => unit.roomTypeId === id ? [index] : []), true)}
-              </div>)}
-            <ul aria-label="قیمت اتاق‌های انتخاب‌شده" className="divide-y divide-border rounded-lg border border-border">
-              {selectedRoomNames.map((name, index) => <li key={draft.roomIds[index] ?? `${draft.roomTypeId}-${index}`} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
-                <span>{name}</span>
-                <strong>{roomPrices[index] ? formatCurrency(finalRoomAmounts[index], { currencyLabel }) : "قیمت آماده نیست"}</strong>
-                {negotiatedEnabled && roomPrices[index] && <div className="grid w-full gap-2 sm:grid-cols-2">
-                  <KoochField label={`مبلغ نهایی توافقی — ${name}`} helperText={`قیمت محاسبه‌شده: ${formatCurrency(roomPrices[index].finalAmount, { currencyLabel })}؛ برای حفظ قیمت، خالی بگذارید.`}
-                    error={negotiatedValues[index]?.amount && !validNegotiatedAmount(negotiatedValues[index].amount) ? "مبلغ باید مثبت و حداکثر دارای دو رقم اعشار باشد." : undefined}>
-                    <KoochAmountInput currencyLabel={currencyLabel} disabled={submitting} value={negotiatedValues[index]?.amount ?? ""}
-                      onValueChange={amount => updateNegotiated(index, { amount })} />
-                  </KoochField>
-                  {negotiatedValues[index]?.amount !== undefined && negotiatedValues[index].amount !== "" && <>
-                    <KoochField label={`دلیل نرخ توافقی — ${name}`} required>
-                      <KoochTextarea rows={2} maxLength={100} disabled={submitting} value={negotiatedValues[index].reason}
-                        onChange={event => updateNegotiated(index, { reason: event.target.value })} />
-                    </KoochField>
-                    {negotiatedValues[index].confirmed ? <p role="status">نرخ توافقی تأیید شد.</p>
-                      : <KoochConfirmDialog title="تأیید نرخ توافقی" confirmText="تأیید مبلغ توافقی" cancelText="بازگشت" variant="warning"
-                        description={`مبلغ نهایی ${name}: ${formatCurrency(finalRoomAmounts[index], { currencyLabel })}. این مبلغ مبنای دریافت وجه خواهد بود.`}
-                        onConfirm={() => updateNegotiated(index, { confirmed: true })}
-                        trigger={<KoochButton type="button" size="sm" variant="outline"
-                          disabled={!validNegotiatedAmount(negotiatedValues[index].amount) || !negotiatedValues[index].reason.trim()}
-                          aria-label={`تأیید نرخ توافقی ${name}`}>تأیید نرخ توافقی</KoochButton>} />}
-                  </>}
-                </div>}
-              </li>)}
+            <ul aria-label="قیمت اتاق‌های انتخاب‌شده" className="divide-y divide-border">
+              {reviewRoomGroups.map(group => {
+                const units = occupancyEvaluation?.units.filter(unit => unit.roomTypeId === group.id) ?? [];
+                const exceptional = units.some(unit => unit.status === "Exceptional");
+                const amountReady = group.indexes.every(index => finalRoomAmounts[index] != null);
+                return <li key={group.id} className="grid min-w-0 gap-1 py-2 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{group.name} × {toPersianDigits(group.indexes.length)}</h3>
+                      {group.indexes.some(index => negotiatedValues[index]?.amount) && <KoochBadge variant="muted">نرخ توافقی</KoochBadge>}
+                    </div>
+                    <strong>{amountReady ? formatCurrency(group.indexes.reduce((sum, index) => sum + finalRoomAmounts[index], 0), { currencyLabel }) : "قیمت آماده نیست"}</strong>
+                  </div>
+                  <p className={`flex items-center gap-1 text-xs ${exceptional ? "text-warning" : "text-muted-foreground"}`}>
+                    {exceptional && <KoochIcon name="warning" className="!h-4 !w-4" />}
+                    {exceptional ? "دارای تخصیص استثنایی؛ نیازمند تأیید مشترک سفارش" : "تخصیص عادی مهمانان"}
+                  </p>
+                  <details className={disclosureStyles.animated}>
+                    <summary className="min-h-11 cursor-pointer rounded py-2 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9">
+                      جزئیات واحدهای {group.name}
+                    </summary>
+                    <div className="grid gap-2 pt-1">
+                    {group.indexes.map(index => {
+                      const allocation = occupancyEvaluation?.allocations?.find(unit => unit.selectedRoomIndex === index);
+                      const evaluation = occupancyEvaluation?.units.find(unit => unit.selectedRoomIndex === index);
+                      const name = selectedRoomNames[index];
+                      const unitLabel = `${name} · واحد ${toPersianDigits(index + 1)}`;
+                      const editing = negotiatedEditorUnits.includes(index);
+                      return <div key={index} role="group" aria-label={`واحد ${toPersianDigits(index + 1)}`}
+                        className={`grid min-w-0 gap-2 rounded-lg border p-2 ${evaluation?.status === "Exceptional" ? "border-warning" : "border-border"}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span>{reviewUnits[index].roomId != null ? name : `واحد ${toPersianDigits(index + 1)}`}</span>
+                          <span className="font-semibold">{roomPrices[index] ? formatCurrency(finalRoomAmounts[index], { currencyLabel }) : "قیمت آماده نیست"}</span>
+                        </div>
+                        {allocation && <p className="text-xs text-muted-foreground">واحد {toPersianDigits(index + 1)}: {toPersianDigits(allocation.adults)} بزرگسال، {toPersianDigits(allocation.childAges.length)} کودک{allocation.childAges.length ? ` (سن: ${allocation.childAges.map(toPersianDigits).join("، ")})` : ""}</p>}
+                        {evaluation && <p className="text-xs text-muted-foreground">
+                          حدود عادی: {toPersianDigits(evaluation.maxAdults)} بزرگسال پایه، {toPersianDigits(evaluation.allowExtraGuest ? evaluation.maxExtraGuests : 0)} نفر اضافه؛ {toPersianDigits(evaluation.maxChildren)} کودک.
+                          {" "}کودک رایگان: {toPersianDigits(evaluation.freeChildren)}؛ با نرخ کودک: {toPersianDigits(evaluation.childRateChildren)}؛ معادل بزرگسال: {toPersianDigits(evaluation.adultEquivalentChildren)}
+                        </p>}
+                        {negotiatedEnabled && roomPrices[index] && <>
+                          <KoochButton type="button" size="sm" variant="ghost" className="justify-self-start" disabled={submitting}
+                            aria-expanded={editing} aria-controls={`manual-negotiated-${index}`}
+                            onClick={() => toggleNegotiatedEditor(index, !editing)}>
+                            {editing ? "حفظ قیمت محاسبه‌شده" : `تعیین نرخ توافقی واحد ${toPersianDigits(index + 1)}`}
+                          </KoochButton>
+                          {editing && <div id={`manual-negotiated-${index}`} className="grid gap-2 sm:grid-cols-2">
+                            <KoochField label={`مبلغ نهایی توافقی — ${unitLabel}`} helperText={`قیمت محاسبه‌شده: ${formatCurrency(roomPrices[index].finalAmount, { currencyLabel })}`}
+                              error={negotiatedValues[index]?.amount && !validNegotiatedAmount(negotiatedValues[index].amount) ? "مبلغ باید مثبت و حداکثر دارای دو رقم اعشار باشد." : undefined}>
+                              <KoochAmountInput currencyLabel={currencyLabel} disabled={submitting} value={negotiatedValues[index]?.amount ?? ""}
+                                onValueChange={amount => updateNegotiated(index, { amount })} />
+                            </KoochField>
+                            {negotiatedValues[index]?.amount !== undefined && negotiatedValues[index].amount !== "" && <>
+                              <KoochField label={`دلیل نرخ توافقی — ${unitLabel}`} required>
+                                <KoochTextarea rows={2} maxLength={100} disabled={submitting} value={negotiatedValues[index].reason}
+                                  onChange={event => updateNegotiated(index, { reason: event.target.value })} />
+                              </KoochField>
+                              {negotiatedValues[index].confirmed ? <p role="status">نرخ توافقی تأیید شد.</p>
+                                : <KoochConfirmDialog title="تأیید نرخ توافقی" confirmText="تأیید مبلغ توافقی" cancelText="بازگشت" variant="warning"
+                                  description={`مبلغ نهایی ${unitLabel}: ${formatCurrency(finalRoomAmounts[index], { currencyLabel })}. این مبلغ مبنای دریافت وجه خواهد بود.`}
+                                  onConfirm={() => updateNegotiated(index, { confirmed: true })}
+                                  trigger={<KoochButton type="button" size="sm" variant="outline"
+                                    disabled={!validNegotiatedAmount(negotiatedValues[index].amount) || !negotiatedValues[index].reason.trim()}
+                                    aria-label={`تأیید نرخ توافقی ${unitLabel}`}>تأیید نرخ توافقی</KoochButton>} />}
+                            </>}
+                          </div>}
+                        </>}
+                      </div>;
+                    })}
+                    </div>
+                  </details>
+                </li>;
+              })}
             </ul>
-            <p className="flex flex-wrap justify-between gap-2 border-t border-border pt-3 font-bold"><span>مبلغ کل سفارش</span><span>{confirmationTotal !== null ? formatCurrency(confirmationTotal, { currencyLabel }) : "قیمت آماده نیست"}</span></p>
-            <div className="grid gap-2">
-              <KoochField label="شرایط لغو" error={policiesError || undefined}>
-                <KoochSelect value={cancellationPolicyId} disabled={policiesLoading || submitting}
-                  onChange={event => setCancellationPolicyId(event.target.value)}>
-                  <option value="">بدون شرایط لغو اختصاصی</option>
-                  {cancellationPolicies.map(option => <option key={option.id} value={option.id}>{option.policy.name}</option>)}
-                </KoochSelect>
+            {exceptionalUnits.length > 0 && <fieldset className="grid gap-2 rounded-lg border border-warning p-3" disabled={submitting}>
+              <legend className="px-1 text-sm font-semibold text-warning">تأیید استثنای ظرفیت سفارش</legend>
+              <p className="text-xs text-muted-foreground">این دلیل و تأییدها فقط برای واحدهای دارای تخصیص استثنایی ثبت می‌شوند.</p>
+              <KoochField label="دلیل استثنای ظرفیت سفارش" required>
+                <KoochTextarea rows={2} maxLength={100} value={sharedOccupancyConsent.reason}
+                  onChange={event => updateOccupancyConsent({ reason: event.target.value })} />
               </KoochField>
-              {policiesLoading ? <p role="status" className="text-sm text-muted-foreground">در حال دریافت شرایط لغو...</p>
-                : policiesError ? <KoochButton type="button" size="sm" variant="outline" className="justify-self-start"
-                  onClick={() => setPoliciesReload(version => version + 1)}>تلاش دوباره</KoochButton>
-                : cancellationPolicyId && !selectedCancellationPolicy ? <p role="alert" className="text-sm text-destructive">شرایط انتخاب‌شده دیگر در دسترس نیست؛ انتخاب را بررسی کنید.</p>
-                : <ReservationCancellationTerms policy={selectedCancellationPolicy?.policy} captured />}
+              <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={sharedOccupancyConsent.coordinated}
+                onChange={event => updateOccupancyConsent({ coordinated: event.target.checked })} />هماهنگی مالک و مهمان برای تخصیص استثنایی سفارش انجام شده است.</label>
+              <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={sharedOccupancyConsent.safe}
+                onChange={event => updateOccupancyConsent({ safe: event.target.checked })} />قانونی و ایمن بودن اقامت در واحدهای استثنایی را تأیید می‌کنم.</label>
+            </fieldset>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid content-start gap-1">
+                <KoochField label="شرایط لغو" error={policiesError || undefined}>
+                  <KoochSelect value={cancellationPolicyId} disabled={policiesLoading || submitting}
+                    onChange={event => setCancellationPolicyId(event.target.value)}>
+                    <option value="">بدون شرایط لغو اختصاصی</option>
+                    {cancellationPolicies.map(option => <option key={option.id} value={option.id}>{option.policy.name}</option>)}
+                  </KoochSelect>
+                </KoochField>
+                {policiesLoading ? <p role="status" className="text-xs text-muted-foreground">در حال دریافت شرایط لغو...</p>
+                  : policiesError ? <KoochButton type="button" size="sm" variant="outline" className="justify-self-start"
+                    onClick={() => setPoliciesReload(version => version + 1)}>تلاش دوباره</KoochButton>
+                  : cancellationPolicyId && !selectedCancellationPolicy ? <p role="alert" className="text-xs text-destructive">شرایط انتخاب‌شده دیگر در دسترس نیست؛ انتخاب را بررسی کنید.</p>
+                  : <details className={disclosureStyles.animated}><summary className="min-h-11 cursor-pointer rounded py-2 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9">مشاهدهٔ شرایط لغو</summary>
+                    <ReservationCancellationTerms policy={selectedCancellationPolicy?.policy} captured />
+                  </details>}
+              </div>
+              <KoochField label="یادداشت داخلی"><KoochTextarea rows={2} value={draft.notes} disabled={submitting}
+                onChange={event => updateDraft("notes", event.target.value)} /></KoochField>
             </div>
             <fieldset className="grid gap-2" disabled={submitting} aria-labelledby="manual-mode-label">
               <div className="flex items-center gap-2 text-sm font-semibold"><span id="manual-mode-label">نحوه ثبت رزرو</span>
@@ -2755,7 +2822,8 @@ export function ManualReservationDialog({
                   <p>برای هر اتاق یک رزرو جدا ایجاد می‌شود. ظرفیت و قیمت هنگام ثبت دوباره در سرور بررسی می‌شوند.</p>
                 </div>} />
               </div>
-              <div className="grid gap-x-4 sm:grid-cols-2">
+              <p className="flex flex-wrap items-baseline justify-between gap-2 border-t border-border pt-2 font-bold"><span>مبلغ کل سفارش</span><span className="text-lg tabular-nums">{confirmationTotal !== null ? formatCurrency(confirmationTotal, { currencyLabel }) : "قیمت آماده نیست"}</span></p>
+              <div className="flex flex-wrap gap-x-4">
               <label className="flex min-h-11 items-center gap-2 text-sm"><input type="radio" name="manual-create-payment"
                 checked={!willRecordReceived} onChange={() => setRecordReceived(false)} />ثبت رزرو بدون دریافت وجه</label>
               {canReceiveFull && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="radio" name="manual-create-payment"
@@ -2767,7 +2835,7 @@ export function ManualReservationDialog({
               </>}
             </fieldset>
           </section>}
-          {showReview && <KoochField label="یادداشت داخلی">
+          {showReview && !isWizard && <KoochField label="یادداشت داخلی">
             <KoochTextarea
               disabled={isTerminalReadOnly}
               onChange={(event) => updateDraft("notes", event.target.value)}
