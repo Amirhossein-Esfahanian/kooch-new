@@ -13,6 +13,9 @@ export type KoochInfoHintProps = {
   openOnHoverFocus?: boolean;
   constrainToViewport?: boolean;
   floating?: boolean;
+  icon?: ReactNode;
+  triggerClassName?: string;
+  popoverRole?: "note" | "tooltip";
 };
 
 export function KoochInfoHint({
@@ -23,6 +26,9 @@ export function KoochInfoHint({
   openOnHoverFocus = false,
   constrainToViewport = false,
   floating = false,
+  icon,
+  triggerClassName = "",
+  popoverRole = "note",
 }: KoochInfoHintProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -108,13 +114,13 @@ export function KoochInfoHint({
         aria-expanded={open}
         aria-describedby={open && openOnHoverFocus ? popoverId : undefined}
         aria-label={ariaLabel}
-        className="!h-6 !min-h-6 !w-6 !rounded-full !p-0 text-muted-foreground [@media(pointer:coarse)]:!h-11 [@media(pointer:coarse)]:!min-h-11 [@media(pointer:coarse)]:!w-11"
+        className={`!h-6 !min-h-6 !w-6 !rounded-full !p-0 text-muted-foreground [@media(pointer:coarse)]:!h-11 [@media(pointer:coarse)]:!min-h-11 [@media(pointer:coarse)]:!w-11 ${triggerClassName}`}
         onClick={() => openOnHoverFocus ? setOpen(true) : setOpen((current) => !current)}
         size="icon"
         type="button"
         variant="ghost"
       >
-        <span
+        {icon ?? <span
           aria-hidden="true"
           className="inline-block h-4 w-4 bg-current"
           style={{
@@ -122,7 +128,7 @@ export function KoochInfoHint({
               "url(/svgs/info-circle.svg) center / contain no-repeat",
             mask: "url(/svgs/info-circle.svg) center / contain no-repeat",
           }}
-        />
+        />}
       </KoochButton>
 
       {open && (
@@ -134,7 +140,7 @@ export function KoochInfoHint({
           style={floating ? { position: "fixed", inset: "auto", margin: 0, top: floatingPosition?.top ?? 0,
             left: floatingPosition?.left ?? 0, maxHeight: floatingPosition?.maxHeight, overflowY: "auto",
             visibility: floatingPosition ? "visible" : "hidden" } : constrainToViewport ? position : undefined}
-          role="note"
+          role={popoverRole}
         >
           {content}
         </div>

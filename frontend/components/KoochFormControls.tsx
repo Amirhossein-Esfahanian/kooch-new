@@ -1221,7 +1221,7 @@ export function KoochMultiSelect({
               </button>
             </div>}
 
-            <div className="max-h-64 min-h-0 overflow-y-auto overscroll-contain p-1.5">
+            <div data-inline-options={inline || undefined} className="max-h-64 min-h-0 overflow-y-auto overscroll-contain p-1.5">
               {filteredOptions.length === 0 ? (
                 <p className="px-2 py-3 text-xs font-semibold text-muted-foreground">
                   {emptyText}

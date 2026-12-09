@@ -28,7 +28,14 @@ it("generates warning colors from the real theme tokens and keeps full row borde
   rows.walkRules(".roomOption", rule => {
     expect(rule.nodes.some(node => node.type === "decl" && node.prop === "border" && node.value === "1px solid var(--border)")).toBe(true);
     expect(rule.nodes.some(node => node.type === "decl" && node.prop === "border-block-end")).toBe(false);
+    expect(rule.nodes.some(node => node.type === "decl" && node.prop === "flex-wrap" && node.value === "nowrap")).toBe(true);
   });
+  let gap = "";
+  rows.walkRules(rule => { if (rule.selector.includes("[data-inline-options]")) rule.walkDecls("gap", declaration => { gap = declaration.value; }); });
+  expect(gap).toBe(".5rem");
+  let columns = "";
+  rows.walkRules(".roomControls", rule => { rule.walkDecls("grid-template-columns", declaration => { columns = declaration.value; }); });
+  expect(columns).toBe("var(--room-control-size) 1.5rem var(--room-control-size)");
   for (const [status, token] of [["Normal", "--theme-success"], ["Exceptional", "--theme-warning"], ["Invalid", "--destructive"]]) {
     let color = "";
     rows.walkRules(`.roomOption[data-eligibility="${status}"]`, rule => { rule.walkDecls("border-color", declaration => { color = declaration.value; }); });

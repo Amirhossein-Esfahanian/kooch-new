@@ -5,7 +5,11 @@
 .guestHint { grid-column: 1 / -1; }
 .roomColumns { display: grid; min-width: 0; gap: 1rem; align-items: start; }
 .availableRooms, .selectedRooms { display: grid; min-width: 0; gap: .75rem; }
-.roomOption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; min-width: 0; padding: .625rem; border: 1px solid var(--border); border-radius: .5rem; }
+.roomOption { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: .5rem; min-width: 0; padding: .625rem; border: 1px solid var(--border); border-radius: .5rem; }
+.availableRooms :global([data-inline-options]) { display: grid; gap: .5rem; }
+.roomControls { --room-control-size: 2rem; display: grid; grid-template-columns: var(--room-control-size) 1.5rem var(--room-control-size); align-items: center; gap: .25rem; flex: 0 0 auto; }
+.roomControlButton.roomControlButton { height: var(--room-control-size); width: var(--room-control-size); min-width: var(--room-control-size); min-height: var(--room-control-size); }
+@media (pointer: coarse) { .roomControls { --room-control-size: 2.75rem; } }
 .roomOption[data-eligibility="Normal"] { border-color: var(--theme-success); }
 .roomOption[data-eligibility="Exceptional"] { border-color: var(--theme-warning); }
 .roomOption[data-eligibility="Invalid"] { border-color: var(--destructive); }

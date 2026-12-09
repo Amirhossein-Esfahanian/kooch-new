@@ -760,13 +760,13 @@ export function ManualReservationDialog({
   }
   function eligibilityNotice(option?: ManualRoomTypeOption) {
     const status = optionEligibility(option);
-    const color = status === "Exceptional" ? "text-warning" : status === "Invalid" ? "text-destructive"
-      : status === "Normal" ? "text-[var(--theme-success)]" : "text-muted-foreground";
-    return <span className={`flex items-start gap-1 text-xs leading-5 ${color}`} data-room-eligibility={status}>
-      <KoochIcon name={status === "Normal" ? "success" : status === "Undetermined" ? "info" : "warning"}
-        className="!h-4 !w-4" aria-label={status === "Normal" ? "تخصیص عادی" : status === "Exceptional" ? "تخصیص استثنایی" : status === "Invalid" ? "تخصیص نامعتبر" : "تخصیص نامشخص"} />
-      {eligibilityMessage(option)}
-    </span>;
+    const color = status === "Exceptional" ? "!text-warning" : status === "Invalid" ? "!text-destructive"
+      : status === "Normal" ? "!text-[var(--theme-success)]" : "!text-muted-foreground";
+    const label = status === "Normal" ? "تخصیص عادی" : status === "Exceptional" ? "تخصیص استثنایی" : status === "Invalid" ? "تخصیص نامعتبر" : "تخصیص نامشخص";
+    return <div className="shrink-0" data-room-eligibility={status}><KoochInfoHint openOnHoverFocus floating popoverRole="tooltip"
+      ariaLabel={`وضعیت تخصیص ${option?.name ?? "اتاق"}: ${label}`} triggerClassName={color}
+      content={eligibilityMessage(option)} icon={<KoochIcon name={status === "Normal" ? "success" : status === "Undetermined" ? "info" : "warning"}
+        className="!h-4 !w-4" aria-label={label} />} /></div>;
   }
   const selectedTypeIdsKey = [...new Set([
     ...draft.roomIds.map(id => selectableRooms.find(room => String(room.roomId) === id)?.roomTypeId),
@@ -2500,24 +2500,21 @@ export function ManualReservationDialog({
                       const option = manualOptions.find(option => String(option.roomTypeId) === String(item.value))!;
                       const quantity = toNonNegativeInt(draft.typeQuantities[option.roomTypeId] ?? "0");
                       return <div className={styles.roomOption} data-eligibility={optionEligibility(option)}>
-                        <div className="grid min-w-0 gap-1">
-                          <p className="break-words text-sm font-semibold text-foreground">{option.name}</p>
+                        <div className="grid min-w-0 flex-1 gap-1">
+                          <div className="flex min-w-0 items-center gap-1"><p className="break-words text-sm font-semibold text-foreground">{option.name}</p>{eligibilityNotice(option)}</div>
                           <div className="grid gap-0.5 text-xs text-muted-foreground">{item.description}</div>
-                          {eligibilityNotice(option)}
                         </div>
-                        <div role="group" aria-label={`انتخاب ${option.name}`} className="flex shrink-0 items-center gap-2" dir="ltr">
-                          {quantity > 0 && <>
-                            <KoochButton type="button" size="icon" variant="outline" aria-label={quantity === 1 ? `حذف ${option.name}` : `کاهش تعداد ${option.name}`}
+                        <div role="group" aria-label={`انتخاب ${option.name}`} className={styles.roomControls} dir="ltr">
+                          <span>{quantity > 0 &&
+                            <KoochButton type="button" size="icon" variant="outline" className={styles.roomControlButton} aria-label={quantity === 1 ? `حذف ${option.name}` : `کاهش تعداد ${option.name}`}
                               onClick={() => {
                                 updateTypeSelection(String(option.roomTypeId), String(quantity - 1));
                                 if (quantity === 1) window.requestAnimationFrame(() => document.getElementById("manual-room-types")?.focus());
                               }}>
                               {quantity === 1 ? <KoochIcon name="delete" className="!h-4 !w-4" /> : <span aria-hidden="true">−</span>}
-                            </KoochButton>
-                            <output aria-label={`تعداد در فهرست ${option.name}`} aria-live="polite" aria-atomic="true"
-                              className="min-w-6 text-center text-sm font-semibold tabular-nums">{toPersianDigits(quantity)}</output>
-                          </>}
-                          <KoochButton type="button" size="icon" variant="outline" data-room-increase aria-label={`افزایش تعداد ${option.name}`}
+                            </KoochButton>}</span>
+                          <span className="text-center text-sm font-semibold tabular-nums">{quantity > 0 && <output aria-label={`تعداد در فهرست ${option.name}`} aria-live="polite" aria-atomic="true">{toPersianDigits(quantity)}</output>}</span>
+                          <KoochButton type="button" size="icon" variant="outline" className={styles.roomControlButton} data-room-increase aria-label={`افزایش تعداد ${option.name}`}
                             disabled={!availabilityLoaded || loadingRooms || quantity >= option.availableCount || selectedRoomCount >= requestedRoomCount || optionEligibility(option) === "Invalid"}
                             onClick={() => updateTypeSelection(String(option.roomTypeId), String(quantity + 1))}>
                             <span aria-hidden="true">+</span>
@@ -2536,13 +2533,23 @@ export function ManualReservationDialog({
                         renderInlineOption={(item, checked) => {
                           const type = sortedNamedOptions.find(({ option }) => String(option.value) === String(item.value))?.type;
                           return <div className={styles.roomOption} data-eligibility={optionEligibility(type)}>
-                            <KoochButton type="button" variant="ghost" className="h-auto w-full whitespace-normal text-start"
+                            <div className="grid min-w-0 flex-1 gap-1">
+                              <div className="flex min-w-0 items-center gap-1"><span className="break-words text-sm font-semibold">{item.label}</span>{eligibilityNotice(type)}</div>
+                              {item.description}
+                            </div>
+                            <div className={styles.roomControls} dir="ltr">
+                            <span>{checked && <KoochButton type="button" size="icon" variant="outline" className={styles.roomControlButton}
+                              aria-label={String(item.label)} aria-pressed={true} onClick={() => updateSelectedRooms(draft.roomIds.filter(id => id !== String(item.value)))}>
+                              <KoochIcon name="delete" className="!h-4 !w-4" />
+                            </KoochButton>}</span>
+                            <span className="text-center text-sm font-semibold tabular-nums">{checked && toPersianDigits(1)}</span>
+                            {!checked ? <KoochButton type="button" size="icon" variant="outline" className={styles.roomControlButton}
                               aria-label={String(item.label)} aria-pressed={checked} disabled={item.disabled}
                               onClick={() => updateSelectedRooms(checked ? draft.roomIds.filter(id => id !== String(item.value))
                                 : [...draft.roomIds, String(item.value)])}>
-                              <span className="grid min-w-0 flex-1 gap-1"><span>{item.label}</span>{item.description}{eligibilityNotice(type)}</span>
-                              <span aria-hidden="true">{checked ? "✓" : "+"}</span>
-                            </KoochButton>
+                              <span aria-hidden="true">+</span>
+                            </KoochButton> : <span />}
+                            </div>
                           </div>;
                         }}
                         value={draft.roomIds} onChange={value => updateSelectedRooms(value.map(String))}

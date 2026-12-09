@@ -264,6 +264,21 @@ it.each(["TypeBasedInventory", "NamedRooms"])("renders server option eligibility
   expect(statuses()).toEqual(["Normal", "Normal", "Exceptional", "Undetermined", "Invalid"]);
   expect(within(available).getByRole("img", { name: "تخصیص استثنایی" })).toBeTruthy();
   expect(within(available).getByRole("img", { name: "تخصیص نامعتبر" })).toBeTruthy();
+  const hint = within(available).getByRole("button", { name: "وضعیت تخصیص استثنایی: تخصیص استثنایی" });
+  expect(screen.queryByText("امکان تخصیص استثنایی؛ انتخاب صریح و تأیید لازم است.")).toBeNull();
+  fireEvent.mouseEnter(hint);
+  expect(await screen.findByRole("tooltip")).toHaveProperty("textContent", "امکان تخصیص استثنایی؛ انتخاب صریح و تأیید لازم است.");
+  fireEvent.keyDown(hint, { key: "Escape" });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  fireEvent.click(hint);
+  expect(await screen.findByRole("tooltip")).toBeTruthy();
+  fireEvent.keyDown(hint, { key: "Escape" });
+  fireEvent.blur(hint);
+  fireEvent.focus(hint);
+  expect(await screen.findByRole("tooltip")).toBeTruthy();
+  fireEvent.keyDown(hint, { key: "Escape" });
+  expect(screen.getByRole("dialog", { name: "افزودن رزرو" })).toBeTruthy();
+  expect(hint.closest("[data-eligibility]")?.querySelector("[dir='ltr']")?.children).toHaveLength(3);
   const invalid = within(available).getByRole("button", { name: mode === "NamedRooms" ? "نامعتبر" : "افزایش تعداد نامعتبر" }) as HTMLButtonElement;
   expect(invalid.disabled).toBe(true);
   const unknown = within(available).getByRole("button", { name: mode === "NamedRooms" ? "نامشخص" : "افزایش تعداد نامشخص" }) as HTMLButtonElement;
@@ -278,6 +293,7 @@ it.each(["TypeBasedInventory", "NamedRooms"])("renders server option eligibility
   const removal = mode === "NamedRooms" ? within(available).getByRole("button", { name: "نامشخص" })
     : within(available).getByRole("button", { name: "حذف نامشخص" });
   expect((removal as HTMLButtonElement).disabled).toBe(false);
+  expect(removal.closest("[dir='ltr']")?.children).toHaveLength(3);
   const latest = new URL(mocks.api.mock.calls.filter(([path]) => path.includes("available-rooms")).at(-1)![0], "http://test").searchParams;
   expect(latest.get(mode === "NamedRooms" ? "roomIds" : "roomTypeSelections[0].roomTypeId")).toBe("21");
   fireEvent.change(screen.getByPlaceholderText(mode === "NamedRooms" ? "جستجوی اتاق..." : "جستجوی نوع اتاق..."), { target: { value: "عادی" } });
