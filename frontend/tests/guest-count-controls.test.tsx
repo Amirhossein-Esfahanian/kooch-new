@@ -14,6 +14,19 @@ function AdminCounts() {
     onChildAgeChange={(index, age) => setAges(current => current.map((value, i) => i === index ? age : value))} />;
 }
 
+it("puts the required age marker first without adding markers to optional public ages", () => {
+  const { unmount } = render(<AdminCounts />);
+  fireEvent.click(screen.getByRole("button", { name: "افزایش کودک" }));
+  const required = screen.getByRole("combobox", { name: "سن کودک ۱" });
+  const title = required.closest("label")?.firstElementChild;
+  expect(title?.firstElementChild?.textContent).toBe("*");
+  expect(title?.firstElementChild?.classList.contains("text-destructive")).toBe(true);
+  unmount();
+  render(<GuestCountControls adults={1} childrenCount={1} childAges={[5]}
+    onAdultsChange={() => {}} onChildrenChange={() => {}} onChildAgeChange={() => {}} />);
+  expect(screen.getByRole("combobox", { name: "سن کودک ۱" }).closest("label")?.querySelector(".text-destructive")).toBeNull();
+});
+
 it("uses bounded non-submit counters and explicit child ages, preserving siblings on removal", () => {
   render(<AdminCounts />);
   expect((screen.getByRole("button", { name: "کاهش بزرگسال" }) as HTMLButtonElement).disabled).toBe(true);

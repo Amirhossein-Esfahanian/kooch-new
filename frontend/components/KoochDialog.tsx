@@ -55,6 +55,7 @@ export type KoochDialogProps = {
   children: ReactNode;
   closeButtonClassName?: string;
   closeDisabled?: boolean;
+  dismissOnEscapeOrBackdrop?: boolean;
   contentClassName?: string;
   description?: ReactNode;
   dir?: "ltr" | "rtl";
@@ -75,6 +76,7 @@ export function KoochDialog({
   children,
   closeButtonClassName = "",
   closeDisabled = false,
+  dismissOnEscapeOrBackdrop = true,
   contentClassName = "",
   description,
   dir = "rtl",
@@ -159,7 +161,7 @@ export function KoochDialog({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        if (!closeDisabled) {
+        if (!closeDisabled && dismissOnEscapeOrBackdrop) {
           event.preventDefault();
           onOpenChange(false);
         }
@@ -208,7 +210,7 @@ export function KoochDialog({
     return () => {
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [closeDisabled, onOpenChange, open]);
+  }, [closeDisabled, dismissOnEscapeOrBackdrop, onOpenChange, open]);
 
   if (!isClient || !isMounted) return null;
 
@@ -233,7 +235,7 @@ export function KoochDialog({
         )}
         disabled={closeDisabled}
         onClick={() => {
-          if (!closeDisabled) {
+          if (!closeDisabled && dismissOnEscapeOrBackdrop) {
             onOpenChange(false);
           }
         }}

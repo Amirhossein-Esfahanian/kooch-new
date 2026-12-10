@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { webcrypto } from "node:crypto";
 import { ManualReservationDialog } from "@/components/reservations/ManualReservationDialog";
+import { KoochDialog } from "@/components/KoochDialog";
 import { ManualOrderSettlement } from "@/components/reservations/ManualOrderSettlement";
 import { ReservationDetailsDialog } from "@/components/reservations/ReservationDetailsDialog";
 import { ApiRequestError } from "@/lib/owner-api";
@@ -359,21 +360,72 @@ it("keeps compact review grouped, unit details collapsed and negotiated inputs o
   expect(within(review).getAllByText("مبلغ کل سفارش")).toHaveLength(1);
   expect(within(review).getByText("مبلغ کل سفارش").parentElement?.textContent).toContain("۶۰۰ تومان");
   enableNegotiatedUnit(1);
+  const toggle = screen.getByRole("button", { name: /^ویرایش قیمت / });
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  expect(toggle.title).toBe("بستن ویرایش قیمت");
+  expect(toggle.classList.contains("border-primary")).toBe(true);
   expect(screen.getAllByRole("textbox", { name: "مبلغ توافقی" })).toHaveLength(3);
   expect(details.open).toBe(false);
   const amount = screen.getAllByRole("textbox", { name: "مبلغ توافقی" })[1] as HTMLInputElement;
   expect(amount.value).toBe("۲۰۰");
   fireEvent.change(amount, { target: { value: "250" } });
-  fireEvent.change(screen.getByLabelText(/^دلیل نرخ توافقی/), { target: { value: "دلیل محفوظ" } });
+  fireEvent.change(screen.getByLabelText(/دلیل نرخ توافقی/), { target: { value: "دلیل محفوظ" } });
   const edit = screen.getByRole("button", { name: /^ویرایش قیمت / });
   fireEvent.click(edit);
+  expect(edit.getAttribute("aria-pressed")).toBe("false");
+  expect(edit.title).toBe("ویرایش قیمت");
   expect(screen.queryByRole("textbox", { name: "مبلغ توافقی" })).toBeNull();
   fireEvent.click(edit);
   expect((screen.getAllByRole("textbox", { name: "مبلغ توافقی" })[1] as HTMLInputElement).value).toBe("۲۵۰");
-  expect((screen.getByLabelText(/^دلیل نرخ توافقی/) as HTMLTextAreaElement).value).toBe("دلیل محفوظ");
+  expect((screen.getByLabelText(/دلیل نرخ توافقی/) as HTMLTextAreaElement).value).toBe("دلیل محفوظ");
   fireEvent.click(screen.getByRole("button", { name: /بازگردانی قیمت.*واحد ۲/ }));
   expect((screen.getAllByRole("textbox", { name: "مبلغ توافقی" })[1] as HTMLInputElement).value).toBe("۲۰۰");
-  expect(screen.queryByLabelText(/^دلیل نرخ توافقی/)).toBeNull();
+  expect(screen.queryByLabelText(/دلیل نرخ توافقی/)).toBeNull();
+});
+
+it("keeps wizard open on Escape and backdrop, with explicit Cancel and close controls", async () => {
+  await openStay();
+  const dialog = screen.getByRole("dialog", { name: "افزودن رزرو" });
+  for (const label of within(dialog).getAllByText(/اقامتگاه|بازه اقامت/).filter(node => node.tagName === "LABEL")) {
+    if (label.querySelector(".text-destructive")) expect(label.firstElementChild?.textContent).toBe("*");
+  }
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.click(screen.getByRole("button", { name: "بستن دیالوگ" }));
+  expect(screen.getByRole("dialog", { name: "افزودن رزرو" })).toBe(dialog);
+  fireEvent.click(screen.getByRole("button", { name: "انصراف" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "افزودن رزرو" }));
+  await screen.findByRole("dialog");
+  fireEvent.click(screen.getByRole("button", { name: /^بستن$/ }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("preserves shared dialog dismissal defaults", async () => {
+  const change = vi.fn();
+  render(<KoochDialog open onOpenChange={change} title="دیالوگ معمولی">محتوا</KoochDialog>);
+  await screen.findByRole("dialog", { name: "دیالوگ معمولی" });
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(change).toHaveBeenCalledWith(false);
+  change.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "بستن دیالوگ" }));
+  expect(change).toHaveBeenCalledWith(false);
+});
+
+it("keeps one immutable reference price per unit and omits money from occupancy details", async () => {
+  await openStay(vi.fn(), 10, undefined, () => true, false, true);
+  await selectRooms(); await openReview();
+  enableNegotiatedUnit(0);
+  const prices = screen.getAllByRole("group", { name: /^قیمت واحد / });
+  const unit = prices[0];
+  const reference = unit.querySelector("dd")!;
+  expect(within(unit).getAllByText("قیمت محاسبه‌شده")).toHaveLength(1);
+  expect(reference.textContent).toBe("۲۰۰ تومان");
+  fireEvent.change(within(unit).getByRole("textbox", { name: "مبلغ توافقی" }), { target: { value: "250" } });
+  expect(reference.textContent).toBe("۲۰۰ تومان");
+  expect(screen.getByText("نرخ توافقی")).toBeTruthy();
+  const row = unit.closest("li")!;
+  expect(row.querySelector("strong")?.textContent).toBe("۶۵۰ تومان");
+  for (const occupancy of reviewRoomUnits()) expect(occupancy.textContent).not.toContain("تومان");
 });
 
 it("keeps negotiated amounts, reasons and confirmation independent for identical room types", async () => {
@@ -383,7 +435,7 @@ it("keeps negotiated amounts, reasons and confirmation independent for identical
     enableNegotiatedUnit(index);
     const unit = screen.getAllByRole("group", { name: /^قیمت واحد / })[index];
     fireEvent.change(within(unit).getByLabelText("مبلغ توافقی"), { target: { value: amount } });
-    fireEvent.change(within(unit).getByLabelText(/^دلیل نرخ توافقی/), { target: { value: `توافق واحد ${index + 1}` } });
+    fireEvent.change(within(unit).getByLabelText(/دلیل نرخ توافقی/), { target: { value: `توافق واحد ${index + 1}` } });
     fireEvent.click(within(unit).getByRole("button", { name: /^تأیید نرخ توافقی/ }));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "تأیید مبلغ توافقی" }));
   }
@@ -420,11 +472,11 @@ it("opens a single-unit price directly without occupancy details or new preview 
   const amount = screen.getByRole("textbox", { name: "مبلغ توافقی" });
   expect((amount as HTMLInputElement).value).toBe("۲۰۰");
   fireEvent.change(amount, { target: { value: "150" } });
-  const reason = screen.getByLabelText(/^دلیل نرخ توافقی/);
+  const reason = screen.getByLabelText(/دلیل نرخ توافقی/);
   reason.focus();
   for (const value of ["ت", "توافق", "توافق با مهمان"]) fireEvent.change(reason, { target: { value } });
   expect(document.activeElement).toBe(reason);
-  expect(screen.getByLabelText(/^دلیل نرخ توافقی/)).toBe(reason);
+  expect(screen.getByLabelText(/دلیل نرخ توافقی/)).toBe(reason);
   expect(count()).toBe(before);
   expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(true);
 });
@@ -476,7 +528,7 @@ async function openSharedExceptionReview() {
 }
 
 async function confirmSharedException() {
-  fireEvent.change(screen.getByLabelText(/^دلیل استثنای ظرفیت سفارش/), { target: { value: "هماهنگی مشترک" } });
+  fireEvent.change(screen.getByLabelText(/دلیل استثنای ظرفیت سفارش/), { target: { value: "هماهنگی مشترک" } });
   fireEvent.click(screen.getByRole("checkbox", { name: /هماهنگی مالک و مهمان برای تخصیص استثنایی سفارش/ }));
   fireEvent.click(screen.getByRole("checkbox", { name: /قانونی و ایمن بودن اقامت در واحدهای استثنایی/ }));
   await waitFor(() => expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(false));
@@ -485,7 +537,7 @@ async function confirmSharedException() {
 it("keeps prices and textarea identity stable through repeated exception reason typing without preview requests", async () => {
   await openSharedExceptionReview();
   const review = screen.getByRole("region", { name: "خلاصه سفارش دستی" });
-  const reason = screen.getByLabelText(/^دلیل استثنای ظرفیت سفارش/) as HTMLTextAreaElement;
+  const reason = screen.getByLabelText(/دلیل استثنای ظرفیت سفارش/) as HTMLTextAreaElement;
   const body = reason.closest("[data-slot='dialog-body']") as HTMLElement;
   const previews = () => mocks.api.mock.calls.filter(([path]) => path === "/admin/reservations/price-preview").length;
   const before = previews();
@@ -497,7 +549,7 @@ it("keeps prices and textarea identity stable through repeated exception reason 
   for (const text of ["ه", "هم", "هماهنگی", "هماهنگی با مالک", "هماهنگی با مالک و مهمان"]) {
     fireEvent.change(reason, { target: { value: text } });
     reason.setSelectionRange(text.length, text.length);
-    expect(screen.getByLabelText(/^دلیل استثنای ظرفیت سفارش/)).toBe(reason);
+    expect(screen.getByLabelText(/دلیل استثنای ظرفیت سفارش/)).toBe(reason);
     expect(document.activeElement).toBe(reason);
     expect(reason.selectionStart).toBe(text.length);
     expect(body.scrollTop).toBe(180);
@@ -570,7 +622,7 @@ it("invalidates order safety confirmations when the server exceptional allocatio
   fireEvent.click(screen.getByRole("button", { name: "بازگشت" }));
   await waitFor(() => expect((screen.getByRole("button", { name: "بررسی نهایی" }) as HTMLButtonElement).disabled).toBe(false));
   await openReview();
-  expect((screen.getByLabelText(/^دلیل استثنای ظرفیت سفارش/) as HTMLTextAreaElement).value).toBe("هماهنگی مشترک");
+  expect((screen.getByLabelText(/دلیل استثنای ظرفیت سفارش/) as HTMLTextAreaElement).value).toBe("هماهنگی مشترک");
   expect((screen.getByRole("checkbox", { name: /هماهنگی مالک و مهمان برای تخصیص استثنایی سفارش/ }) as HTMLInputElement).checked).toBe(false);
   expect((screen.getByRole("checkbox", { name: /قانونی و ایمن بودن اقامت در واحدهای استثنایی/ }) as HTMLInputElement).checked).toBe(false);
   expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(true);
@@ -754,7 +806,7 @@ it.each([false, true])("negotiated pricing requires a reason and explicit confir
   expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(true);
   const confirm = screen.getByRole("button", { name: /^تأیید نرخ توافقی اتاق/ });
   expect((confirm as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText(/^دلیل نرخ توافقی/), { target: { value: "توافق با مهمان" } });
+  fireEvent.change(screen.getByLabelText(/دلیل نرخ توافقی/), { target: { value: "توافق با مهمان" } });
   fireEvent.click(confirm);
   const dialog = await screen.findByRole("alertdialog", { name: "تأیید نرخ توافقی" });
   fireEvent.click(within(dialog).getByRole("button", { name: "تأیید مبلغ توافقی" }));
@@ -779,7 +831,7 @@ it("negotiated pricing rejects zero and requires renewed confirmation after edit
   expect(screen.getByText("مبلغ باید مثبت و حداکثر دارای دو رقم اعشار باشد.")).toBeTruthy();
   expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(amount, { target: { value: "150" } });
-  fireEvent.change(screen.getByLabelText(/^دلیل نرخ توافقی/), { target: { value: "دلیل" } });
+  fireEvent.change(screen.getByLabelText(/دلیل نرخ توافقی/), { target: { value: "دلیل" } });
   fireEvent.click(screen.getByRole("button", { name: /^تأیید نرخ توافقی اتاق/ }));
   fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "تأیید مبلغ توافقی" }));
   fireEvent.change(amount, { target: { value: "160" } });

@@ -199,7 +199,11 @@ export const KoochAmountInput = forwardRef<HTMLInputElement, KoochAmountInputPro
       <KoochInput {...props} ref={ref} id={inputId} type="text" inputMode="decimal" dir="ltr"
         aria-describedby={mergeAriaIds(describedBy, wordsId)}
         value={formatLocalizedAmount(value, { preserveDecimals: true })}
-        onChange={event => onValueChange(normalizeLocalizedAmount(event.target.value))} />
+        onChange={event => {
+          const normalized = normalizeLocalizedAmount(event.target.value);
+          if (/^[+-]?\d*(?:\.\d*)?$/.test(normalized)) onValueChange(normalized);
+          else event.target.value = formatLocalizedAmount(value, { preserveDecimals: true });
+        }} />
       <KoochAmountInWords id={wordsId} value={value} currencyLabel={currencyLabel} />
     </div>;
   },
@@ -307,12 +311,14 @@ export function KoochTextarea({
 export type KoochLabelProps = LabelHTMLAttributes<HTMLLabelElement> & {
   className?: string;
   required?: boolean;
+  requiredMarkAtStart?: boolean;
 };
 
 export function KoochLabel({
   children,
   className = "",
   required = false,
+  requiredMarkAtStart = false,
   ...props
 }: KoochLabelProps) {
   return (
@@ -323,8 +329,9 @@ export function KoochLabel({
       )}
       {...props}
     >
+      {required && requiredMarkAtStart && <span aria-hidden="true" className="me-1 text-destructive">*</span>}
       {children}
-      {required && <span className="mr-1 text-destructive">*</span>}
+      {required && !requiredMarkAtStart && <span className="mr-1 text-destructive">*</span>}
     </label>
   );
 }
@@ -335,6 +342,7 @@ export type KoochFieldProps = HTMLAttributes<HTMLDivElement> &
     className?: string;
     label?: ReactNode;
     required?: boolean;
+    requiredMarkAtStart?: boolean;
   };
 
 export function KoochField({
@@ -344,6 +352,7 @@ export function KoochField({
   helperText,
   label,
   required = false,
+  requiredMarkAtStart = false,
   ...props
 }: KoochFieldProps) {
   const generatedId = useId();
@@ -408,6 +417,7 @@ export function KoochField({
           htmlFor={usesGroupSemantics ? undefined : controlId}
           id={labelId}
           required={required}
+          requiredMarkAtStart={requiredMarkAtStart}
         >
           {label}
         </KoochLabel>

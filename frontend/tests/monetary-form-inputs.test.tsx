@@ -19,6 +19,22 @@ function EditableAmount({ onChange = vi.fn() }: { onChange?: (value: string) => 
 }
 
 describe("shared monetary form control", () => {
+  it("rejects alphabetic and malformed typed or pasted input while accepting localized notation", () => {
+    const onChange = vi.fn();
+    render(<EditableAmount onChange={onChange} />);
+    const input = screen.getByLabelText("مبلغ");
+    fireEvent.change(input, { target: { value: "۱۲٬۳۴۵٫۶۰" } });
+    expect(onChange).toHaveBeenLastCalledWith("12345.60");
+    const calls = onChange.mock.calls.length;
+    for (const value of ["abc", "۱۲تومان", "1e5", "1/2", "1.2.3", "--1", "۵۰۰🙂"]) {
+      fireEvent.paste(input, { clipboardData: { getData: () => value } });
+      fireEvent.change(input, { target: { value } });
+      expect(input).toHaveProperty("value", "۱۲٬۳۴۵٫۶۰");
+    }
+    expect(onChange).toHaveBeenCalledTimes(calls);
+    fireEvent.change(input, { target: { value: "١٢٣" } });
+    expect(onChange).toHaveBeenLastCalledWith("123");
+  });
   it("shows grouped Persian digits and words, with a raw numeric value and associated error", () => {
     const onChange = vi.fn();
     render(<EditableAmount onChange={onChange} />);

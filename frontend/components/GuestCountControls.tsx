@@ -44,7 +44,7 @@ export function GuestCountControls({ adults, childrenCount, childAges, onAdultsC
       <p className={compact ? "text-xs text-muted-foreground" : "mb-3 text-sm leading-6 text-muted-foreground"}>برای محاسبه دقیق، سن کودک را وارد کنید.</p>
       <div className={compact ? "grid gap-3 sm:grid-cols-2 lg:grid-cols-3" : "grid gap-3"}>
         {childAges.map((age, index) => <label className="grid gap-2 text-sm font-bold text-foreground" key={index}>
-          سن کودک {number(index + 1)}
+          <span>{requireChildAges && <span aria-hidden="true" className="me-1 text-destructive">*</span>}سن کودک {number(index + 1)}</span>
           <select className="kooch-form-control h-11 min-w-0 px-3 text-sm font-bold" required={requireChildAges}
             aria-invalid={requireChildAges && age === "" || undefined} value={age}
             onChange={event => onChildAgeChange(index, event.target.value)}>

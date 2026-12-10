@@ -1167,6 +1167,7 @@ export function ManualReservationDialog({
     className={`md:col-span-2 ${isWizard ? styles.stayDates : ""}`}
     label="بازه اقامت"
     required
+    requiredMarkAtStart={isWizard}
   >
     <KoochDatePicker
       {...(isWizard ? { combinedField: true, showCombinedFieldLabels: true, fieldSize: "compact" as const } : {})}
@@ -2196,6 +2197,7 @@ export function ManualReservationDialog({
         bodyClassName={isWizard ? styles.body : undefined}
         footerClassName={isWizard ? styles.footer : undefined}
         closeDisabled={submitting}
+        dismissOnEscapeOrBackdrop={!isWizard}
         title={createdOrder ? <span ref={successHeadingRef} tabIndex={-1} role="status"
           className="inline-flex items-center gap-3 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <svg className={styles.savedCheck} viewBox="0 0 52 52" fill="none" aria-hidden="true">
@@ -2394,7 +2396,7 @@ export function ManualReservationDialog({
                 ))}
 
                 {context === "admin" && showStay && (
-                  <KoochField className={isWizard ? "md:col-span-2" : undefined} label="اقامتگاه" required>
+                  <KoochField className={isWizard ? "md:col-span-2" : undefined} label="اقامتگاه" required requiredMarkAtStart={isWizard}>
                     <KoochSearchableSelect
                       disabled={isLockedEdit}
                       emptyText="اقامتگاهی پیدا نشد."
@@ -2439,7 +2441,7 @@ export function ManualReservationDialog({
                 )}
 
                 {!isEditMode && showStay && (
-                  <KoochField className="md:col-span-2" label="مهمان" required>
+                  <KoochField className="md:col-span-2" label="مهمان" required requiredMarkAtStart={isWizard}>
                     <div className={isWizard ? styles.guestRow : "grid gap-2 sm:grid-cols-[1fr_auto]"}>
                       <KoochSearchableSelect
                         disabled={isLockedEdit}
@@ -2550,7 +2552,7 @@ export function ManualReservationDialog({
                         }}
                       />
                     </KoochField>}
-                    {rooms.length > 0 && <KoochField label="اتاق" required>
+                    {rooms.length > 0 && <KoochField label="اتاق" required requiredMarkAtStart={isWizard}>
                       <KoochMultiSelect inline id="manual-named-rooms"
                         disabled={!selectedPropertyId || loadingRooms || Boolean(availabilityError) || !availabilityLoaded}
                         options={sortedNamedOptions.map(({ option, type }) => ({ ...option,
@@ -2753,7 +2755,7 @@ export function ManualReservationDialog({
                               <p className="text-xs font-semibold text-foreground">
                                 {`کودک ${new Intl.NumberFormat("fa-IR").format(index + 1)}`}
                               </p>
-                              {isWizard ? <KoochField label={`سن کودک ${index + 1}`} required>
+                              {isWizard ? <KoochField label={`سن کودک ${index + 1}`} required requiredMarkAtStart>
                                 <KoochInput type="number" min={0} max={17} value={age}
                                   onChange={event => updateChildAge(index, event.target.value)} />
                               </KoochField> : <div
@@ -2868,7 +2870,9 @@ export function ManualReservationDialog({
                     <div className="flex items-center gap-1">
                       <strong>{amountReady ? formatCurrency(group.indexes.reduce((sum, index) => sum + finalRoomAmounts[index], 0), { currencyLabel }) : "قیمت آماده نیست"}</strong>
                       {negotiatedEnabled && amountReady && <KoochButton type="button" size="icon" variant="ghost" disabled={submitting}
-                        aria-label={`ویرایش قیمت ${group.name}`} title={`ویرایش قیمت ${group.name}`}
+                        aria-label={`ویرایش قیمت ${group.name}`} title={group.indexes.some(index => negotiatedEditorUnits.includes(index)) ? "بستن ویرایش قیمت" : "ویرایش قیمت"}
+                        aria-pressed={group.indexes.some(index => negotiatedEditorUnits.includes(index))}
+                        className={group.indexes.some(index => negotiatedEditorUnits.includes(index)) ? "border border-primary bg-primary/10" : undefined}
                         aria-expanded={group.indexes.some(index => negotiatedEditorUnits.includes(index))} aria-controls={`manual-price-group-${group.id}`}
                         onClick={() => {
                           const open = !group.indexes.some(index => negotiatedEditorUnits.includes(index));
@@ -2897,7 +2901,6 @@ export function ManualReservationDialog({
                         className={`grid min-w-0 gap-2 rounded-lg border p-2 ${evaluation?.status === "Exceptional" ? "border-warning" : "border-border"}`}>
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span>{reviewUnits[index].roomId != null ? name : `واحد ${toPersianDigits(index + 1)}`}</span>
-                          <span className="font-semibold">{roomPrices[index] ? formatCurrency(finalRoomAmounts[index], { currencyLabel }) : "قیمت آماده نیست"}</span>
                         </div>
                         {allocation && <p className="text-xs text-muted-foreground">واحد {toPersianDigits(index + 1)}: {toPersianDigits(allocation.adults)} بزرگسال، {toPersianDigits(allocation.childAges.length)} کودک{allocation.childAges.length ? ` (سن: ${allocation.childAges.map(toPersianDigits).join("، ")})` : ""}</p>}
                         {evaluation && <p className="text-xs text-muted-foreground">
@@ -2919,8 +2922,16 @@ export function ManualReservationDialog({
                         const adjustment = negotiatedValues[index];
                         const adjusted = Boolean(adjustment?.amount);
                         return <div key={index} role="group" aria-label={`قیمت واحد ${toPersianDigits(index + 1)}`} className="grid gap-2 sm:grid-cols-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
-                            <span className="text-xs font-semibold">{group.indexes.length > 1 ? `واحد ${toPersianDigits(index + 1)} · ` : ""}{adjusted ? "نرخ توافقی" : "قیمت محاسبه‌شده"}</span>
+                          {group.indexes.length > 1 && <p className="text-xs font-semibold sm:col-span-2">واحد {toPersianDigits(index + 1)}</p>}
+                          <dl className="grid content-start gap-1 text-xs"><dt className="text-muted-foreground">قیمت محاسبه‌شده</dt>
+                            <dd className="font-semibold tabular-nums">{formatCurrency(roomPrices[index].finalAmount, { currencyLabel })}</dd></dl>
+                          <div className="grid content-start gap-1">
+                          <KoochField label="مبلغ توافقی"
+                            error={adjustment?.amount && !validNegotiatedAmount(adjustment.amount) ? "مبلغ باید مثبت و حداکثر دارای دو رقم اعشار باشد." : undefined}>
+                            <KoochAmountInput currencyLabel={currencyLabel} disabled={submitting}
+                              value={adjustment?.amount ?? String(roomPrices[index].finalAmount)}
+                              onValueChange={amount => updateNegotiated(index, { amount })} />
+                          </KoochField>
                             <KoochButton type="button" size="sm" variant="ghost" disabled={submitting || !adjusted}
                               aria-label={`بازگردانی قیمت ${unitLabel}`} onClick={() => {
                                 const values = { ...negotiatedValues };
@@ -2930,14 +2941,8 @@ export function ManualReservationDialog({
                               <KoochIcon name="reset" className="!h-4 !w-4" />بازگردانی قیمت
                             </KoochButton>
                           </div>
-                          <KoochField label="مبلغ توافقی" helperText={`قیمت محاسبه‌شده: ${formatCurrency(roomPrices[index].finalAmount, { currencyLabel })}`}
-                            error={adjustment?.amount && !validNegotiatedAmount(adjustment.amount) ? "مبلغ باید مثبت و حداکثر دارای دو رقم اعشار باشد." : undefined}>
-                            <KoochAmountInput currencyLabel={currencyLabel} disabled={submitting}
-                              value={adjustment?.amount ?? String(roomPrices[index].finalAmount)}
-                              onValueChange={amount => updateNegotiated(index, { amount })} />
-                          </KoochField>
                           {adjusted && <>
-                            <KoochField label={`دلیل نرخ توافقی — ${unitLabel}`} required>
+                            <KoochField label="دلیل نرخ توافقی" required requiredMarkAtStart>
                               <KoochTextarea rows={2} maxLength={100} disabled={submitting} value={adjustment.reason}
                                 onChange={event => updateNegotiated(index, { reason: event.target.value })} />
                             </KoochField>
@@ -2960,14 +2965,14 @@ export function ManualReservationDialog({
             {exceptionalUnits.length > 0 && <fieldset className="grid gap-2 rounded-lg border border-warning p-3" disabled={submitting}>
               <legend className="px-1 text-sm font-semibold text-warning">تأیید استثنای ظرفیت سفارش</legend>
               <p className="text-xs text-muted-foreground">این دلیل و تأییدها فقط برای واحدهای دارای تخصیص استثنایی ثبت می‌شوند.</p>
-              <KoochField label="دلیل استثنای ظرفیت سفارش" required>
+              <KoochField label="دلیل استثنای ظرفیت سفارش" required requiredMarkAtStart>
                 <KoochTextarea rows={2} className="!min-h-16" maxLength={100} value={sharedOccupancyConsent.reason}
                   onChange={event => updateOccupancyConsent({ reason: event.target.value })} />
               </KoochField>
               <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={sharedOccupancyConsent.coordinated}
-                onChange={event => updateOccupancyConsent({ coordinated: event.target.checked })} /><span>هماهنگی مالک و مهمان برای تخصیص استثنایی سفارش انجام شده است.<span aria-hidden="true" className="mr-1 text-destructive">*</span></span></label>
+                onChange={event => updateOccupancyConsent({ coordinated: event.target.checked })} /><span><span aria-hidden="true" className="me-1 text-destructive">*</span>هماهنگی مالک و مهمان برای تخصیص استثنایی سفارش انجام شده است.</span></label>
               <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={sharedOccupancyConsent.safe}
-                onChange={event => updateOccupancyConsent({ safe: event.target.checked })} /><span>قانونی و ایمن بودن اقامت در واحدهای استثنایی را تأیید می‌کنم.<span aria-hidden="true" className="mr-1 text-destructive">*</span></span></label>
+                onChange={event => updateOccupancyConsent({ safe: event.target.checked })} /><span><span aria-hidden="true" className="me-1 text-destructive">*</span>قانونی و ایمن بودن اقامت در واحدهای استثنایی را تأیید می‌کنم.</span></label>
             </fieldset>}
             <section aria-label="تنظیمات رزرو" className="grid gap-2 rounded-lg border border-border p-3">
             <h3 className="text-sm font-semibold">تنظیمات رزرو</h3>
