@@ -2868,9 +2868,10 @@ export function ManualReservationDialog({
                     <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{group.name} × {toPersianDigits(group.indexes.length)}</h3>
                       {group.indexes.some(index => negotiatedValues[index]?.amount) && <KoochBadge variant="muted">نرخ توافقی</KoochBadge>}
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-2">
                       <strong>{amountReady ? formatCurrency(group.indexes.reduce((sum, index) => sum + finalRoomAmounts[index], 0), { currencyLabel }) : "قیمت آماده نیست"}</strong>
                       {negotiatedEnabled && amountReady && <KoochButton type="button" size="icon"
+                        className={styles.priceToggle}
                         variant={group.indexes.some(index => negotiatedEditorUnits.includes(index)) ? "primary" : "ghost"} disabled={submitting}
                         aria-label={`ویرایش قیمت ${group.name}`} title={group.indexes.some(index => negotiatedEditorUnits.includes(index)) ? "بستن ویرایش قیمت" : "ویرایش قیمت"}
                         aria-pressed={group.indexes.some(index => negotiatedEditorUnits.includes(index))}
@@ -2925,9 +2926,9 @@ export function ManualReservationDialog({
                         return <div key={index} role="group" aria-label={`قیمت واحد ${toPersianDigits(index + 1)}`} className="grid items-start gap-3 sm:grid-cols-2">
                           {group.indexes.length > 1 && <p className="text-xs font-semibold sm:col-span-2">واحد {toPersianDigits(index + 1)}</p>}
                           <div className="grid min-w-0 content-start justify-items-start gap-2">
-                            <dl className="grid gap-2 text-sm"><dt className="font-semibold">قیمت محاسبه‌شده</dt>
-                              <dd className="font-semibold tabular-nums">{formatCurrency(roomPrices[index].finalAmount, { currencyLabel })}</dd></dl>
-                            <KoochButton type="button" size="sm" variant="ghost" className="w-fit" disabled={submitting || !adjusted}
+                            <dl className="grid gap-2 text-sm"><dt className="font-normal text-muted-foreground">قیمت محاسبه‌شده</dt>
+                              <dd className="font-medium tabular-nums">{formatCurrency(roomPrices[index].finalAmount, { currencyLabel })}</dd></dl>
+                            <KoochButton type="button" size="sm" variant="outline" className="w-fit" disabled={submitting || !adjusted}
                               aria-label={`بازگردانی قیمت ${unitLabel}`} onClick={() => {
                                 const values = { ...negotiatedValues };
                                 delete values[index];
@@ -2936,7 +2937,7 @@ export function ManualReservationDialog({
                               <KoochIcon name="reset" className="!h-4 !w-4" />بازگردانی قیمت
                             </KoochButton>
                           </div>
-                          <KoochField className="min-w-0 content-start" label="مبلغ توافقی"
+                          <KoochField className={`${styles.priceField} min-w-0 content-start`} label="مبلغ توافقی"
                             error={adjustment?.amount && !validNegotiatedAmount(adjustment.amount) ? "مبلغ باید مثبت و حداکثر دارای دو رقم اعشار باشد." : undefined}>
                             <KoochAmountInput currencyLabel={currencyLabel} disabled={submitting}
                               value={adjustment?.amount ?? String(roomPrices[index].finalAmount)}

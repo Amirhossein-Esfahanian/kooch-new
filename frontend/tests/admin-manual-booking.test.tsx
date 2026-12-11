@@ -364,6 +364,8 @@ it("keeps compact review grouped, unit details collapsed and negotiated inputs o
   expect(toggle.getAttribute("aria-pressed")).toBe("true");
   expect(toggle.title).toBe("بستن ویرایش قیمت");
   expect(toggle.classList.contains("bg-primary")).toBe(true);
+  expect(toggle.className).toContain("priceToggle");
+  expect(toggle.parentElement?.classList.contains("gap-2")).toBe(true);
   expect(toggle.querySelector<HTMLElement>("span[style]")?.style.backgroundColor).toBe("var(--primary-foreground)");
   expect(screen.getAllByRole("textbox", { name: "مبلغ توافقی" })).toHaveLength(3);
   expect(details.open).toBe(false);
@@ -419,12 +421,18 @@ it("keeps one immutable reference price per unit and omits money from occupancy 
   const prices = screen.getAllByRole("group", { name: /^قیمت واحد / });
   const unit = prices[0];
   const reference = unit.querySelector("dd")!;
+  expect(reference.classList.contains("font-medium")).toBe(true);
+  expect(reference.previousElementSibling?.classList.contains("text-muted-foreground")).toBe(true);
+  const reset = within(unit).getByRole("button", { name: /بازگردانی قیمت/ }) as HTMLButtonElement;
+  expect(reset.classList.contains("border-border")).toBe(true);
+  expect(reset.disabled).toBe(true);
   expect(within(unit).getAllByText("قیمت محاسبه‌شده")).toHaveLength(1);
   expect(reference.textContent).toBe("۲۰۰ تومان");
   expect(unit.classList.contains("items-start")).toBe(true);
   expect(unit.classList.contains("sm:grid-cols-2")).toBe(true);
   expect(reference.closest("dl")?.parentElement?.contains(within(unit).getByRole("button", { name: /بازگردانی قیمت/ }))).toBe(true);
   fireEvent.change(within(unit).getByRole("textbox", { name: "مبلغ توافقی" }), { target: { value: "250" } });
+  expect(reset.disabled).toBe(false);
   const explanation = within(unit).getByRole("textbox", { name: "توضیح نرخ توافقی" });
   expect(explanation.getAttribute("rows")).toBe("2");
   expect(explanation.classList.contains("!min-h-16")).toBe(true);
