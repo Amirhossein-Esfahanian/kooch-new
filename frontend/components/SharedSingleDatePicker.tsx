@@ -4,6 +4,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -13,7 +14,7 @@ import { useAnchoredPopover } from "@/lib/use-anchored-popover";
 import dayjs, { Dayjs } from "dayjs";
 import jalaliday from "jalaliday/dayjs";
 import "dayjs/locale/fa";
-import { CalendarType } from "@/components/SharedDateRangePicker";
+import { type CalendarType, type DatePickerAccessibilityProps, displayDateParts } from "@/components/SharedDateRangePicker";
 import { toPersianDigits } from "@/lib/persian-digits";
 import { KoochSelect } from "@/components/KoochFormControls";
 import {
@@ -34,7 +35,7 @@ export interface SharedSingleDateLabels {
   title?: string;
 }
 
-export interface SharedSingleDatePickerProps {
+export interface SharedSingleDatePickerProps extends DatePickerAccessibilityProps {
   /** Confirmed value as Gregorian ISO date: YYYY-MM-DD. */
   value: string | null;
   /** Called only after confirm; returns Gregorian ISO date. */
@@ -188,6 +189,12 @@ function PopupHost({ portal, children }: { portal: boolean; children: ReactNode 
 }
 
 export function SharedSingleDatePicker({
+  id,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
+  "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
+  "aria-required": ariaRequired,
   value,
   onChange,
   calendarType = "jalali",
@@ -208,6 +215,9 @@ export function SharedSingleDatePicker({
   showGregorianToggle = true,
   controlClassName,
 }: SharedSingleDatePickerProps) {
+  const generatedId = useId();
+  const controlId = id ?? `kooch-date-${generatedId}`;
+  const popupId = `${controlId}-popup`;
   const text = {
     today: labels?.today ?? "برو به امروز",
     gregorian: labels?.gregorian ?? "تقویم میلادی",
@@ -318,7 +328,7 @@ export function SharedSingleDatePicker({
       dir="rtl"
     >
       {label && (
-        <span
+        <label htmlFor={controlId}
           className={
             size === "compact"
               ? "text-xs font-semibold text-slate-700"
@@ -326,10 +336,19 @@ export function SharedSingleDatePicker({
           }
         >
           {label}
-        </span>
+        </label>
       )}
       <button
         ref={triggerRef}
+        id={controlId}
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabelledBy}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
+        aria-required={ariaRequired}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-controls={popupId}
         className={buttonClass}
         data-control-active={open ? "true" : undefined}
         onClick={() => {
@@ -355,6 +374,9 @@ export function SharedSingleDatePicker({
         <PopupHost portal={portal === true}>
         <div
           ref={popoverRef}
+          id={popupId}
+          role="dialog"
+          aria-label={text.title}
           dir="rtl"
           popover={portal === "dialog" ? "manual" : undefined}
           className={portal ? portalPopoverClass : popoverClass}
@@ -508,9 +530,13 @@ export function SharedSingleDatePicker({
                 asCalendar(date, activeCalendar).format("D"),
               );
               const visualState = { selected, disabled, today };
+              const fullDate = displayDateParts(iso, activeCalendar);
+              const accessibleDate = `${fullDate.weekday}، ${fullDate.date}`;
               return (
                 <button
-                  aria-label={holidayAccessibleLabel(dayText, holiday)}
+                  aria-label={holidayAccessibleLabel(accessibleDate, holiday) ?? accessibleDate}
+                  aria-pressed={selected}
+                  aria-current={today ? "date" : undefined}
                   className={`${
                     size === "compact" ? "h-8 text-xs" : "h-10 text-sm"
                   } rounded-[4px] font-bold transition ${holidayDayStateClass(

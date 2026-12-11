@@ -38,7 +38,7 @@ type InvalidStateProps = {
 
 type AccessibleControlProps = Pick<
   AriaAttributes,
-  "aria-describedby" | "aria-invalid"
+  "aria-label" | "aria-describedby" | "aria-invalid" | "aria-labelledby" | "aria-required"
 > & {
   id?: string;
 };
@@ -383,6 +383,9 @@ export function KoochField({
   const enhancedChildren =
     controlElement && !usesGroupSemantics
       ? cloneElement(controlElement, {
+          "aria-labelledby": controlElement.props["aria-labelledby"] ??
+            (!controlElement.props["aria-label"] && typeof controlElement.type !== "string" && label ? labelId : undefined),
+          "aria-required": controlElement.props["aria-required"] ?? (required || undefined),
           "aria-describedby": controlDescribedBy,
           "aria-invalid": controlAriaInvalid,
           id: controlId,

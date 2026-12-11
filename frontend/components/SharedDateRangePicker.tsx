@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type AriaAttributes, useEffect, useId, useMemo, useRef, useState } from "react";
 import dayjs, { Dayjs } from "dayjs";
 import jalaliday from "jalaliday/dayjs";
 import "dayjs/locale/fa";
@@ -34,7 +34,10 @@ export interface SharedDateLabels {
   rangeTitle?: string;
 }
 
-export interface SharedDateRangePickerProps {
+export type DatePickerAccessibilityProps = Pick<AriaAttributes,
+  "aria-label" | "aria-labelledby" | "aria-describedby" | "aria-invalid" | "aria-required"> & { id?: string };
+
+export interface SharedDateRangePickerProps extends DatePickerAccessibilityProps {
   dialogContentClassName?: string;
   dialogBodyClassName?: string;
   dialogFooterClassName?: string;
@@ -248,6 +251,12 @@ function isDisabled(
 }
 
 export function SharedDateRangePicker({
+  id,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
+  "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
+  "aria-required": ariaRequired,
   value,
   onChange,
   calendarType = "jalali",
@@ -277,6 +286,9 @@ export function SharedDateRangePicker({
   daySpacing = "normal",
   fieldSize = "standard",
 }: SharedDateRangePickerProps) {
+  const generatedId = useId();
+  const controlId = id ?? `kooch-range-${generatedId}`;
+  const popupId = `${controlId}-popup`;
   const text = {
     start: labels?.start ?? "تاریخ رفت",
     end: labels?.end ?? "تاریخ برگشت",
@@ -406,9 +418,15 @@ export function SharedDateRangePicker({
     return (
       <button
         ref={combinedTriggerRef}
+        id={controlId}
+        aria-labelledby={ariaLabelledBy}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
+        aria-required={ariaRequired}
+        aria-controls={popupId}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
-        aria-label={`${text.start}: ${start?.date ?? placeholderStart}، ${text.end}: ${end?.date ?? placeholderEnd}`}
+        aria-label={ariaLabel ?? (ariaLabelledBy ? undefined : `${text.start}: ${start?.date ?? placeholderStart}، ${text.end}: ${end?.date ?? placeholderEnd}`)}
         className={`kooch-form-control grid w-full min-w-0 grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)] items-stretch text-right transition ${compact ? "min-h-12 px-3 py-1.5" : "min-h-16 px-4 py-2.5"}`}
         data-control-active={isOpen ? "true" : undefined}
         data-combined-date-field="true"
@@ -507,8 +525,15 @@ export function SharedDateRangePicker({
           </span>
         )}
         <button
+          id={field === "startDate" ? controlId : `${controlId}-end`}
+          aria-labelledby={ariaLabelledBy ? `${ariaLabelledBy} ${controlId}-${field}-name` : undefined}
+          aria-label={ariaLabelledBy ? undefined : `${ariaLabel ? `${ariaLabel}، ` : ""}${label}: ${displayDate(valueDate, activeCalendar, placeholder)}`}
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={ariaInvalid}
+          aria-required={ariaRequired}
+          aria-controls={popupId}
           aria-haspopup="dialog"
-          aria-expanded={isOpen && active}
+          aria-expanded={isOpen}
           className={dateButtonBase}
           data-control-active={active ? "true" : undefined}
           onClick={(event) => {
@@ -517,6 +542,7 @@ export function SharedDateRangePicker({
           }}
           type="button"
         >
+          <span className="sr-only" id={`${controlId}-${field}-name`}>{label}: {displayDate(valueDate, activeCalendar, placeholder)}</span>
           {showFieldLabels && !labelsAbove && (
             <span className="text-xs font-semibold text-muted-foreground">
               {toPersianDigits(label)}
@@ -534,6 +560,7 @@ export function SharedDateRangePicker({
 
   const pickerPanel = (
     <div
+      id={openOnDialog ? undefined : popupId}
       className={
         openOnDialog
           ? "text-card-foreground"
@@ -808,6 +835,7 @@ export function SharedDateRangePicker({
       {isOpen && !openOnDialog && pickerPanel}
       {openOnDialog && (
         <KoochDialog
+          id={popupId}
           contentClassName={dialogContentClassName}
           footerClassName={dialogFooterClassName}
           bodyClassName={`px-4 py-4 sm:px-6 ${dialogBodyClassName}`}

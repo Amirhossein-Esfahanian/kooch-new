@@ -49,6 +49,7 @@ function unlockBodyScroll() {
 }
 
 export type KoochDialogProps = {
+  id?: string;
   backdropClassName?: string;
   bodyClassName?: string;
   className?: string;
@@ -70,6 +71,7 @@ export type KoochDialogProps = {
 };
 
 export function KoochDialog({
+  id,
   backdropClassName = "",
   bodyClassName = "",
   className = "",
@@ -244,6 +246,7 @@ export function KoochDialog({
       />
 
       <section
+        id={id}
         ref={dialogRef}
         aria-describedby={description ? descriptionId : undefined}
         aria-labelledby={title ? titleId : undefined}

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import {
   CalendarType,
+  type DatePickerAccessibilityProps,
   SharedDateLabels,
   SharedDateRangePicker,
   SharedDateRangeValue,
@@ -15,7 +16,7 @@ import {
 
 type DisabledDates = string[] | ((isoDate: string) => boolean);
 
-type BaseDatePickerProps = {
+type BaseDatePickerProps = DatePickerAccessibilityProps & {
   calendarType?: CalendarType;
   disablePastDates?: boolean;
   minDate?: string;

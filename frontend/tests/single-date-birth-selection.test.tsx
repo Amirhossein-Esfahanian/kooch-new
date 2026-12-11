@@ -6,7 +6,7 @@ vi.mock("@/hooks/useHolidayCalendarMonths", () => ({ useHolidayCalendarMonths: (
 function open(props: Partial<KoochSingleDatePickerProps> = {}) {
   const change = vi.fn();
   render(<KoochDatePicker mode="single" value="2026-12-11" onChange={change} {...props} />);
-  fireEvent.click(screen.getByRole("button", { name: "۱۴۰۵/۰۹/۲۰" }));
+  fireEvent.click(screen.getByRole("button", { name: "تاریخ" }));
   return change;
 }
 function day(iso: string) { return document.querySelector<HTMLButtonElement>(`[data-calendar-date="${iso}"]`)!; }

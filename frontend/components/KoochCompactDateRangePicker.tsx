@@ -4,13 +4,14 @@ import {
   type CalendarDaySpacing,
   type CalendarType,
   type DateRangeFieldSize,
+  type DatePickerAccessibilityProps,
   SharedDateRangePicker,
   type SharedDateRangeValue,
 } from "@/components/SharedDateRangePicker";
 
 type DisabledDates = string[] | ((isoDate: string) => boolean);
 
-export type KoochCompactDateRangePickerProps = {
+export type KoochCompactDateRangePickerProps = DatePickerAccessibilityProps & {
   value: SharedDateRangeValue;
   onChange: (value: SharedDateRangeValue) => void;
   calendarType?: CalendarType;
@@ -34,10 +35,12 @@ export function KoochCompactDateRangePicker({
   daySpacing = "normal",
   fieldSize = "standard",
   combinedField = true,
+  ...accessibility
 }: KoochCompactDateRangePickerProps) {
   return (
     <div className="[&_[data-date-divider]+span]:ps-2">
       <SharedDateRangePicker
+        {...accessibility}
         autoCommit
         calendarType={calendarType}
         combinedField={combinedField}
