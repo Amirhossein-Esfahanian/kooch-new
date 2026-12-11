@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useAnchoredPopover } from "@/lib/use-anchored-popover";
+import { isDateDisabled } from "@/lib/date-utils";
 import dayjs, { Dayjs } from "dayjs";
 import jalaliday from "jalaliday/dayjs";
 import "dayjs/locale/fa";
@@ -163,23 +164,6 @@ function buildMonthDays(month: Dayjs, calendarType: CalendarType) {
   return days;
 }
 
-function isDisabled(
-  date: Dayjs,
-  disablePastDates: boolean,
-  minDate?: string,
-  maxDate?: string,
-  disabledDates?: string[] | ((isoDate: string) => boolean),
-) {
-  const iso = toIso(date);
-  if (disablePastDates && dayjs(iso).isBefore(dayjs().startOf("day"), "day"))
-    return true;
-  if (minDate && dayjs(iso).isBefore(dayjs(minDate), "day")) return true;
-  if (maxDate && dayjs(iso).isAfter(dayjs(maxDate), "day")) return true;
-  if (Array.isArray(disabledDates) && disabledDates.includes(iso)) return true;
-  if (typeof disabledDates === "function" && disabledDates(iso)) return true;
-  return false;
-}
-
 function PopupHost({ target, children }: { target: HTMLElement | null; children: ReactNode }) {
   return target
     ? createPortal(children, target)
@@ -216,6 +200,7 @@ export function SharedSingleDatePicker({
   const generatedId = useId();
   const controlId = id ?? `kooch-date-${generatedId}`;
   const popupId = `${controlId}-popup`;
+  const errorId = `${controlId}-validation`;
   const text = {
     today: labels?.today ?? "برو به امروز",
     gregorian: labels?.gregorian ?? "تقویم میلادی",
@@ -226,6 +211,10 @@ export function SharedSingleDatePicker({
     useState<CalendarType>(calendarType);
   const [open, setOpen] = useState(false);
   const [tempDate, setTempDate] = useState<string | null>(value);
+  const [commitError, setCommitError] = useState<string | null>(null);
+  const constraints = { disablePastDates, minDate, maxDate, disabledDates };
+  const validationMessage = open ? commitError ?? (tempDate && isDateDisabled(tempDate, constraints)
+    ? "تاریخ انتخاب‌شده با محدودیت‌های فعلی سازگار نیست؛ تاریخ دیگری انتخاب کنید." : null) : null;
   const [visibleMonth, setVisibleMonth] = useState(() =>
     asCalendar(dayjs(), calendarType).startOf("month"),
   );
@@ -241,7 +230,16 @@ export function SharedSingleDatePicker({
   function close(restoreFocus = true) {
     setTempDate(value);
     setOpen(false);
+    setCommitError(null);
     if (restoreFocus) window.requestAnimationFrame(() => triggerRef.current?.focus());
+  }
+  function commit(date: string | null) {
+    if (date && isDateDisabled(date, constraints)) {
+      setCommitError("تاریخ انتخاب‌شده با محدودیت‌های فعلی سازگار نیست؛ تاریخ دیگری انتخاب کنید.");
+      return;
+    }
+    onChange(date);
+    close();
   }
   const buttonClass = `kooch-form-control ${
     controlClassName ??
@@ -277,6 +275,8 @@ export function SharedSingleDatePicker({
   }
 
   useEffect(() => setActiveCalendar(calendarType), [calendarType]);
+  useEffect(() => { setTempDate(value); setCommitError(null); }, [value]);
+  useEffect(() => setCommitError(null), [disablePastDates, minDate, maxDate, disabledDates]);
   useEffect(
     () => holidayDetails.reset(),
     [activeCalendar, holidayDetails.reset, open, visibleMonth],
@@ -304,8 +304,8 @@ export function SharedSingleDatePicker({
         id={controlId}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
-        aria-describedby={ariaDescribedBy}
-        aria-invalid={ariaInvalid}
+        aria-describedby={[ariaDescribedBy, validationMessage ? errorId : null].filter(Boolean).join(" ") || undefined}
+        aria-invalid={validationMessage ? true : ariaInvalid}
         aria-required={ariaRequired}
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -314,6 +314,7 @@ export function SharedSingleDatePicker({
         data-control-active={open ? "true" : undefined}
         onClick={() => {
           setTempDate(value);
+          setCommitError(null);
           setVisibleMonth(
             asCalendar(value ? dayjs(value) : dayjs(), activeCalendar).startOf(
               "month",
@@ -468,13 +469,7 @@ export function SharedSingleDatePicker({
                   />
                 );
               const iso = toIso(date);
-              const disabled = isDisabled(
-                date,
-                disablePastDates,
-                minDate,
-                maxDate,
-                disabledDates,
-              );
+              const disabled = isDateDisabled(iso, constraints);
               const selected = tempDate === iso;
               const today = iso === dayjs().format(isoFormat);
               const holiday = holidayByDate.get(iso);
@@ -511,10 +506,10 @@ export function SharedSingleDatePicker({
                   onClick={() => {
                     if (disabled) return;
                     setTempDate(iso);
+                    setCommitError(null);
                     holidayDetails.selectHoliday(holiday);
                     if (autoConfirmOnSelect) {
-                      onChange(iso);
-                      close();
+                      commit(iso);
                     }
                   }}
                   onFocus={() => holidayDetails.focusHoliday(holiday)}
@@ -531,6 +526,7 @@ export function SharedSingleDatePicker({
               );
             })}
           </div>
+          {validationMessage && <p id={errorId} role="alert" className="mt-2 text-sm text-destructive">{validationMessage}</p>}
           {!autoConfirmOnSelect && (
             <div
               className={
@@ -566,17 +562,13 @@ export function SharedSingleDatePicker({
                   {cancelText}
                 </button>
                 <button
-                  disabled={Boolean(tempDate && isDisabled(dayjs(tempDate), disablePastDates, minDate, maxDate, disabledDates))}
+                  disabled={Boolean(tempDate && isDateDisabled(tempDate, constraints))}
                   className={
                     size === "compact"
                       ? "shrink-0 rounded-md bg-[var(--theme-primary)] px-3 py-1.5 text-xs font-bold text-white hover:bg-[var(--theme-primary-hover)]"
                       : "shrink-0 rounded-lg bg-[var(--theme-primary)] px-5 py-2 text-sm font-bold text-white hover:bg-[var(--theme-primary-hover)]"
                   }
-                  onClick={() => {
-                    if (tempDate && isDisabled(dayjs(tempDate), disablePastDates, minDate, maxDate, disabledDates)) return;
-                    onChange(tempDate);
-                    close();
-                  }}
+                  onClick={() => commit(tempDate)}
                   type="button"
                 >
                   {confirmText}
@@ -600,13 +592,14 @@ export function SharedSingleDatePicker({
                     : "col-start-3 min-w-0 max-w-full justify-self-end whitespace-normal rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
                 }
                 data-picker-today-action="true"
-                disabled={isDisabled(dayjs(), disablePastDates, minDate, maxDate, disabledDates)}
+                disabled={isDateDisabled(toIso(dayjs()), constraints)}
                 onClick={() => {
                   const today = dayjs();
                   setVisibleMonth(
                     asCalendar(today, activeCalendar).startOf("month"),
                   );
                   setTempDate(toIso(today));
+                  setCommitError(null);
                 }}
                 type="button"
               >

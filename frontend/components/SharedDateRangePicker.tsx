@@ -3,6 +3,7 @@
 import { type AriaAttributes, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAnchoredPopover } from "@/lib/use-anchored-popover";
+import { getDateRangeValidationError, isDateDisabled, type DateRangeSelectionOptions } from "@/lib/date-utils";
 import dayjs, { Dayjs } from "dayjs";
 import jalaliday from "jalaliday/dayjs";
 import "dayjs/locale/fa";
@@ -39,7 +40,7 @@ export interface SharedDateLabels {
 export type DatePickerAccessibilityProps = Pick<AriaAttributes,
   "aria-label" | "aria-labelledby" | "aria-describedby" | "aria-invalid" | "aria-required"> & { id?: string };
 
-export interface SharedDateRangePickerProps extends DatePickerAccessibilityProps {
+export interface SharedDateRangePickerProps extends DatePickerAccessibilityProps, DateRangeSelectionOptions {
   dialogContentClassName?: string;
   dialogBodyClassName?: string;
   dialogFooterClassName?: string;
@@ -237,23 +238,6 @@ function isBetween(
   return isAfter(date, startDate) && isBefore(date, endDate);
 }
 
-function isDisabled(
-  date: Dayjs,
-  disablePastDates: boolean,
-  minDate?: string,
-  maxDate?: string,
-  disabledDates?: string[] | ((isoDate: string) => boolean),
-) {
-  const iso = toIso(date);
-  if (disablePastDates && dayjs(iso).isBefore(dayjs().startOf("day"), "day"))
-    return true;
-  if (minDate && dayjs(iso).isBefore(dayjs(minDate), "day")) return true;
-  if (maxDate && dayjs(iso).isAfter(dayjs(maxDate), "day")) return true;
-  if (Array.isArray(disabledDates) && disabledDates.includes(iso)) return true;
-  if (typeof disabledDates === "function" && disabledDates(iso)) return true;
-  return false;
-}
-
 export function SharedDateRangePicker({
   id,
   "aria-label": ariaLabel,
@@ -268,6 +252,12 @@ export function SharedDateRangePicker({
   minDate,
   maxDate,
   disabledDates,
+  independentEndpoints = false,
+  allowSameDay = true,
+  minRangeLength,
+  maxRangeLength,
+  rangeDurationMode = "exclusive",
+  validateInteriorDates = false,
   placeholderStart = "انتخاب تاریخ",
   placeholderEnd = "انتخاب تاریخ",
   labels,
@@ -294,6 +284,7 @@ export function SharedDateRangePicker({
   const generatedId = useId();
   const controlId = id ?? `kooch-range-${generatedId}`;
   const popupId = `${controlId}-popup`;
+  const errorId = `${controlId}-validation`;
   const text = {
     start: labels?.start ?? "تاریخ رفت",
     end: labels?.end ?? "تاریخ برگشت",
@@ -309,6 +300,13 @@ export function SharedDateRangePicker({
     value.startDate,
   );
   const [tempEndDate, setTempEndDate] = useState<string | null>(value.endDate);
+  const [editingEndpoint, setEditingEndpoint] = useState<ActiveField>("startDate");
+  const [selectionError, setSelectionError] = useState<string | null>(null);
+  const constraints = { disablePastDates, minDate, maxDate, disabledDates,
+    allowSameDay, minRangeLength, maxRangeLength, rangeDurationMode, validateInteriorDates };
+  const draftError = activeField ? getDateRangeValidationError({ startDate: tempStartDate, endDate: tempEndDate }, constraints) : null;
+  const validationMessage = activeField ? selectionError ?? ((tempStartDate || tempEndDate) ? draftError : null) : null;
+  const describedBy = [ariaDescribedBy, validationMessage ? errorId : null].filter(Boolean).join(" ") || undefined;
   const [visibleMonth, setVisibleMonth] = useState(() =>
     asCalendar(dayjs(), calendarType).startOf("month"),
   );
@@ -328,6 +326,7 @@ export function SharedDateRangePicker({
     setTempStartDate(value.startDate);
     setTempEndDate(value.endDate);
     setActiveField(null);
+    setSelectionError(null);
     if (restoreFocus) window.requestAnimationFrame(() => combinedTriggerRef.current?.focus());
   }
   const { holidayByDate } = useHolidayCalendarMonths({
@@ -338,6 +337,13 @@ export function SharedDateRangePicker({
   });
 
   useEffect(() => setActiveCalendar(calendarType), [calendarType]);
+  useEffect(() => {
+    setTempStartDate(value.startDate);
+    setTempEndDate(value.endDate);
+    setSelectionError(null);
+  }, [value.startDate, value.endDate]);
+  useEffect(() => setSelectionError(null), [disablePastDates, minDate, maxDate, disabledDates,
+    allowSameDay, minRangeLength, maxRangeLength, rangeDurationMode, validateInteriorDates]);
   useEffect(
     () => holidayDetails.reset(),
     [activeCalendar, holidayDetails.reset, isOpen, visibleMonth],
@@ -353,26 +359,45 @@ export function SharedDateRangePicker({
 
   function open(field: ActiveField) {
     setActiveField(field);
+    setEditingEndpoint(field === "endDate" && !value.startDate ? "startDate" : field);
+    setSelectionError(null);
     setTempStartDate(value.startDate);
     setTempEndDate(value.endDate);
-    setVisibleMonth(
-      asCalendar(
-        value.startDate ? dayjs(value.startDate) : dayjs(),
-        activeCalendar,
-      ).startOf("month"),
-    );
+    const visibleDate = independentEndpoints && field === "endDate" ? value.endDate ?? value.startDate : value.startDate;
+    setVisibleMonth(asCalendar(visibleDate ? dayjs(visibleDate) : dayjs(), activeCalendar).startOf("month"));
+  }
+
+  function commit(range: SharedDateRangeValue) {
+    const error = getDateRangeValidationError(range, constraints);
+    setSelectionError(error);
+    if (error) return;
+    onChange(range);
+    close();
   }
 
   function selectDay(date: Dayjs) {
-    if (isDisabled(date, disablePastDates, minDate, maxDate, disabledDates))
+    if (isDateDisabled(toIso(date), constraints))
       return;
     const iso = toIso(date);
     const holiday = holidayByDate.get(iso);
     holidayDetails.selectHoliday(holiday);
-    let nextStartDate: string;
+    let nextStartDate: string | null;
     let nextEndDate: string | null;
 
-    if (!tempStartDate || tempEndDate) {
+    setSelectionError(null);
+    if (independentEndpoints) {
+      if (editingEndpoint === "startDate") {
+        nextStartDate = iso;
+        nextEndDate = tempEndDate;
+        if (nextEndDate && getDateRangeValidationError({ startDate: iso, endDate: nextEndDate }, constraints)) nextEndDate = null;
+        setEditingEndpoint("endDate");
+      } else {
+        const error = getDateRangeValidationError({ startDate: tempStartDate, endDate: iso }, constraints);
+        if (error) { setSelectionError(error); return; }
+        nextStartDate = tempStartDate;
+        nextEndDate = iso;
+      }
+    } else if (!tempStartDate || tempEndDate) {
       nextStartDate = iso;
       nextEndDate = null;
     } else if (isBefore(iso, tempStartDate)) {
@@ -387,8 +412,7 @@ export function SharedDateRangePicker({
     setTempEndDate(nextEndDate);
 
     if (autoCommit && nextEndDate) {
-      onChange({ startDate: nextStartDate, endDate: nextEndDate });
-      close();
+      commit({ startDate: nextStartDate, endDate: nextEndDate });
     }
   }
 
@@ -406,8 +430,8 @@ export function SharedDateRangePicker({
         ref={combinedTriggerRef}
         id={controlId}
         aria-labelledby={ariaLabelledBy}
-        aria-describedby={ariaDescribedBy}
-        aria-invalid={ariaInvalid}
+        aria-describedby={describedBy}
+        aria-invalid={validationMessage ? true : ariaInvalid}
         aria-required={ariaRequired}
         aria-controls={popupId}
         aria-expanded={isOpen}
@@ -514,8 +538,8 @@ export function SharedDateRangePicker({
           id={field === "startDate" ? controlId : `${controlId}-end`}
           aria-labelledby={ariaLabelledBy ? `${ariaLabelledBy} ${controlId}-${field}-name` : undefined}
           aria-label={ariaLabelledBy ? undefined : `${ariaLabel ? `${ariaLabel}، ` : ""}${label}: ${displayDate(valueDate, activeCalendar, placeholder)}`}
-          aria-describedby={ariaDescribedBy}
-          aria-invalid={ariaInvalid}
+          aria-describedby={describedBy}
+          aria-invalid={validationMessage ? true : ariaInvalid}
           aria-required={ariaRequired}
           aria-controls={popupId}
           aria-haspopup="dialog"
@@ -666,13 +690,7 @@ export function SharedDateRangePicker({
                 if (!date)
                   return <span className="h-10" key={`empty-${index}`} />;
                 const iso = toIso(date);
-                const disabled = isDisabled(
-                  date,
-                  disablePastDates,
-                  minDate,
-                  maxDate,
-                  disabledDates,
-                );
+                const disabled = isDateDisabled(iso, constraints);
                 const isRangeStart = tempStartDate === iso;
                 const isRangeEnd = tempEndDate === iso;
                 const inRange = isBetween(iso, tempStartDate, tempEndDate);
@@ -730,6 +748,7 @@ export function SharedDateRangePicker({
           </section>
         ))}
       </div>
+      {validationMessage && <p id={errorId} role="alert" className="mt-2 text-sm text-destructive">{validationMessage}</p>}
       {showFooterActions && (
         <div
           className="mt-5 border-t border-border pt-3"
@@ -751,17 +770,8 @@ export function SharedDateRangePicker({
             >
               <button
                 className="shrink-0 rounded-lg bg-[var(--theme-primary)] px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-[var(--theme-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={!tempStartDate || !tempEndDate}
-                onClick={() => {
-                  if (!tempStartDate || !tempEndDate) return;
-
-                  onChange({
-                    startDate: tempStartDate,
-                    endDate: tempEndDate,
-                  });
-
-                  close();
-                }}
+                disabled={Boolean(draftError || selectionError)}
+                onClick={() => commit({ startDate: tempStartDate, endDate: tempEndDate })}
                 type="button"
               >
                 {toPersianDigits(confirmText)}

@@ -1,4 +1,5 @@
 "use client";
+import type { DateRangeSelectionOptions } from "@/lib/date-utils";
 
 import {
   type CalendarDaySpacing,
@@ -11,7 +12,7 @@ import {
 
 type DisabledDates = string[] | ((isoDate: string) => boolean);
 
-export type KoochCompactDateRangePickerProps = DatePickerAccessibilityProps & {
+export type KoochCompactDateRangePickerProps = DatePickerAccessibilityProps & DateRangeSelectionOptions & {
   value: SharedDateRangeValue;
   onChange: (value: SharedDateRangeValue) => void;
   calendarType?: CalendarType;

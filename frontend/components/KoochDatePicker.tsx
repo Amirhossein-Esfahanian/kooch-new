@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import type { DateRangeSelectionOptions } from "@/lib/date-utils";
 
 import {
   CalendarType,
@@ -43,7 +44,7 @@ export type KoochSingleDatePickerProps = BaseDatePickerProps & {
   portal?: boolean | "dialog";
 };
 
-export type KoochDateRangePickerProps = BaseDatePickerProps & {
+export type KoochDateRangePickerProps = BaseDatePickerProps & DateRangeSelectionOptions & {
   mode: "range";
   value: SharedDateRangeValue;
   onChange: (value: SharedDateRangeValue) => void;
