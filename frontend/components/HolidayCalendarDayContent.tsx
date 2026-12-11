@@ -26,7 +26,7 @@ export function holidayDayStateClass(
     return "border border-[var(--theme-primary)] text-[var(--theme-primary-text)]";
   }
   if (holiday) {
-    return "text-destructive hover:bg-[var(--destructive-soft)]";
+    return "text-destructive hover:bg-[var(--theme-danger-soft)]";
   }
   return defaultClassName;
 }

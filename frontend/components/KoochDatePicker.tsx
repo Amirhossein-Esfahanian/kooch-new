@@ -27,6 +27,8 @@ type BaseDatePickerProps = DatePickerAccessibilityProps & {
   cancelText?: string;
   showGregorianToggle?: boolean;
   controlClassName?: string;
+  showCalendarIcon?: boolean;
+  triggerIcon?: ReactNode;
 };
 
 export type KoochSingleDatePickerProps = BaseDatePickerProps & {
@@ -39,7 +41,6 @@ export type KoochSingleDatePickerProps = BaseDatePickerProps & {
   size?: "default" | "compact";
   autoConfirmOnSelect?: boolean;
   showMonthYearSelectors?: boolean;
-  triggerIcon?: ReactNode;
   /** true portals to body; "dialog" escapes overflow without leaving the dialog focus scope. */
   portal?: boolean | "dialog";
 };
@@ -50,6 +51,7 @@ export type KoochDateRangePickerProps = BaseDatePickerProps & DateRangeSelection
   onChange: (value: SharedDateRangeValue) => void;
   openOnDialog?: boolean;
   portal?: boolean | "dialog";
+  size?: "default" | "compact";
   placeholderStart?: string;
   placeholderEnd?: string;
   labels?: SharedDateLabels;

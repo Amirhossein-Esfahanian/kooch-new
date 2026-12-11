@@ -1,6 +1,6 @@
 "use client";
 
-import { type AriaAttributes, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type AriaAttributes, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAnchoredPopover } from "@/lib/use-anchored-popover";
 import { getDateRangeValidationError, isDateDisabled, type DateRangeSelectionOptions } from "@/lib/date-utils";
@@ -8,6 +8,8 @@ import dayjs, { Dayjs } from "dayjs";
 import jalaliday from "jalaliday/dayjs";
 import "dayjs/locale/fa";
 import { KoochDialog } from "@/components/KoochDialog";
+import { KoochIcon } from "@/components/KoochIcon";
+import styles from "@/components/KoochDatePicker.module.css";
 import {
   HolidayCalendarDayContent,
   HolidayCalendarDetails,
@@ -76,6 +78,10 @@ export interface SharedDateRangePickerProps extends DatePickerAccessibilityProps
   showFieldLabels?: boolean;
   /** Extra classes for field buttons. */
   controlClassName?: string;
+  /** Separate triggers only; combined booking fields keep fieldSize and their existing icons. */
+  size?: "default" | "compact";
+  triggerIcon?: ReactNode;
+  showCalendarIcon?: boolean;
   /** Open the calendar panel inside KoochDialog instead of the inline popover. */
   openOnDialog?: boolean;
   /** Opt-in overflow-safe popup; openOnDialog takes precedence. */
@@ -267,6 +273,9 @@ export function SharedDateRangePicker({
   labelsAbove = false,
   showFieldLabels = true,
   controlClassName,
+  size = "default",
+  triggerIcon,
+  showCalendarIcon = false,
   openOnDialog = false,
   portal = false,
   dialogContentClassName = "",
@@ -315,8 +324,9 @@ export function SharedDateRangePicker({
   const combinedTriggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const dateButtonBase = `kooch-form-control ${
-    controlClassName ?? "grid px-4 py-3 text-right transition"
+    controlClassName ?? (size === "compact" ? "grid min-h-10 w-full min-w-0 px-3 py-2 text-right text-sm transition" : "grid px-4 py-3 text-right text-sm transition")
   }`;
+  const icon = triggerIcon ?? (showCalendarIcon ? <KoochIcon name="calendar" className="text-muted-foreground" /> : null);
   const isOpen = activeField !== null;
   const [position, , portalTarget, nativePopover] = useAnchoredPopover(isOpen, combinedTriggerRef, popupRef, false, {
     portal: openOnDialog ? false : portal, strategy: portal ? "fixed" : "absolute", position: !openOnDialog,
@@ -527,6 +537,12 @@ export function SharedDateRangePicker({
     placeholder: string,
   ) {
     const active = activeField === field;
+    const content = <>
+      {showFieldLabels && !labelsAbove && <span className="text-xs font-semibold text-muted-foreground">{toPersianDigits(label)}</span>}
+      <span className={`${showFieldLabels && !labelsAbove ? "mt-1" : ""} text-sm font-normal ${valueDate ? "text-foreground" : "text-muted-foreground"}`}>
+        {displayDate(valueDate, activeCalendar, placeholder)}
+      </span>
+    </>;
     return (
       <div className="grid gap-2">
         {labelsAbove && (
@@ -553,16 +569,7 @@ export function SharedDateRangePicker({
           type="button"
         >
           <span className="sr-only" id={`${controlId}-${field}-name`}>{label}: {displayDate(valueDate, activeCalendar, placeholder)}</span>
-          {showFieldLabels && !labelsAbove && (
-            <span className="text-xs font-semibold text-muted-foreground">
-              {toPersianDigits(label)}
-            </span>
-          )}
-          <span
-            className={`${showFieldLabels && !labelsAbove ? "mt-1" : ""} font-semibold ${valueDate ? "text-foreground" : "text-muted-foreground"}`}
-          >
-            {displayDate(valueDate, activeCalendar, placeholder)}
-          </span>
+          {icon ? <span className="flex min-w-0 items-center gap-2">{icon}<span className="grid min-w-0">{content}</span></span> : content}
         </button>
       </div>
     );
@@ -579,8 +586,8 @@ export function SharedDateRangePicker({
       id={openOnDialog ? undefined : popupId}
       className={
         openOnDialog
-          ? "text-card-foreground"
-          : `absolute right-0 top-full z-50 mt-3 w-full min-w-[min(92vw,360px)] rounded-lg border border-border bg-popover text-popover-foreground shadow-2xl sm:w-[680px] ${daySpacing === "compact" ? "p-3" : daySpacing === "comfortable" ? "p-5" : "p-4"}`
+          ? `${styles.calendar} text-card-foreground`
+          : `${styles.calendar} absolute right-0 top-full z-50 mt-3 w-full min-w-[min(92vw,360px)] rounded-lg border border-border bg-popover text-popover-foreground shadow-2xl sm:w-[680px] ${daySpacing === "compact" ? "p-3" : daySpacing === "comfortable" ? "p-5" : "p-4"}`
       }
       aria-label={!openOnDialog ? toPersianDigits(text.rangeTitle) : undefined}
       data-calendar-day-spacing={daySpacing}
@@ -599,6 +606,7 @@ export function SharedDateRangePicker({
         </div>
         {showGregorianToggle && (
           <button
+            data-picker-calendar-toggle="true"
             className="  rounded-lg border border-border bg-background px-2 py-1 text-xs font-semibold text-foreground hover:bg-muted hover:text-foreground"
             onClick={() => {
               const nextCalendar =
@@ -625,6 +633,7 @@ export function SharedDateRangePicker({
       >
         <button
           aria-label="ماه قبل"
+          data-picker-nav="true"
           className="grid h-9 w-9 place-items-center rounded-full border border-border text-lg font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
           onClick={() =>
             setVisibleMonth((current) =>
@@ -655,6 +664,7 @@ export function SharedDateRangePicker({
 
         <button
           aria-label="ماه بعد"
+          data-picker-nav="true"
           className="grid h-9 w-9 place-items-center rounded-full border border-border text-lg font-semibold text-foreground hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
           onClick={() =>
             setVisibleMonth((current) =>
@@ -673,7 +683,7 @@ export function SharedDateRangePicker({
       >
         {months.map((month, monthIndex) => (
           <section
-            className={monthIndex === 1 ? "hidden sm:block" : ""}
+            className={`min-w-0 ${monthIndex === 1 ? "hidden sm:block" : ""}`}
             key={`${activeCalendar}-${month.format("YYYY-MM")}-${monthIndex}`}
           >
             <div className="grid grid-cols-7 text-center text-xs font-semibold text-muted-foreground">
@@ -688,7 +698,7 @@ export function SharedDateRangePicker({
             >
               {buildMonthDays(month, activeCalendar).map((date, index) => {
                 if (!date)
-                  return <span className="h-10" key={`empty-${index}`} />;
+                  return <span className="h-10" data-calendar-cell="true" key={`empty-${index}`} />;
                 const iso = toIso(date);
                 const disabled = isDateDisabled(iso, constraints);
                 const isRangeStart = tempStartDate === iso;
@@ -711,6 +721,7 @@ export function SharedDateRangePicker({
                 return (
                   <div
                     className={`h-10 ${inRange || selected ? "bg-[var(--theme-primary-soft)]" : ""} ${isRangeStart ? "rounded-r-[4px]" : ""} ${isRangeEnd ? "rounded-l-[4px]" : ""}`}
+                    data-calendar-cell="true"
                     key={iso}
                   >
                     <button

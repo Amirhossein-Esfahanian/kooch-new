@@ -16,6 +16,8 @@ import "dayjs/locale/fa";
 import { type CalendarType, type DatePickerAccessibilityProps, displayDateParts } from "@/components/SharedDateRangePicker";
 import { toPersianDigits } from "@/lib/persian-digits";
 import { KoochSelect } from "@/components/KoochFormControls";
+import { KoochIcon } from "@/components/KoochIcon";
+import styles from "@/components/KoochDatePicker.module.css";
 import {
   HolidayCalendarDayContent,
   HolidayCalendarDetails,
@@ -63,6 +65,7 @@ export interface SharedSingleDatePickerProps extends DatePickerAccessibilityProp
   /** Direct calendar navigation; existing arrow-only presentation remains the default. */
   showMonthYearSelectors?: boolean;
   triggerIcon?: ReactNode;
+  showCalendarIcon?: boolean;
   /** true portals to body; "dialog" uses the shared top-layer popover while retaining dialog focus scope. */
   portal?: boolean | "dialog";
   /** Persian label overrides. */
@@ -190,6 +193,7 @@ export function SharedSingleDatePicker({
   autoConfirmOnSelect = false,
   showMonthYearSelectors = false,
   triggerIcon,
+  showCalendarIcon = false,
   portal = false,
   labels,
   confirmText = "تایید",
@@ -247,14 +251,15 @@ export function SharedSingleDatePicker({
       ? "grid h-10 w-full min-w-0 max-w-full px-3 py-2 text-right text-sm transition"
       : "grid px-4 py-3 text-right transition")
   }`;
+  const icon = triggerIcon ?? (showCalendarIcon ? <KoochIcon name="calendar" className="text-muted-foreground" /> : null);
   const popoverClass =
     size === "compact"
-      ? "absolute right-0 top-full z-50 mt-2 max-h-[min(72vh,360px)] w-[300px] max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
-      : "absolute right-0 top-full z-50 mt-3 w-full min-w-[min(92vw,360px)] rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:w-[360px]";
+      ? "absolute right-0 top-full z-50 mt-2 max-h-[min(72vh,360px)] w-[300px] max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover text-popover-foreground p-3 shadow-xl"
+      : "absolute right-0 top-full z-50 mt-3 w-full min-w-[min(92vw,360px)] rounded-2xl border border-border bg-popover text-popover-foreground p-4 shadow-2xl sm:w-[360px]";
   const portalPopoverClass =
     size === "compact"
-      ? "fixed z-[80] max-h-[min(72vh,360px)] w-[300px] max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
-      : "fixed z-[80] w-[360px] max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl";
+      ? "fixed z-[80] max-h-[min(72vh,360px)] w-[300px] max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover text-popover-foreground p-3 shadow-xl"
+      : "fixed z-[80] w-[360px] max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-popover text-popover-foreground p-4 shadow-2xl";
   const { holidayByDate } = useHolidayCalendarMonths({
     visibleMonth,
     calendarType: activeCalendar,
@@ -292,8 +297,8 @@ export function SharedSingleDatePicker({
         <label htmlFor={controlId}
           className={
             size === "compact"
-              ? "text-xs font-semibold text-slate-700"
-              : "text-sm font-bold text-slate-700"
+              ? "text-xs font-semibold text-foreground"
+              : "text-sm font-bold text-foreground"
           }
         >
           {label}
@@ -324,8 +329,8 @@ export function SharedSingleDatePicker({
         }}
         type="button"
       >
-        {triggerIcon ? <span className="flex items-center gap-2">
-          {triggerIcon}<span className={`text-sm font-normal ${value ? "text-foreground" : "text-muted-foreground"}`}>{displayDate(value, activeCalendar, placeholder)}</span>
+        {icon ? <span className="flex min-w-0 items-center gap-2">
+          {icon}<span className={`min-w-0 text-sm font-normal ${value ? "text-foreground" : "text-muted-foreground"}`}>{displayDate(value, activeCalendar, placeholder)}</span>
         </span> : <span className={`text-sm font-normal ${value ? "text-foreground" : "text-muted-foreground"}`}>
           {displayDate(value, activeCalendar, placeholder)}
         </span>}
@@ -340,7 +345,8 @@ export function SharedSingleDatePicker({
           aria-label={text.title}
           dir="rtl"
           popover={nativePopover ? "manual" : undefined}
-          className={portal ? portalPopoverClass : popoverClass}
+          className={`${styles.calendar} ${portal ? portalPopoverClass : popoverClass}`}
+          data-single-density={size}
           style={{ position: portal ? "fixed" : "absolute", inset: "auto", right: "auto", margin: 0,
             top: position?.top ?? 0, left: position?.left ?? 0, maxHeight: position?.maxHeight,
             minWidth: size === "default" && !portal ? "min(360px, calc(100vw - 2rem))" : 0,
@@ -355,18 +361,19 @@ export function SharedSingleDatePicker({
             <p
               className={
                 size === "compact"
-                  ? "text-xs font-bold text-slate-700"
-                  : "text-sm font-bold text-slate-700"
+                  ? "text-xs font-bold text-foreground"
+                  : "text-sm font-bold text-foreground"
               }
             >
               {text.title}
             </p>
             {showGregorianToggle && (
               <button
+                data-picker-calendar-toggle="true"
                 className={
                   size === "compact"
-                    ? "rounded-md border border-slate-200 px-2 py-1.5 text-xs font-bold text-slate-700 hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
-                    : "rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700 hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
+                    ? "rounded-md border border-border bg-background px-2 py-1.5 text-xs font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:bg-muted hover:text-[var(--theme-primary-text)]"
+                    : "rounded-lg border border-border bg-background px-3 py-2 text-sm font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:bg-muted hover:text-[var(--theme-primary-text)]"
                 }
                 onClick={() => {
                   const nextCalendar =
@@ -393,11 +400,12 @@ export function SharedSingleDatePicker({
           >
             <button
               aria-label="ماه قبل"
+              data-picker-nav="true"
               disabled={showMonthYearSelectors && monthOutsideBounds(calendarMonth.add(-1, "month"))}
               className={
                 size === "compact"
-                  ? "grid h-8 w-8 place-items-center rounded-full border border-slate-200 text-base font-bold text-slate-700 hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
-                  : "grid h-9 w-9 place-items-center rounded-full border border-slate-200 text-lg font-bold text-slate-700 hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
+                  ? "grid h-8 w-8 place-items-center rounded-full border border-border bg-background text-base font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:bg-muted hover:text-[var(--theme-primary-text)]"
+                  : "grid h-9 w-9 place-items-center rounded-full border border-border bg-background text-lg font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:bg-muted hover:text-[var(--theme-primary-text)]"
               }
               onClick={() =>
                 setVisibleMonth((current) =>
@@ -410,7 +418,7 @@ export function SharedSingleDatePicker({
             >
               ›
             </button>
-            {showMonthYearSelectors ? <div className="flex min-w-0 items-center gap-2 px-2">
+            {showMonthYearSelectors ? <div data-picker-month-year="true" className="flex min-w-0 items-center gap-2 px-2">
               <KoochSelect aria-label="ماه" value={calendarMonth.month()} onChange={event => navigateMonth(calendarMonth.month(Number(event.target.value)))}>
                 {(activeCalendar === "jalali" ? jalaliMonths : gregorianMonths).map((month, index) =>
                   <option key={month} value={index} disabled={monthOutsideBounds(calendarMonth.month(index))}>{month}</option>)}
@@ -422,19 +430,20 @@ export function SharedSingleDatePicker({
             </div> : <h3
               className={
                 size === "compact"
-                  ? "text-center text-sm font-bold text-slate-950"
-                  : "text-center text-base font-bold text-slate-950"
+                  ? "text-center text-sm font-bold text-foreground"
+                  : "text-center text-base font-bold text-foreground"
               }
             >
               {monthTitle(visibleMonth, activeCalendar)}
             </h3>}
             <button
               aria-label="ماه بعد"
+              data-picker-nav="true"
               disabled={showMonthYearSelectors && monthOutsideBounds(calendarMonth.add(1, "month"))}
               className={
                 size === "compact"
-                  ? "grid h-8 w-8 place-items-center rounded-full border border-slate-200 text-base font-bold text-slate-700 hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
-                  : "grid h-9 w-9 place-items-center rounded-full border border-slate-200 text-lg font-bold text-slate-700 hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
+                  ? "grid h-8 w-8 place-items-center rounded-full border border-border bg-background text-base font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:bg-muted hover:text-[var(--theme-primary-text)]"
+                  : "grid h-9 w-9 place-items-center rounded-full border border-border bg-background text-lg font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:bg-muted hover:text-[var(--theme-primary-text)]"
               }
               onClick={() =>
                 setVisibleMonth((current) =>
@@ -449,7 +458,7 @@ export function SharedSingleDatePicker({
             </button>
           </div>
           <div
-            className={`grid grid-cols-7 text-center font-bold text-slate-400 ${
+            className={`grid grid-cols-7 text-center font-bold text-muted-foreground ${
               size === "compact" ? "text-[11px]" : "text-xs"
             }`}
           >
@@ -465,6 +474,7 @@ export function SharedSingleDatePicker({
                 return (
                   <span
                     className={size === "compact" ? "h-8" : "h-10"}
+                    data-calendar-cell="true"
                     key={`empty-${index}`}
                   />
                 );
@@ -489,7 +499,7 @@ export function SharedSingleDatePicker({
                   } rounded-[4px] font-bold transition ${holidayDayStateClass(
                     visualState,
                     holiday,
-                    "text-slate-700 hover:bg-[var(--theme-primary-soft)]",
+                    "text-foreground hover:bg-[var(--theme-primary-soft)]",
                   )}`}
                   data-calendar-date={iso}
                   data-holiday={holiday ? "true" : undefined}
@@ -531,8 +541,8 @@ export function SharedSingleDatePicker({
             <div
               className={
                 size === "compact"
-                  ? "mt-3 border-t border-slate-100 pt-2"
-                  : "mt-5 border-t border-slate-100 pt-3"
+                  ? "mt-3 border-t border-border pt-2"
+                  : "mt-5 border-t border-border pt-3"
               }
               data-picker-footer="true"
             >
@@ -553,8 +563,8 @@ export function SharedSingleDatePicker({
                 <button
                   className={
                     size === "compact"
-                      ? "shrink-0 rounded-md border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700"
-                      : "shrink-0 rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700"
+                      ? "shrink-0 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted"
+                      : "shrink-0 rounded-lg border border-border bg-background px-4 py-2 text-sm font-bold text-foreground hover:bg-muted"
                   }
                   onClick={() => close()}
                   type="button"
@@ -565,8 +575,8 @@ export function SharedSingleDatePicker({
                   disabled={Boolean(tempDate && isDateDisabled(tempDate, constraints))}
                   className={
                     size === "compact"
-                      ? "shrink-0 rounded-md bg-[var(--theme-primary)] px-3 py-1.5 text-xs font-bold text-white hover:bg-[var(--theme-primary-hover)]"
-                      : "shrink-0 rounded-lg bg-[var(--theme-primary)] px-5 py-2 text-sm font-bold text-white hover:bg-[var(--theme-primary-hover)]"
+                      ? "shrink-0 rounded-md bg-[var(--theme-primary)] px-3 py-1.5 text-xs font-bold text-primary-foreground hover:bg-[var(--theme-primary-hover)]"
+                      : "shrink-0 rounded-lg bg-[var(--theme-primary)] px-5 py-2 text-sm font-bold text-primary-foreground hover:bg-[var(--theme-primary-hover)]"
                   }
                   onClick={() => commit(tempDate)}
                   type="button"
@@ -588,8 +598,8 @@ export function SharedSingleDatePicker({
               <button
                 className={
                   size === "compact"
-                    ? "col-start-3 min-w-0 max-w-full justify-self-end whitespace-normal rounded-md border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
-                    : "col-start-3 min-w-0 max-w-full justify-self-end whitespace-normal rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
+                    ? "col-start-3 min-w-0 max-w-full justify-self-end whitespace-normal rounded-md border border-border bg-background px-3 py-1.5 text-xs font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:bg-muted hover:text-[var(--theme-primary-text)]"
+                    : "col-start-3 min-w-0 max-w-full justify-self-end whitespace-normal rounded-lg border border-border bg-background px-4 py-2 text-sm font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:bg-muted hover:text-[var(--theme-primary-text)]"
                 }
                 data-picker-today-action="true"
                 disabled={isDateDisabled(toIso(dayjs()), constraints)}

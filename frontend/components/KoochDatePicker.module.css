@@ -1,0 +1,106 @@
+.calendar {
+  min-inline-size: 0;
+  color: var(--popover-foreground);
+}
+
+.calendar button,
+.calendar select {
+  transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
+}
+
+.calendar button:focus-visible,
+.calendar select:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.calendar button:disabled {
+  cursor: not-allowed;
+}
+
+.calendar button:active:not(:disabled) {
+  border-color: var(--theme-primary);
+}
+
+.calendar :global([data-picker-nav]):disabled {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  opacity: 0.5;
+}
+
+.calendar :global([data-picker-action-group]) button:disabled,
+.calendar :global([data-picker-today-action]):disabled {
+  opacity: 0.5;
+}
+
+.calendar :global([data-calendar-date]),
+.calendar :global([data-calendar-cell]) {
+  min-inline-size: 0;
+}
+
+.calendar :global([data-picker-month-year]) {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+}
+
+.calendar :global([data-picker-month-year]) select {
+  min-inline-size: 0;
+  width: 100%;
+  padding-inline-start: 0.5rem;
+  padding-inline-end: 1.5rem;
+}
+
+@media (max-width: 639px), (pointer: coarse) {
+  .calendar[data-single-density="compact"] {
+    width: min(360px, calc(100vw - 2rem));
+  }
+
+  .calendar :global([data-calendar-date]),
+  .calendar :global([data-calendar-cell]) {
+    height: 44px;
+  }
+
+  .calendar :global([data-calendar-date]) {
+    font-size: 0.875rem;
+  }
+
+  .calendar :global([data-picker-nav]) {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+  }
+
+  .calendar :global([data-picker-action-group]) button,
+  .calendar :global([data-picker-today-action]),
+  .calendar :global([data-picker-calendar-toggle]) {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 420px) {
+  .calendar :global([data-picker-footer-grid]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+  }
+
+  .calendar :global([data-picker-action-group]) {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .calendar :global([data-mobile-footer-spacer]) {
+    display: none;
+  }
+
+  .calendar :global([data-picker-today-action]) {
+    grid-column: 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calendar button,
+  .calendar select {
+    transition: none;
+  }
+}

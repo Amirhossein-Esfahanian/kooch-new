@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-11 (6F-16C).
+Status: maintained component contract. Updated: 2026-12-11 (6F-16D).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -20,6 +20,8 @@ Paths below are relative to the repository root.
 | `frontend/components/KoochCompactDateRangePicker.tsx` | Public booking preset over Shared range |
 | `frontend/components/KoochDialog.tsx` | Modal semantics, focus trap/restoration, scroll lock; optional `id` connects modal range triggers; dialog-owned overlay host is included in its focus scope and accessibility ownership |
 | `frontend/components/KoochFormControls.tsx` | `KoochField` supplies label, help/error IDs, invalid/required semantics |
+| `frontend/components/KoochDatePicker.module.css` | Scoped calendar focus/active/disabled states, transitions, touch sizing and narrow popup layout; does not change global form controls |
+| `frontend/components/KoochIcon.tsx` | Existing mask icon registry; calendar key reuses `/svgs/calendar-2.svg` |
 | `frontend/lib/use-anchored-popover.ts` | Shared single/range collision positioning, anchor/content tracking, native top-layer / dialog-owned fallback targeting and active-popup dismissal |
 | `frontend/hooks/useHolidayCalendarMonths.ts` | Per-instance holiday cache, deduplication, abort and stale-response protection |
 | `frontend/lib/holiday-calendar.ts` | Holiday metadata request/validation and visible month ranges |
@@ -50,6 +52,8 @@ ISO means a Gregorian date-only string `YYYY-MM-DD`, without a time or offset. A
 | `cancelText` | `string` | `"انصراف"` | Dismiss button text |
 | `showGregorianToggle` | `boolean` | `true` | Shows calendar switching |
 | `controlClassName` | `string` | Unset | Replaces default trigger sizing classes; not used by combined range |
+| `showCalendarIcon` | `boolean` | `false` | Existing calendar icon on single/separate range triggers; ignored by combined fields |
+| `triggerIcon` | `ReactNode` | Unset | Preserved custom single icon API, also accepted for each separate range trigger; takes precedence over showCalendarIcon; combined icons unchanged |
 | `id` | `string` | Generated unique ID | Actual single/combined/start button ID; separate end uses `${id}-end` |
 | `aria-label` | `string` | Unset | Explicit trigger name; separate range adds its start/end context |
 | `aria-labelledby` | `string` | Unset | Referenced label IDs; separate range appends its own field/value name ID |
@@ -66,10 +70,9 @@ Accessibility props apply to both Shared implementations and both range wrappers
 | `label` | `string \| null` | `"تاریخ"` | Internal label associated with actual trigger; use `null` with an external field label |
 | `placeholder` | `string` | `"انتخاب تاریخ"` | Empty trigger text |
 | `labels` | `{today?,gregorian?,jalali?,title?}`; each `string` | `برو به امروز`, `تقویم میلادی`, `تقویم شمسی`, `انتخاب تاریخ` | Calendar text overrides |
-| `size` | `"default" \| "compact"` | `"default"` | Compact trigger 40px, popup 300px and smaller day cells; custom classes can override trigger sizing |
+| `size` | `"default" \| "compact"` | `"default"` | Compact trigger 40px, desktop popup 300px / day cells 32px; touch/narrow calendar expands responsively; custom classes can override trigger sizing |
 | `autoConfirmOnSelect` | `boolean` | `false` | Commit/close immediately; hides the whole footer including Today |
 | `showMonthYearSelectors` | `boolean` | `false` | Existing native select navigation from 6F-15C; not the planned grid panel |
-| `triggerIcon` | `ReactNode` | Unset | Optional existing icon; decorative icons should be aria-hidden |
 | `portal` | `false \| true \| "dialog"` | `false` | Inline; owned overlay portal (body outside a dialog); or native top layer with owned-overlay fallback respectively |
 
 ### Range-only props
@@ -81,6 +84,7 @@ Accessibility props apply to both Shared implementations and both range wrappers
 | `labels` | `{start?,end?,today?,gregorian?,jalali?,rangeTitle?}`; each `string` | `تاریخ رفت`, `تاریخ برگشت`, `برو به امروز`, `تقویم میلادی`, `تقویم شمسی`, `انتخاب بازه سفر` | Field/calendar names |
 | `labelsAbove` | `boolean` | `false` | Labels above separate fields only |
 | `showFieldLabels` | `boolean` | `true` | Internal labels for separate triggers |
+| `size` | `"default" \| "compact"` | `"default"` | Separate triggers only. Compact uses minimum 40px height and form-control padding/type; internal two-line labels can increase height. Combined field keeps fieldSize |
 | `openOnDialog` | `boolean` | `false` | Shared KoochDialog rather than inline popup |
 | `portal` | `false \| true \| "dialog"` | `false` | Same popup targeting as single; opt-in, ignored when `openOnDialog` is true |
 | `dialogContentClassName` | `string` | `""` | Modal shell override only |
@@ -106,7 +110,7 @@ Shared range also accepts the following props. They are **not exposed by the fac
 | `showOccasions` | `boolean`, `true` | Display footer occasion text; does not disable metadata requests |
 | `daySpacing` | `"compact" \| "normal" \| "comfortable"`, `"normal"` | Calendar spacing |
 
-`DateRangePicker` accepts facade range props except `mode`. Compact accepts accessibility props plus `value`, `onChange`, `calendarType`, `disablePastDates`, `minDate`, `maxDate`, `disabledDates`, `daySpacing`, `fieldSize`, `combinedField`, `portal` and all six `DateRangeSelectionOptions` above. Its defaults: Jalali, past allowed, normal spacing, standard field, combined=true, portal=false. It forces autoCommit=true, footer=false, holiday loading=true, occasions=false and arrival/departure labels. There are no additional public callbacks for open/close, clear, cancel or visible month/year. No application consumer adopts new restrictions or endpoint editing in 16C.
+`DateRangePicker` accepts facade range props except `mode`. Compact accepts accessibility props plus `value`, `onChange`, `calendarType`, `disablePastDates`, `minDate`, `maxDate`, `disabledDates`, `daySpacing`, `fieldSize`, `combinedField`, `portal`, `size`, `showCalendarIcon`, `triggerIcon` and all six `DateRangeSelectionOptions` above. Its defaults: Jalali, past allowed, normal spacing, standard field, combined=true, portal=false. It forces autoCommit=true, footer=false, holiday loading=true, occasions=false and arrival/departure labels. There are no additional public callbacks for open/close, clear, cancel or visible month/year. No application consumer adopts new restrictions or endpoint editing in 16C, or optional icon/sizing settings in 16D.
 
 ## Accessibility contract (implemented in 6F-16A)
 
@@ -151,9 +155,9 @@ Implemented means present in source, not a claim of live browser verification.
 | Collision, flip, clamp, height and anchor/content tracking | Implemented via shared hook; simulated DOM verified | Same; range portal is opt-in |
 | RTL | Implemented, forced | Implemented, forced |
 | Configurable LTR/locale | Not implemented | Not implemented |
-| Semantic Light/Dark surfaces | Partial; legacy light colors remain | Implemented in source; browser-unverified |
+| Semantic Light/Dark surfaces | Implemented in 16D; generated CSS/token resolution tested, browser-unverified | Same, with shared scoped calendar states |
 | Keyboard/ARIA | Basic controls and 16A contract implemented; full grid partial | Same |
-| Reduced motion | Partial shared-control/dialog coverage | Same |
+| Reduced motion | Calendar button/select transitions disabled under reduced motion in 16D; existing shared controls/dialog rules retained | Same |
 
 ## Selection, validation and popup rules
 
@@ -192,6 +196,34 @@ Implemented means present in source, not a claim of live browser verification.
 
 These are API examples, not migrations of booking/business rules. Property/date availability, pricing, capacity and server validation remain authoritative and unchanged.
 
+### Styling, icons and sizing (6F-16D)
+
+| Part / state | Existing semantic tokens / behavior |
+| --- | --- |
+| Popup surface, foreground, border | `--popover`, `--popover-foreground`, `--border`; modal range keeps its existing shared dialog surface |
+| Header, month navigation, normal days | `--foreground`; secondary weekdays/placeholder use `--muted-foreground`; button surfaces use `--background`, hover `--muted` |
+| Today | `--theme-primary` border and `--theme-primary-text` text |
+| Selected day / range endpoint | `--theme-primary` fill with `--primary-foreground` contrasting text/holiday marker |
+| Range interior | `--theme-primary-soft` background, `--theme-primary-text` foreground/marker |
+| Disabled day | Existing muted/opacity behavior; selected, disabled, interior, today, holiday precedence is preserved |
+| Unselected holiday / occasion details | `--destructive`; holiday hover uses the Light/Dark-aware `--theme-danger-soft`; selected/disabled marker overrides retained |
+| Footer confirm / secondary actions | Primary fill and matching foreground, secondary background/foreground/border; disabled actions reduced opacity |
+| Focus / active / motion | Scoped calendar focus outline `--ring`, active border `--theme-primary`, 150ms semantic transitions; reduced motion removes calendar transitions |
+| Trigger required / invalid / focus | Existing `.kooch-form-control` and KoochField contract, `--input-radius`, `--control-*`, `--theme-primary`, `--destructive`; no global CSS defaults changed |
+
+- `showCalendarIcon` defaults to false. It uses KoochIcon's calendar mask backed by the existing `calendar-2.svg`. A supplied `triggerIcon` takes precedence; custom decorative icons should remain aria-hidden. For separate ranges, the same icon is rendered on both endpoints. Combined booking triggers keep their existing `calin.svg` / `calout.svg`, dimensions, labels and `fieldSize`.
+- Single compact remains 40px high. Separate range compact is minimum 40px; use external labels (`labelsAbove`) or `showFieldLabels=false` when matching a one-line adjacent input. Both use shared form-control styling and 14px value typography. `controlClassName` remains the explicit sizing override and does not apply to combined booking fields.
+- On narrow screens (<640px) or coarse pointers, calendar day rows are 44px high, navigation targets 44×44px, and calendar/footer actions have minimum 44px height. Compact single popup expands up to 360px within the existing viewport gutter, while desktop compact remains 300px with 32px day rows. Seven columns stay fluid: on very narrow screens day widths can be below 44px to avoid horizontal scrolling. Native month/year selects shrink within their existing header; this is not the planned internal panel.
+- Range retains one visible month below 640px and two at/above 640px. Month sections can shrink; very narrow footer actions wrap instead of stretching the popup. Existing anchored positioning, maximum height and internal scrolling are unchanged.
+- These rules are scoped to calendar content, including modal/portaled content. They do not resize public booking triggers or change global form/button defaults. Real-browser overflow, touch/keyboard focus, contrast and theme checks remain pending.
+
+```tsx
+<KoochDatePicker mode="single" size="compact" showCalendarIcon
+  value={date} onChange={setDate} />
+<DateRangePicker size="compact" labelsAbove showCalendarIcon
+  value={dates} onChange={setDates} />
+```
+
 ### Popup, portal and dismissal contract (6F-16B)
 
 - `portal=false` preserves inline presentation. The shared hook converts viewport coordinates into the absolute offset parent's coordinates. Inline cannot escape arbitrary ancestor overflow: use opt-in portal mode in scrollable forms.
@@ -228,7 +260,7 @@ Native date bypasses: GuestManagement editing birth date; Owner reservation filt
 
 ## Known limitations and compatibility boundaries
 
-1. Single legacy light-only popup colors, <44px day targets, full keyboard-grid behavior and some reduced-motion coverage remain incomplete.
+1. Full keyboard-grid behavior remains unimplemented. 16D replaces single light-only colors and adds scoped touch/reduced-motion CSS, but actual contrast, very narrow day widths and browser rendering remain unverified.
 2. Inline popups can still clip under arbitrary ancestor overflow; identified modal consumers use opt-in portals. Actual viewport/native Popover/fallback outcomes remain browser-unverified.
 3. Standardized Escape and focus return have simulated DOM coverage only; real browser, screen reader and mobile keyboard coverage is pending.
 4. Interior-day and duration policies are now opt-in; business-specific consumer adoption still needs review. Range scanning is linear; manual text input, timezone policy changes and automatic overnight constraint refresh without interaction are not implemented.
@@ -244,6 +276,7 @@ Native date bypasses: GuestManagement editing birth date; Owner reservation filt
 | `date-picker-accessibility.test.tsx` | 16A label/help/error/required associations, explicit forwarding, unique IDs, wrapper propagation, modal controls and full single-day states |
 | `date-picker-popup.test.tsx` | Mocked viewport collision/flip/clamp/height, scroll/resize/layout/content tracking, native/failing/missing Popover, owned focus scope, nested Escape, outside dismissal and confirm/cancel focus |
 | `date-picker-selection-contract.test.tsx` | Independent/default editing, same-day/duration modes, interior/endpoint disabled dates, dynamic constraints, semantic controlled synchronization and explicit/automatic commit revalidation in single/range |
+| `date-picker-styling.test.tsx` | Actual Tailwind utility generation and Light/Dark variable resolution; semantic day/holiday/range/footer states, icon precedence, sizing overrides, unchanged combined icons, scoped focus/touch/reduced-motion CSS. Not a browser screenshot/computed-layout test |
 | `single-date-birth-selection.test.tsx` | Immediate/explicit modes, direct month/year, future bounds in both calendars |
 | `guest-create-dialog.test.tsx` | Real birth picker integration and ISO payload; optional state |
 | `compact-date-range-picker.test.tsx` | Combined/separate controls, immediate commit, Escape/draft/focus and range names |
@@ -257,6 +290,8 @@ Recorded 6F-16A verification (2026-12-11): 19 tests passed across `date-picker-a
 6F-16B verification (2026-12-11): the initial popup/accessibility/birth/compact-range run passed 49 tests. A subsequent popup/task/welcome-gifts run passed 30 tests and failed two pre-existing time-sensitive welcome-gift status assertions: October 2026 fixtures are now past, but expect active/capacity-reached labels. Campaign status logic was not modified. A separate dialog-aware campaign-date test and all four single/range missing/throwing-Popover fallback cases passed (5 tests). The final focused popup/holiday-popup run passed 21 tests (9 unrelated tests skipped), including immediate-selection and separate end-trigger focus restoration. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` finished with exit code 0. No full build or broad suite was run; counts above include repeated checks, not unique test totals. All popup evidence is simulated DOM, not a real browser.
 
 6F-16C verification (2026-12-11): the final sequential, single-worker run passed 35 focused tests across `date-picker-selection-contract.test.tsx`, `compact-date-range-picker.test.tsx` and `single-date-birth-selection.test.tsx`; 17 unrelated cases were filtered out. This includes all 30 new selection-contract tests and five existing selection/focus/default regressions. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` completed with exit code 0. No campaign fixture tests, broad suites, backend checks or full builds ran. Verification is simulated DOM, not real-browser evidence; browser keyboard/screen-reader checks and consumer-specific adoption remain separate. The existing stale Browserslist metadata warning was not changed.
+
+6F-16D verification (2026-12-11): 21 styling/accessibility tests passed; seven targeted existing compact/combined/holiday tests passed (22 unrelated cases filtered out). The seven styling tests were rerun successfully after the final scoped CSS assertions; these are repeated checks, not seven additional unique tests. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` completed with exit code 0. CSS tests compile actual project Tailwind utilities with PostCSS and resolve the real root/dark variables, alongside scoped CSS rule checks. This is stronger than class-name assertions but is not computed browser layout, contrast, native select or touch verification. Desktop/mobile RTL, both themes, coarse-pointer sizing, popup clipping and focus visibility still need a real-browser pass. No broad suite/full build ran; existing Browserslist metadata warnings were left untouched.
 
 ## Approved development roadmap
 
@@ -280,7 +315,7 @@ Each item requires its own scoped implementation and tests. Listing it here is n
 | Accessibility contract and permanent documentation | Implemented by 16A; full calendar keyboard/browser work remains planned |
 | Shared popup/modal focus, Escape and collision behavior | Implemented by 16B with opt-in consumer migration; real browser/native/fallback checks remain pending |
 | Range commit/revalidation and controlled-draft policy | Implemented by 16C; consumer-specific adoption separate, no new global stay rule |
-| Single semantic theming, touch targets, reduced motion | Planned; preserve guest defaults and current visual design until scoped task |
+| Single semantic theming, touch targets, reduced motion | Implemented by 16D in shared picker scope; browser visual verification remains pending, no public trigger redesign |
 | Pure calendar helper reuse and leap/boundary tests | Planned; behavior-preserving, not a rewrite of operational calendars |
 | Resolve facade gaps / ineffective footer styling API | Planned; migrate consumers without restoring parallel APIs |
 | Clear behavior, metadata configuration and other requested extensions | Planned only through explicit scoped approval; no new API in 16A |
@@ -296,3 +331,4 @@ General manual date input, configurable locale/LTR and new minimum/maximum stay 
 | 6F-16A | Forwarded accessibility props and KoochField integration, unique range IDs, popup relationships, full single-day names/states; established this document. No selection, validation, positioning, design or business-rule changes |
 | 6F-16B | Reused anchored-popover for both pickers, collision/height/content tracking, dialog-owned fallback portal/focus scope, active Escape and dismissal focus rules; opt-in task/welcome/refund/bulk-pricing migrations. Selection and business rules unchanged; browser verification pending |
 | 6F-16C | Opt-in independent endpoints, same-day/duration/interior validation; shared day constraints and fresh commit validation; semantic draft synchronization for both pickers. No consumer/business-rule migration; 16A/B popup and accessibility preserved |
+| 6F-16D | Semantic single-picker surfaces/states, shared scoped calendar focus/touch/reduced-motion styling, opt-in shared calendar icon and compact separate-range sizing; existing custom/combined icons and 16A/B/C behavior retained. No new SVG or global form defaults |

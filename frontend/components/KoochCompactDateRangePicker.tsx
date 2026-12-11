@@ -1,4 +1,5 @@
 "use client";
+import type { ReactNode } from "react";
 import type { DateRangeSelectionOptions } from "@/lib/date-utils";
 
 import {
@@ -24,6 +25,9 @@ export type KoochCompactDateRangePickerProps = DatePickerAccessibilityProps & Da
   fieldSize?: DateRangeFieldSize;
   combinedField?: boolean;
   portal?: boolean | "dialog";
+  size?: "default" | "compact";
+  showCalendarIcon?: boolean;
+  triggerIcon?: ReactNode;
 };
 
 export function KoochCompactDateRangePicker({
