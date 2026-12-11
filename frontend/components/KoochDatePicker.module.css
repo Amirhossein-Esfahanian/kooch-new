@@ -1,3 +1,36 @@
+.clearableControl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 4px;
+  align-items: center;
+  min-inline-size: 0;
+  min-block-size: 40px;
+}
+
+.clearControl {
+  grid-column: 2;
+  min-width: 44px;
+  min-height: 40px;
+  color: var(--muted-foreground);
+}
+
+.clearControl:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+
+.clearControl:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (max-width: 639px), (pointer: coarse) {
+  .clearableControl,
+  .clearControl {
+    min-block-size: 44px;
+  }
+}
+
 .calendar {
   min-inline-size: 0;
   color: var(--popover-foreground);

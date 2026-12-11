@@ -152,8 +152,8 @@ export function useHolidayCalendarMonths({
   useEffect(() => () => loaderRef.current?.dispose(), []);
 
   const holidayByDate = useMemo<ReadonlyMap<string, HolidayCalendarDay>>(
-    () => new Map(response?.days.map((day) => [day.date, day]) ?? []),
-    [response],
+    () => new Map(enabled ? response?.days.map((day) => [day.date, day]) ?? [] : []),
+    [enabled, response],
   );
 
   return {

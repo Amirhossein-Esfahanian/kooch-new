@@ -24,6 +24,7 @@ import type { DatePickerAccessibilityProps } from "@/components/SharedDateRangeP
 import { toPersianDigits } from "@/lib/persian-digits";
 import { CalendarMonthYearPanel } from "@/components/CalendarMonthYearPanel";
 import { KoochIcon } from "@/components/KoochIcon";
+import { KoochButton } from "@/components/KoochButton";
 import styles from "@/components/KoochDatePicker.module.css";
 import {
   HolidayCalendarDayContent,
@@ -70,6 +71,10 @@ export interface SharedSingleDatePickerProps extends DatePickerAccessibilityProp
   /** Optional decorative trigger icon. */
   triggerIcon?: ReactNode;
   showCalendarIcon?: boolean;
+  clearable?: boolean;
+  loadHolidayData?: boolean;
+  highlightHolidays?: boolean;
+  showOccasions?: boolean;
   /** true portals to body; "dialog" uses the shared top-layer popover while retaining dialog focus scope. */
   portal?: boolean | "dialog";
   /** Persian label overrides. */
@@ -112,6 +117,10 @@ export function SharedSingleDatePicker({
   yearRange,
   triggerIcon,
   showCalendarIcon = false,
+  clearable = false,
+  loadHolidayData = true,
+  highlightHolidays = true,
+  showOccasions = true,
   portal = false,
   labels,
   confirmText = "تایید",
@@ -187,7 +196,7 @@ export function SharedSingleDatePicker({
   const { holidayByDate } = useHolidayCalendarMonths({
     visibleMonth,
     calendarType: activeCalendar,
-    enabled: open,
+    enabled: open && loadHolidayData,
   });
   const calendarMonth = asCalendar(visibleMonth, activeCalendar).startOf("month");
   const monthOutsideBounds = (month: Dayjs) => isCalendarMonthOutsideBounds(month, activeCalendar, navigationBounds);
@@ -206,7 +215,7 @@ export function SharedSingleDatePicker({
   useEffect(() => setCommitError(null), [disablePastDates, minDate, maxDate, disabledDates]);
   useEffect(
     () => holidayDetails.reset(),
-    [activeCalendar, holidayDetails.reset, open, visibleMonth],
+    [activeCalendar, holidayDetails.reset, open, visibleMonth, loadHolidayData, showOccasions],
   );
 
   return (
@@ -226,6 +235,7 @@ export function SharedSingleDatePicker({
           {label}
         </label>
       )}
+      <div className={clearable ? styles.clearableControl : "contents"}>
       <button
         ref={triggerRef}
         id={controlId}
@@ -259,6 +269,20 @@ export function SharedSingleDatePicker({
           {displayDate(value, activeCalendar, placeholder)}
         </span>}
       </button>
+      {clearable && value && <KoochButton
+        type="button" variant="ghost" size="icon" className={styles.clearControl}
+        aria-label="پاک کردن تاریخ"
+        onClick={() => {
+          setTempDate(null);
+          setCommitError(null);
+          setOpen(false);
+          setPanelOpen(false);
+          holidayDetails.reset();
+          onChange(null);
+          window.requestAnimationFrame(() => triggerRef.current?.focus());
+        }}
+      ><KoochIcon name="close" /></KoochButton>}
+      </div>
 
       {open && (
         <PopupHost target={portalTarget}>
@@ -409,7 +433,7 @@ export function SharedSingleDatePicker({
                     size === "compact" ? "h-8 text-xs" : "h-10 text-sm"
                   } rounded-[4px] font-bold transition ${holidayDayStateClass(
                     visualState,
-                    holiday,
+                    highlightHolidays ? holiday : undefined,
                     "text-foreground hover:bg-[var(--theme-primary-soft)]",
                   )}`}
                   data-calendar-date={iso}
@@ -440,7 +464,7 @@ export function SharedSingleDatePicker({
                 >
                   <HolidayCalendarDayContent
                     dayText={dayText}
-                    holiday={holiday}
+                    holiday={highlightHolidays ? holiday : undefined}
                     state={visualState}
                   />
                 </button>
@@ -459,7 +483,7 @@ export function SharedSingleDatePicker({
               data-picker-footer="true"
             >
             <div className="sm:hidden" data-mobile-holiday-details-row="true">
-              <HolidayCalendarDetails titles={holidayDetails.titles} />
+              {loadHolidayData && showOccasions && <HolidayCalendarDetails titles={holidayDetails.titles} />}
             </div>
             <div
               className={`grid w-full min-w-0 grid-cols-[auto_1fr_auto] items-center ${
@@ -505,7 +529,7 @@ export function SharedSingleDatePicker({
                 className="col-start-2 hidden min-w-0 justify-self-stretch sm:block"
                 data-desktop-holiday-details="true"
               >
-                <HolidayCalendarDetails titles={holidayDetails.titles} />
+                {loadHolidayData && showOccasions && <HolidayCalendarDetails titles={holidayDetails.titles} />}
               </div>
               <button
                 className={

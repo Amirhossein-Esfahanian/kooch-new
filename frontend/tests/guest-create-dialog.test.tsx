@@ -66,6 +66,30 @@ it("uses the immediate birth date picker with calendar icon and retains the ISO 
   expect(JSON.parse(mocks.api.mock.calls[0][1].body).birthDate).toBe("1991-03-21");
 });
 
+it("clears the optional birth date without loading holidays or submitting the guest", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch");
+  try {
+    await open();
+    fireEvent.click(screen.getByText("اطلاعات تکمیلی (اختیاری)"));
+    const trigger = screen.getByRole("button", { name: "انتخاب تاریخ تولد" });
+    fireEvent.click(trigger);
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[aria-controls$="-month-year"]')!);
+    fireEvent.click(screen.getByRole("button", { name: "سال ۱۳۷۰", hidden: true }));
+    fireEvent.click(screen.getByRole("button", { name: "ماه فروردین", hidden: true }));
+    fireEvent.click(screen.getByRole("button", { name: "نمایش روزها", hidden: true }));
+    fireEvent.click(document.querySelector('[data-calendar-date="1991-03-21"]')!);
+    expect(trigger.textContent).toContain("۱۳۷۰");
+    fireEvent.click(screen.getByRole("button", { name: "پاک کردن تاریخ" }));
+    expect(trigger.textContent).not.toContain("۱۳۷۰");
+    expect(document.querySelector("[data-calendar-date]")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(mocks.api).not.toHaveBeenCalled();
+    names(); fill(/موبایل/, "09120000001"); fill(/کد ملی/, "0012345679"); submit();
+    await waitFor(() => expect(mocks.api).toHaveBeenCalledOnce());
+    expect(JSON.parse(mocks.api.mock.calls[0][1].body).birthDate).toBeNull();
+  } finally { fetch.mockRestore(); }
+});
+
 it("keeps essential and conditional identity fields outside the collapsed optional section", async () => {
   await open();
   const optional = screen.getByText("اطلاعات تکمیلی (اختیاری)").closest("details")!;

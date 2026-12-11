@@ -17,6 +17,7 @@ import dayjs, { Dayjs } from "dayjs";
 import { KoochDialog } from "@/components/KoochDialog";
 import { CalendarMonthYearPanel } from "@/components/CalendarMonthYearPanel";
 import { KoochIcon } from "@/components/KoochIcon";
+import { KoochButton } from "@/components/KoochButton";
 import styles from "@/components/KoochDatePicker.module.css";
 import {
   HolidayCalendarDayContent,
@@ -90,6 +91,8 @@ export interface SharedDateRangePickerProps extends DatePickerAccessibilityProps
   size?: "default" | "compact";
   triggerIcon?: ReactNode;
   showCalendarIcon?: boolean;
+  clearable?: boolean;
+  highlightHolidays?: boolean;
   /** Open the calendar panel inside KoochDialog instead of the inline popover. */
   openOnDialog?: boolean;
   /** Opt-in overflow-safe popup; openOnDialog takes precedence. */
@@ -184,6 +187,8 @@ export function SharedDateRangePicker({
   size = "default",
   triggerIcon,
   showCalendarIcon = false,
+  clearable = false,
+  highlightHolidays = true,
   openOnDialog = false,
   portal = false,
   dialogContentClassName = "",
@@ -275,7 +280,7 @@ export function SharedDateRangePicker({
     allowSameDay, minRangeLength, maxRangeLength, rangeDurationMode, validateInteriorDates]);
   useEffect(
     () => holidayDetails.reset(),
-    [activeCalendar, holidayDetails.reset, isOpen, visibleMonth],
+    [activeCalendar, holidayDetails.reset, isOpen, visibleMonth, loadHolidayData, showOccasions],
   );
 
   const months = useMemo(
@@ -670,7 +675,7 @@ export function SharedDateRangePicker({
                       aria-current={today ? "date" : undefined}
                       aria-label={holidayAccessibleLabel(accessibleDate, holiday) ?? accessibleDate}
                       aria-pressed={selected || inRange}
-                      className={`h-10 w-full rounded-[4px] text-sm font-semibold transition ${holidayDayStateClass(visualState, holiday, "text-foreground hover:bg-[var(--theme-primary-soft)]")}`}
+                      className={`h-10 w-full rounded-[4px] text-sm font-semibold transition ${holidayDayStateClass(visualState, highlightHolidays ? holiday : undefined, "text-foreground hover:bg-[var(--theme-primary-soft)]")}`}
                       data-calendar-date={iso}
                       data-holiday={holiday ? "true" : undefined}
                       data-holiday-kind={
@@ -690,7 +695,7 @@ export function SharedDateRangePicker({
                     >
                       <HolidayCalendarDayContent
                         dayText={dayText}
-                        holiday={holiday}
+                        holiday={highlightHolidays ? holiday : undefined}
                         state={visualState}
                       />
                     </button>
@@ -709,7 +714,7 @@ export function SharedDateRangePicker({
           data-picker-footer="true"
         >
           <div className="sm:hidden" data-mobile-holiday-details-row="true">
-            {showOccasions && (
+            {loadHolidayData && showOccasions && (
               <HolidayCalendarDetails titles={holidayDetails.titles} />
             )}
           </div>
@@ -750,7 +755,7 @@ export function SharedDateRangePicker({
               className="col-start-2 hidden min-w-0 justify-self-stretch sm:block"
               data-desktop-holiday-details="true"
             >
-              {showOccasions && (
+              {loadHolidayData && showOccasions && (
                 <HolidayCalendarDetails titles={holidayDetails.titles} />
               )}
             </div>
@@ -777,6 +782,7 @@ export function SharedDateRangePicker({
 
   return (
     <div className="relative" ref={wrapperRef} dir="rtl">
+      <div className={clearable ? styles.clearableControl : "contents"}>
       {combinedField ? (
         renderCombinedField()
       ) : (
@@ -790,6 +796,22 @@ export function SharedDateRangePicker({
           {renderDateButton("endDate", text.end, value.endDate, placeholderEnd)}
         </div>
       )}
+      {clearable && (value.startDate || value.endDate) && <KoochButton
+        type="button" variant="ghost" size="icon" className={styles.clearControl}
+        aria-label="پاک کردن بازه"
+        onClick={() => {
+          const trigger = combinedTriggerRef.current ?? wrapperRef.current?.querySelector<HTMLButtonElement>("button");
+          setTempStartDate(null);
+          setTempEndDate(null);
+          setSelectionError(null);
+          setActiveField(null);
+          setPanelIndex(null);
+          holidayDetails.reset();
+          onChange({ startDate: null, endDate: null });
+          window.requestAnimationFrame(() => trigger?.focus());
+        }}
+      ><KoochIcon name="close" /></KoochButton>}
+      </div>
       {isOpen && !openOnDialog && (portalTarget ? createPortal(pickerPanel, portalTarget) : pickerPanel)}
       {openOnDialog && (
         <KoochDialog

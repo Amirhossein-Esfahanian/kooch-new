@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SharedDateRangePicker } from "@/components/SharedDateRangePicker";
 import { SharedSingleDatePicker } from "@/components/SharedSingleDatePicker";
@@ -119,6 +119,66 @@ describe("holiday date-picker presentation", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it.each(["single", "range"] as const)("does not load %s holiday metadata when disabled", async mode => {
+    const fetch = installHolidayFetch([]);
+    render(mode === "single"
+      ? <KoochDatePicker id="no-metadata" mode="single" value="2026-03-21" onChange={vi.fn()} loadHolidayData={false} />
+      : <KoochDatePicker id="no-metadata" mode="range" value={{ startDate: "2026-03-21", endDate: null }} onChange={vi.fn()} loadHolidayData={false} />);
+    fireEvent.click(document.getElementById("no-metadata")!);
+    await findCalendarDay("2026-03-21");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-holiday-details]")).toBeNull();
+  });
+
+  it.each(["single", "range"] as const)("aborts pending %s metadata and ignores a late response when disabled", async mode => {
+    let resolve!: (response: Response) => void;
+    let signal: AbortSignal | undefined;
+    const fetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(done => { resolve = done; });
+    });
+    vi.stubGlobal("fetch", fetch);
+    const onChange = vi.fn();
+    const props = mode === "single"
+      ? { mode, value: "2026-03-21", onChange }
+      : { mode, value: { startDate: "2026-03-21", endDate: null }, onChange };
+    const view = render(<KoochDatePicker id="pending-metadata" {...props} />);
+    fireEvent.click(document.getElementById("pending-metadata")!);
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    view.rerender(<KoochDatePicker id="pending-metadata" {...props} loadHolidayData={false} />);
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { resolve(new Response(JSON.stringify({ from: "2026-03-21", to: "2026-04-20", isRangeFullyCovered: true,
+      coveredSolarYearFrom: 1405, coveredSolarYearTo: 1405, lastSuccessfulSyncAtUtc: null,
+      days: [holidayDay("2026-03-22", "official", ["Late title"])] }), { status: 200 })); });
+    await waitFor(() => expect(document.querySelector("[data-holiday-marker]")).toBeNull());
+    expect(document.querySelector("[data-holiday-details]")).toBeNull();
+    fireEvent.click(await findCalendarDay("2026-03-22"));
+    expect(document.querySelector('[data-calendar-date="2026-03-22"]')?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it.each(["single", "range"] as const)("independently configures %s highlighting and occasions", async mode => {
+    const fetch = installHolidayFetch([holidayDay("2026-03-22", "official", ["Occasion"])]);
+    const props = mode === "single"
+      ? { mode, value: "2026-03-21", onChange: vi.fn() }
+      : { mode, value: { startDate: "2026-03-21", endDate: null }, onChange: vi.fn() };
+    const view = render(<KoochDatePicker id="presentation" {...props} showOccasions={false} />);
+    fireEvent.click(document.getElementById("presentation")!);
+    await waitFor(() => expect(document.querySelector('[data-calendar-date="2026-03-22"] [data-holiday-marker]')).not.toBeNull());
+    const day = await findCalendarDay("2026-03-22");
+    expect(day.className).toContain("text-destructive");
+    expect(document.querySelector("[data-holiday-details]")).toBeNull();
+    view.rerender(<KoochDatePicker id="presentation" {...props} showOccasions highlightHolidays={false} />);
+    fireEvent.mouseEnter(day);
+    expect(day.className).not.toContain("text-destructive");
+    expect(day.querySelector("[data-holiday-marker]")).toBeNull();
+    expect(document.querySelector("[data-holiday-details]")?.textContent).toBe("Occasion");
+    expect(fetch).toHaveBeenCalledOnce();
+    view.rerender(<KoochDatePicker id="presentation" {...props} showOccasions loadHolidayData={false} />);
+    expect(document.querySelector("[data-holiday-details]")).toBeNull();
+    expect(day.getAttribute("data-holiday")).toBeNull();
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("portals a compact single-date calendar above dialogs and keeps right alignment", async () => {

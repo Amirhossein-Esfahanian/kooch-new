@@ -111,6 +111,7 @@ export function GuestCreateDialog({ open, onOpenChange, onCreated }: {
             <span id="guest-create-birth-date-label" className="text-sm font-semibold text-foreground">تاریخ تولد</span>
             <KoochDatePicker mode="single" label={null} placeholder="انتخاب تاریخ تولد" portal="dialog"
                 autoConfirmOnSelect showMonthYearSelectors="inline" yearRange={{ past: 90, future: 0 }} maxDate={today}
+                clearable loadHolidayData={false} highlightHolidays={false} showOccasions={false}
               triggerIcon={<KoochSvgIcon src="/svgs/calendar-2.svg" className="text-muted-foreground" />}
               controlClassName="h-10 w-full px-3 py-2 text-start text-sm"
               value={form.birthDate || null} onChange={value => update("birthDate", value ?? "")} />

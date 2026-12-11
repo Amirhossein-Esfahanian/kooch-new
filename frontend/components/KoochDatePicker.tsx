@@ -29,6 +29,10 @@ type BaseDatePickerProps = DatePickerAccessibilityProps & CalendarNavigationOpti
   controlClassName?: string;
   showCalendarIcon?: boolean;
   triggerIcon?: ReactNode;
+  clearable?: boolean;
+  loadHolidayData?: boolean;
+  highlightHolidays?: boolean;
+  showOccasions?: boolean;
 };
 
 export type KoochSingleDatePickerProps = BaseDatePickerProps & {

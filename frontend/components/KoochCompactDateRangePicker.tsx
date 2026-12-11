@@ -29,6 +29,10 @@ export type KoochCompactDateRangePickerProps = DatePickerAccessibilityProps & Da
   visibleMonthCount?: "auto" | 1 | 2;
   showCalendarIcon?: boolean;
   triggerIcon?: ReactNode;
+  clearable?: boolean;
+  loadHolidayData?: boolean;
+  highlightHolidays?: boolean;
+  showOccasions?: boolean;
 };
 
 export function KoochCompactDateRangePicker({
@@ -42,6 +46,8 @@ export function KoochCompactDateRangePicker({
   daySpacing = "normal",
   fieldSize = "standard",
   combinedField = true,
+  loadHolidayData = true,
+  showOccasions = false,
   ...accessibility
 }: KoochCompactDateRangePickerProps) {
   return (
@@ -62,12 +68,12 @@ export function KoochCompactDateRangePicker({
         }}
         maxDate={maxDate}
         minDate={minDate}
-        loadHolidayData
+        loadHolidayData={loadHolidayData}
         onChange={onChange}
         placeholderEnd="تاریخ خروج"
         placeholderStart="تاریخ ورود"
         showFooterActions={false}
-        showOccasions={false}
+        showOccasions={showOccasions}
         value={value}
       />
     </div>
