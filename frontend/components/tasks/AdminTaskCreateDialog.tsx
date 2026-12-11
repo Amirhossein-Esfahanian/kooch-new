@@ -158,7 +158,7 @@ export function AdminTaskCreateDialog({ onClose, onCreated, initialReservationId
               </KoochField>
               <fieldset className="grid min-w-0 gap-2" disabled={creating} aria-describedby={dueHintId}>
                 <legend className="mb-2 text-sm font-semibold">سررسید (اختیاری)</legend>
-                <KoochDatePicker mode="single" label={null} placeholder="انتخاب تاریخ سررسید" size="compact" portal
+                <KoochDatePicker mode="single" label={null} placeholder="انتخاب تاریخ سررسید" size="compact" portal="dialog"
                   value={createDraft.dueAtLocal.split("T")[0] || null}
                   onChange={date => { if (!creating) setCreateDraft(current => ({ ...current,
                     dueAtLocal: date ? `${date}T${current.dueAtLocal.split("T")[1] || "00:00"}` : "",

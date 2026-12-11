@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-11 (6F-16A).
+Status: maintained component contract. Updated: 2026-12-11 (6F-16B).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -18,9 +18,9 @@ Paths below are relative to the repository root.
 | `frontend/components/SharedDateRangePicker.tsx` | Range calendar, separate/combined triggers, inline/modal selection; exports `DatePickerAccessibilityProps`, date types and `displayDateParts` |
 | `frontend/components/DateRangePicker.tsx` | Range alias; same facade props without `mode`; no current application consumer |
 | `frontend/components/KoochCompactDateRangePicker.tsx` | Public booking preset over Shared range |
-| `frontend/components/KoochDialog.tsx` | Modal semantics, focus trap/restoration, scroll lock; optional `id` connects modal range triggers |
+| `frontend/components/KoochDialog.tsx` | Modal semantics, focus trap/restoration, scroll lock; optional `id` connects modal range triggers; dialog-owned overlay host is included in its focus scope and accessibility ownership |
 | `frontend/components/KoochFormControls.tsx` | `KoochField` supplies label, help/error IDs, invalid/required semantics |
-| `frontend/lib/use-anchored-popover.ts` | Top-layer positioning for single `portal="dialog"` |
+| `frontend/lib/use-anchored-popover.ts` | Shared single/range collision positioning, anchor/content tracking, native top-layer / dialog-owned fallback targeting and active-popup dismissal |
 | `frontend/hooks/useHolidayCalendarMonths.ts` | Per-instance holiday cache, deduplication, abort and stale-response protection |
 | `frontend/lib/holiday-calendar.ts` | Holiday metadata request/validation and visible month ranges |
 | `frontend/components/HolidayCalendarDayContent.tsx` | Holiday styles, names, markers and occasion footer |
@@ -70,7 +70,7 @@ Accessibility props apply to both Shared implementations and both range wrappers
 | `autoConfirmOnSelect` | `boolean` | `false` | Commit/close immediately; hides the whole footer including Today |
 | `showMonthYearSelectors` | `boolean` | `false` | Existing native select navigation from 6F-15C; not the planned grid panel |
 | `triggerIcon` | `ReactNode` | Unset | Optional existing icon; decorative icons should be aria-hidden |
-| `portal` | `false \| true \| "dialog"` | `false` | Inline, body portal, or DOM-contained top-layer popup respectively |
+| `portal` | `false \| true \| "dialog"` | `false` | Inline; owned overlay portal (body outside a dialog); or native top layer with owned-overlay fallback respectively |
 
 ### Range-only props
 
@@ -82,6 +82,7 @@ Accessibility props apply to both Shared implementations and both range wrappers
 | `labelsAbove` | `boolean` | `false` | Labels above separate fields only |
 | `showFieldLabels` | `boolean` | `true` | Internal labels for separate triggers |
 | `openOnDialog` | `boolean` | `false` | Shared KoochDialog rather than inline popup |
+| `portal` | `false \| true \| "dialog"` | `false` | Same popup targeting as single; opt-in, ignored when `openOnDialog` is true |
 | `dialogContentClassName` | `string` | `""` | Modal shell override only |
 | `dialogBodyClassName` | `string` | `""` | Modal body override only |
 | `dialogFooterClassName` | `string` | `""` | Forwarded, but range footer is inside the body; does not style those actions |
@@ -99,7 +100,7 @@ Shared range also accepts the following props. They are **not exposed by the fac
 | `showOccasions` | `boolean`, `true` | Display footer occasion text; does not disable metadata requests |
 | `daySpacing` | `"compact" \| "normal" \| "comfortable"`, `"normal"` | Calendar spacing |
 
-`DateRangePicker` accepts facade range props except `mode`. Compact accepts accessibility props plus `value`, `onChange`, `calendarType`, `disablePastDates`, `minDate`, `maxDate`, `disabledDates`, `daySpacing`, `fieldSize`, `combinedField`. Its defaults: Jalali, past allowed, normal spacing, standard field, combined=true. It forces autoCommit=true, footer=false, holiday loading=true, occasions=false and arrival/departure labels. There are no additional public callbacks for open/close, clear, cancel or visible month/year.
+`DateRangePicker` accepts facade range props except `mode`. Compact accepts accessibility props plus `value`, `onChange`, `calendarType`, `disablePastDates`, `minDate`, `maxDate`, `disabledDates`, `daySpacing`, `fieldSize`, `combinedField`, `portal`. Its defaults: Jalali, past allowed, normal spacing, standard field, combined=true, portal=false. It forces autoCommit=true, footer=false, holiday loading=true, occasions=false and arrival/departure labels. There are no additional public callbacks for open/close, clear, cancel or visible month/year.
 
 ## Accessibility contract (implemented in 6F-16A)
 
@@ -107,7 +108,7 @@ Shared range also accepts the following props. They are **not exposed by the fac
 - Single and combined range use `id` directly. Separate range uses it on start and derives an end ID. Both separate controls receive descriptions and state, and have distinct start/end names.
 - Every trigger has `aria-expanded`, `aria-haspopup="dialog"` and `aria-controls`. Modal range controls reference the actual shared dialog, not a second nested dialog.
 - Single days reuse range `displayDateParts`: full date/weekday name, optional holiday text, `aria-pressed`, `aria-current="date"` for today and native `disabled`.
-- Existing range day names/states and all selection/positioning behavior remain unchanged.
+- Existing range day names/states and selection behavior remain unchanged; popup positioning was standardized separately in 16B.
 - This is not a full ARIA calendar-grid implementation. Arrow-day navigation, roving tabindex, PageUp/PageDown and complete screen-reader/browser verification remain future work.
 
 ```tsx
@@ -139,7 +140,8 @@ Implemented means present in source, not a claim of live browser verification.
 | Min/max/custom disabled day | Implemented | Individual days only; interior range validation partial |
 | Min/max nights | Not implemented | Not implemented |
 | Manual date text input | Not implemented | Not implemented |
-| Modal/focus integration | Partial; portal modes differ | KoochDialog mode implemented; inline partial |
+| Modal/focus integration | Implemented in 16B; native/fallback browser verification pending | Same; existing KoochDialog mode retained |
+| Collision, flip, clamp, height and anchor/content tracking | Implemented via shared hook; simulated DOM verified | Same; range portal is opt-in |
 | RTL | Implemented, forced | Implemented, forced |
 | Configurable LTR/locale | Not implemented | Not implemented |
 | Semantic Light/Dark surfaces | Partial; legacy light colors remain | Implemented in source; browser-unverified |
@@ -155,10 +157,21 @@ Implemented means present in source, not a claim of live browser verification.
 - Outside dismissal/cancel does not commit. Single explicit confirmation may return null only for an empty draft; there is no built-in clear action for an existing value.
 - Today in single updates draft and month; range Today navigates only. Auto-confirm single and Compact range hide the footer and Today shortcut.
 - Native single year selects start at minDate's year or 1, end at maxDate's year or today+100, descending. These are not configurable year-grid bounds. Arrow bounds are enforced only with selectors enabled; range arrows are not bound-limited.
-- Single inline is absolute z-50 without collision handling. Body portal is fixed z-80 with resize/scroll positioning. Dialog portal uses the shared native top-layer hook with collision handling and anchor tracking. Range inline has no portal/collision handling; modal uses KoochDialog.
+- Single and nonmodal range now share `useAnchoredPopover`; inline remains absolute, portals fixed. Modal range still uses KoochDialog. See the popup contract below.
 - Range displays two months at >=640px, one below. All calendars remain RTL, including Gregorian mode. Locale switching is not a general internationalization API.
 - Ordinary dates use browser-local time; GuestCreateDialog's max birth date and server creation validation use Tehran's day. Do not silently change timezone policy globally.
 - Holiday metadata is informational, not room availability. Failure does not block selection. Single always loads metadata when open; range can opt out only through Shared props.
+
+### Popup, portal and dismissal contract (6F-16B)
+
+- `portal=false` preserves inline presentation. The shared hook converts viewport coordinates into the absolute offset parent's coordinates. Inline cannot escape arbitrary ancestor overflow: use opt-in portal mode in scrollable forms.
+- `portal=true` uses the nearest KoochDialog's owned overlay host, or `document.body` outside a dialog. `portal="dialog"` prefers native manual Popover (top layer, DOM retained beside trigger); missing API or a failed `showPopover()` falls back to the same owned host/body. No parent focus trap is disabled.
+- The owned host is a fixed sibling of the dialog content, outside its scrolling/clipping area, with `aria-owns` on the dialog. Its controls are included only in that dialog's focus loop. The host does not intercept pointer events; popup content does.
+- Positioning uses a 16px viewport gutter, RTL right alignment with horizontal clamping, automatic vertical flipping and side-specific maximum height. Content scrolls internally. Compact single retains its 72vh / 360px cap and 8px gap; other popup modes retain a 12px gap.
+- Scroll/resize listeners, ResizeObserver on popup/anchor ancestors and animation-frame anchor tracking cover content expansion, recentering and layout movement. Side hysteresis avoids needless flipping; expansion flips when the other side can accommodate it. No separate month/year panel is implemented.
+- Escape is handled by the active picker first, preventing parent-dialog dismissal. Explicit cancel, confirm and immediate commit close the picker and return focus to the originating trigger (including a separate range end trigger). Outside pointer dismissal discards drafts without moving focus away from the newly activated control. Parent modal-range backdrop handling stays in KoochDialog.
+- Closed drafts reset to the controlled value; only existing confirmation/immediate callbacks commit. This does not change validation, dates, range rules or business rules.
+- Native top-layer, fallback accessibility ownership, actual focus behavior, mobile keyboards/visual viewport and RTL geometry still require real-browser verification. Mocked DOM rectangles and Popover methods are not browser evidence.
 
 ## Existing consumers
 
@@ -171,13 +184,13 @@ Paths are under `frontend/`. Counts exclude implementation wrappers and the gate
 | `components/reservations/ManualReservationDialog.tsx` | Stay range, shared modal, min today on create, explicit confirm; wizard combined labels |
 | `components/guests/GuestCreateDialog.tsx` | Birth date, immediate commit, native month/year selects, max Tehran today, icon, dialog portal |
 | `components/reservations/AdminReservationsWorkspace.tsx` | Six single, compact, immediate date filters |
-| `components/reservations/ReservationDetailsDialog.tsx` | Refund date inline and manual receipt date via dialog portal; compact/immediate; separate time fields |
-| `components/tasks/AdminTaskCreateDialog.tsx` | Due date, compact body portal, explicit confirm; caller combines local date/time and supplies clear |
+| `components/reservations/ReservationDetailsDialog.tsx` | Refund date migrated to dialog portal in 16B; manual receipt already uses dialog portal; compact/immediate; separate time fields |
+| `components/tasks/AdminTaskCreateDialog.tsx` | Due date, compact dialog portal (16B migration), explicit confirm; caller combines local date/time and supplies clear |
 | `components/promotions/PromotionWorkspace.tsx` | Admin/Owner range, autoCommit, modal, labels above |
-| `components/pricing/PricingBulkEditDialog.tsx` | Owner/Admin bulk-pricing fallback range; inline, past disabled, explicit confirm |
+| `components/pricing/PricingBulkEditDialog.tsx` | Owner/Admin bulk-pricing fallback range; dialog portal (16B opt-in), past disabled, explicit confirm |
 | `app/admin/reports/page.tsx` | Two immediate single filters, start max today, end min start; caller clear |
 | `app/admin/activity-history/page.tsx` | Two compact immediate single filters |
-| `app/admin/welcome-gifts/page.tsx` | Two compact immediate single dates, body portal |
+| `app/admin/welcome-gifts/page.tsx` | Two compact immediate single dates, migrated from body to dialog-aware portal in 16B |
 
 There are 12 application consumer files / 21 JSX sites at the 16R baseline. `components/dev/DatePickerTestSurface.tsx` has five examples; `app/dev/date-picker-test/page.tsx` returns notFound in production. It can still load holiday metadata outside production.
 
@@ -186,8 +199,8 @@ Native date bypasses: GuestManagement editing birth date; Owner reservation filt
 ## Known limitations and compatibility boundaries
 
 1. Single legacy light-only popup colors, <44px day targets, full keyboard-grid behavior and some reduced-motion coverage remain incomplete.
-2. Body portals inside modal forms can fall outside the modal focus scope. Inline popups can clip; actual viewport outcomes remain browser-unverified.
-3. Inline single Escape and nonmodal confirm/cancel focus return are not standardized. Nested modal/inline Escape behavior needs browser coverage.
+2. Inline popups can still clip under arbitrary ancestor overflow; identified modal consumers use opt-in portals. Actual viewport/native Popover/fallback outcomes remain browser-unverified.
+3. Standardized Escape and focus return have simulated DOM coverage only; real browser, screen reader and mobile keyboard coverage is pending.
 4. Range interior-day validation, changed bounds/value while open, same-day policy and stricter ISO input validation must not be changed globally without per-use-case compatibility tests.
 5. `dialogFooterClassName` does not style range's body-contained actions. Combined field ignores `controlClassName`, `labelsAbove` and `showFieldLabels`; use its dedicated props.
 6. Native year lists can be long; no year-range prop currently exists. The new panel below is not implemented.
@@ -199,6 +212,7 @@ Native date bypasses: GuestManagement editing birth date; Owner reservation filt
 | Test file under `frontend/tests/` | Coverage |
 | --- | --- |
 | `date-picker-accessibility.test.tsx` | 16A label/help/error/required associations, explicit forwarding, unique IDs, wrapper propagation, modal controls and full single-day states |
+| `date-picker-popup.test.tsx` | Mocked viewport collision/flip/clamp/height, scroll/resize/layout/content tracking, native/failing/missing Popover, owned focus scope, nested Escape, outside dismissal and confirm/cancel focus |
 | `single-date-birth-selection.test.tsx` | Immediate/explicit modes, direct month/year, future bounds in both calendars |
 | `guest-create-dialog.test.tsx` | Real birth picker integration and ISO payload; optional state |
 | `compact-date-range-picker.test.tsx` | Combined/separate controls, immediate commit, Escape/draft/focus and range names |
@@ -209,7 +223,9 @@ Native date bypasses: GuestManagement editing birth date; Owner reservation filt
 
 Recorded 6F-16A verification (2026-12-11): 19 tests passed across `date-picker-accessibility.test.tsx` and `single-date-birth-selection.test.tsx`; TypeScript and `git diff --check` finished with exit code 0. No broad suite or full build ran. JSDOM assertions and mocked geometry do not prove browser positioning, screen-reader announcements, native Popover support, contrast or mobile touch behavior. Desktop/mobile RTL and both-theme browser checks remain unverified. Exhaustive leap dates, stale draft/bounds and disabled interior ranges need future focused coverage.
 
-## Approved development roadmap (planned, not implemented by 16A)
+6F-16B verification (2026-12-11): the initial popup/accessibility/birth/compact-range run passed 49 tests. A subsequent popup/task/welcome-gifts run passed 30 tests and failed two pre-existing time-sensitive welcome-gift status assertions: October 2026 fixtures are now past, but expect active/capacity-reached labels. Campaign status logic was not modified. A separate dialog-aware campaign-date test and all four single/range missing/throwing-Popover fallback cases passed (5 tests). The final focused popup/holiday-popup run passed 21 tests (9 unrelated tests skipped), including immediate-selection and separate end-trigger focus restoration. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` finished with exit code 0. No full build or broad suite was run; counts above include repeated checks, not unique test totals. All popup evidence is simulated DOM, not a real browser.
+
+## Approved development roadmap
 
 Each item requires its own scoped implementation and tests. Listing it here is not permission to change financial, stay or capacity rules.
 
@@ -229,7 +245,7 @@ Each item requires its own scoped implementation and tests. Listing it here is n
 | Workstream | Status / guardrail |
 | --- | --- |
 | Accessibility contract and permanent documentation | Implemented by 16A; full calendar keyboard/browser work remains planned |
-| Shared popup/modal focus, Escape and collision behavior | Planned; opt-in migration and consumer tests, no positioning change in 16A |
+| Shared popup/modal focus, Escape and collision behavior | Implemented by 16B with opt-in consumer migration; real browser/native/fallback checks remain pending |
 | Range commit/revalidation and controlled-draft policy | Planned; separate stay vs promotion/filter requirements; no new global range rule |
 | Single semantic theming, touch targets, reduced motion | Planned; preserve guest defaults and current visual design until scoped task |
 | Pure calendar helper reuse and leap/boundary tests | Planned; behavior-preserving, not a rewrite of operational calendars |
@@ -245,3 +261,4 @@ General manual date input, configurable locale/LTR and new minimum/maximum stay 
 | 6F-15C | Single opt-in native month/year selects and trigger icon; GuestCreateDialog immediate selection, future-date restriction and server creation guard |
 | 6F-16R | Read-only architecture/capability baseline; no implementation |
 | 6F-16A | Forwarded accessibility props and KoochField integration, unique range IDs, popup relationships, full single-day names/states; established this document. No selection, validation, positioning, design or business-rule changes |
+| 6F-16B | Reused anchored-popover for both pickers, collision/height/content tracking, dialog-owned fallback portal/focus scope, active Escape and dismissal focus rules; opt-in task/welcome/refund/bulk-pricing migrations. Selection and business rules unchanged; browser verification pending |

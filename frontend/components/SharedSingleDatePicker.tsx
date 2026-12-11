@@ -2,10 +2,8 @@
 
 import {
   type ReactNode,
-  useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -182,9 +180,9 @@ function isDisabled(
   return false;
 }
 
-function PopupHost({ portal, children }: { portal: boolean; children: ReactNode }) {
-  return portal && typeof document !== "undefined"
-    ? createPortal(children, document.body)
+function PopupHost({ target, children }: { target: HTMLElement | null; children: ReactNode }) {
+  return target
+    ? createPortal(children, target)
     : children;
 }
 
@@ -235,11 +233,16 @@ export function SharedSingleDatePicker({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
-  const [dialogPosition] = useAnchoredPopover(open && portal === "dialog", triggerRef, popoverRef);
-  const [portalPosition, setPortalPosition] = useState<{
-    top: number;
-    left: number;
-  } | null>(null);
+  const [position, , portalTarget, nativePopover] = useAnchoredPopover(open, triggerRef, popoverRef, false, {
+    portal, strategy: portal ? "fixed" : "absolute", gap: size === "compact" ? 8 : 12,
+    maxHeight: size === "compact" ? viewportHeight => Math.min(viewportHeight * .72, 360) : undefined,
+    onDismiss: reason => close(reason !== "outside"),
+  });
+  function close(restoreFocus = true) {
+    setTempDate(value);
+    setOpen(false);
+    if (restoreFocus) window.requestAnimationFrame(() => triggerRef.current?.focus());
+  }
   const buttonClass = `kooch-form-control ${
     controlClassName ??
     (size === "compact"
@@ -278,48 +281,6 @@ export function SharedSingleDatePicker({
     () => holidayDetails.reset(),
     [activeCalendar, holidayDetails.reset, open, visibleMonth],
   );
-  useEffect(() => {
-    function onPointerDown(event: PointerEvent) {
-      if (
-        !wrapperRef.current?.contains(event.target as Node) &&
-        !popoverRef.current?.contains(event.target as Node)
-      ) setOpen(false);
-    }
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, []);
-  const updatePortalPosition = useCallback(() => {
-    const trigger = triggerRef.current;
-    const popup = popoverRef.current;
-    if (!trigger || !popup) return;
-    const triggerRect = trigger.getBoundingClientRect();
-    const popupRect = popup.getBoundingClientRect();
-    const margin = 16;
-    const gap = size === "compact" ? 8 : 12;
-    const left = Math.max(
-      margin,
-      Math.min(triggerRect.right - popupRect.width, window.innerWidth - popupRect.width - margin),
-    );
-    const below = triggerRect.bottom + gap;
-    const above = triggerRect.top - popupRect.height - gap;
-    const top = below + popupRect.height <= window.innerHeight - margin || above < margin
-      ? Math.max(margin, Math.min(below, window.innerHeight - popupRect.height - margin))
-      : above;
-    setPortalPosition((previous) =>
-      previous?.top === top && previous.left === left ? previous : { top, left },
-    );
-  }, [size]);
-
-  useLayoutEffect(() => {
-    if (!open || portal !== true) return;
-    updatePortalPosition();
-    window.addEventListener("resize", updatePortalPosition);
-    window.addEventListener("scroll", updatePortalPosition, true);
-    return () => {
-      window.removeEventListener("resize", updatePortalPosition);
-      window.removeEventListener("scroll", updatePortalPosition, true);
-    };
-  }, [open, portal, updatePortalPosition, visibleMonth, activeCalendar]);
 
   return (
     <div
@@ -352,7 +313,6 @@ export function SharedSingleDatePicker({
         className={buttonClass}
         data-control-active={open ? "true" : undefined}
         onClick={() => {
-          if (portal) setPortalPosition(null);
           setTempDate(value);
           setVisibleMonth(
             asCalendar(value ? dayjs(value) : dayjs(), activeCalendar).startOf(
@@ -371,28 +331,20 @@ export function SharedSingleDatePicker({
       </button>
 
       {open && (
-        <PopupHost portal={portal === true}>
+        <PopupHost target={portalTarget}>
         <div
           ref={popoverRef}
           id={popupId}
           role="dialog"
           aria-label={text.title}
           dir="rtl"
-          popover={portal === "dialog" ? "manual" : undefined}
+          popover={nativePopover ? "manual" : undefined}
           className={portal ? portalPopoverClass : popoverClass}
-          onKeyDown={portal ? (event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              setOpen(false);
-              triggerRef.current?.focus();
-            }
-          } : undefined}
-          style={portal ? {
-            ...(portal === "dialog" ? { inset: "auto", margin: 0, maxHeight: dialogPosition?.maxHeight } : {}),
-            top: (portal === "dialog" ? dialogPosition : portalPosition)?.top ?? 0,
-            left: (portal === "dialog" ? dialogPosition : portalPosition)?.left ?? 0,
-            visibility: (portal === "dialog" ? dialogPosition : portalPosition) ? "visible" : "hidden",
-          } : undefined}
+          style={{ position: portal ? "fixed" : "absolute", inset: "auto", right: "auto", margin: 0,
+            top: position?.top ?? 0, left: position?.left ?? 0, maxHeight: position?.maxHeight,
+            minWidth: size === "default" && !portal ? "min(360px, calc(100vw - 2rem))" : 0,
+            maxWidth: "calc(100vw - 2rem)", overflowY: "auto", overscrollBehavior: "contain", pointerEvents: "auto",
+            visibility: position ? "visible" : "hidden" }}
         >
           <div
             className={`flex flex-wrap items-center justify-between ${
@@ -562,8 +514,7 @@ export function SharedSingleDatePicker({
                     holidayDetails.selectHoliday(holiday);
                     if (autoConfirmOnSelect) {
                       onChange(iso);
-                      setOpen(false);
-                      triggerRef.current?.focus();
+                      close();
                     }
                   }}
                   onFocus={() => holidayDetails.focusHoliday(holiday)}
@@ -609,7 +560,7 @@ export function SharedSingleDatePicker({
                       ? "shrink-0 rounded-md border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700"
                       : "shrink-0 rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700"
                   }
-                  onClick={() => setOpen(false)}
+                  onClick={() => close()}
                   type="button"
                 >
                   {cancelText}
@@ -624,7 +575,7 @@ export function SharedSingleDatePicker({
                   onClick={() => {
                     if (tempDate && isDisabled(dayjs(tempDate), disablePastDates, minDate, maxDate, disabledDates)) return;
                     onChange(tempDate);
-                    setOpen(false);
+                    close();
                   }}
                   type="button"
                 >

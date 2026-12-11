@@ -220,6 +220,7 @@ function fallbackDateFields({
       <div className="relative">
         <KoochDatePicker
           mode="range"
+          portal="dialog"
           value={{
             startDate: startDate || null,
             endDate: endDate || null,

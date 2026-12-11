@@ -92,6 +92,8 @@ export function KoochDialog({
   title,
 }: KoochDialogProps) {
   const titleId = useId();
+  const overlaysId = useId();
+  const overlaysRef = useRef<HTMLDivElement>(null);
   const descriptionId = useId();
   const dialogRef = useRef<HTMLElement>(null);
   const previouslyFocusedElementRef = useRef<HTMLElement | null>(null);
@@ -176,9 +178,10 @@ export function KoochDialog({
       const dialog = dialogRef.current;
       if (!dialog) return;
 
-      const focusableElements = Array.from(
-        dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-      ).filter(
+      const focusableElements = [
+        ...dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        ...(overlaysRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? []),
+      ].filter(
         (element) =>
           !element.hasAttribute("disabled") &&
           element.getAttribute("aria-hidden") !== "true" &&
@@ -251,6 +254,7 @@ export function KoochDialog({
         aria-describedby={description ? descriptionId : undefined}
         aria-labelledby={title ? titleId : undefined}
         aria-modal="true"
+        aria-owns={overlaysId}
         className={joinClasses(
           "relative z-10 grid max-h-[90vh] w-[calc(100vw-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-lg border border-border bg-card p-0 text-card-foreground shadow-xl",
           "transition-[opacity,transform] duration-200 ease-out motion-reduce:transform-none motion-reduce:transition-opacity motion-reduce:duration-100",
@@ -330,6 +334,7 @@ export function KoochDialog({
           </footer>
         )}
       </section>
+      <div id={overlaysId} ref={overlaysRef} data-slot="dialog-overlays" className="pointer-events-none fixed inset-0 z-20" />
     </div>
   );
 

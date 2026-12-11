@@ -1,6 +1,8 @@
 "use client";
 
 import { type AriaAttributes, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useAnchoredPopover } from "@/lib/use-anchored-popover";
 import dayjs, { Dayjs } from "dayjs";
 import jalaliday from "jalaliday/dayjs";
 import "dayjs/locale/fa";
@@ -75,6 +77,8 @@ export interface SharedDateRangePickerProps extends DatePickerAccessibilityProps
   controlClassName?: string;
   /** Open the calendar panel inside KoochDialog instead of the inline popover. */
   openOnDialog?: boolean;
+  /** Opt-in overflow-safe popup; openOnDialog takes precedence. */
+  portal?: boolean | "dialog";
   /** @internal Render a single two-part range control. */
   combinedField?: boolean;
   /** Keep segment labels visible in the combined control, including after selection. */
@@ -274,6 +278,7 @@ export function SharedDateRangePicker({
   showFieldLabels = true,
   controlClassName,
   openOnDialog = false,
+  portal = false,
   dialogContentClassName = "",
   dialogBodyClassName = "",
   dialogFooterClassName = "",
@@ -310,10 +315,21 @@ export function SharedDateRangePicker({
   const holidayDetails = useHolidayCalendarDetails();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const combinedTriggerRef = useRef<HTMLButtonElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const dateButtonBase = `kooch-form-control ${
     controlClassName ?? "grid px-4 py-3 text-right transition"
   }`;
   const isOpen = activeField !== null;
+  const [position, , portalTarget, nativePopover] = useAnchoredPopover(isOpen, combinedTriggerRef, popupRef, false, {
+    portal: openOnDialog ? false : portal, strategy: portal ? "fixed" : "absolute", position: !openOnDialog,
+    dismissOnOutside: !openOnDialog, onDismiss: reason => close(reason !== "outside"),
+  });
+  function close(restoreFocus = true) {
+    setTempStartDate(value.startDate);
+    setTempEndDate(value.endDate);
+    setActiveField(null);
+    if (restoreFocus) window.requestAnimationFrame(() => combinedTriggerRef.current?.focus());
+  }
   const { holidayByDate } = useHolidayCalendarMonths({
     visibleMonth,
     calendarType: activeCalendar,
@@ -326,35 +342,6 @@ export function SharedDateRangePicker({
     () => holidayDetails.reset(),
     [activeCalendar, holidayDetails.reset, isOpen, visibleMonth],
   );
-  useEffect(() => {
-    if (openOnDialog) return;
-
-    function onPointerDown(event: PointerEvent) {
-      if (!wrapperRef.current?.contains(event.target as Node)) {
-        setTempStartDate(value.startDate);
-        setTempEndDate(value.endDate);
-        setActiveField(null);
-      }
-    }
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [openOnDialog, value.endDate, value.startDate]);
-
-  useEffect(() => {
-    if (!isOpen || openOnDialog) return;
-
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setTempStartDate(value.startDate);
-      setTempEndDate(value.endDate);
-      setActiveField(null);
-      window.requestAnimationFrame(() => combinedTriggerRef.current?.focus());
-    }
-
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, openOnDialog, value.endDate, value.startDate]);
 
   const months = useMemo(
     () => [
@@ -401,8 +388,7 @@ export function SharedDateRangePicker({
 
     if (autoCommit && nextEndDate) {
       onChange({ startDate: nextStartDate, endDate: nextEndDate });
-      setActiveField(null);
-      window.requestAnimationFrame(() => combinedTriggerRef.current?.focus());
+      close();
     }
   }
 
@@ -560,6 +546,12 @@ export function SharedDateRangePicker({
 
   const pickerPanel = (
     <div
+      ref={popupRef}
+      popover={!openOnDialog && nativePopover ? "manual" : undefined}
+      style={openOnDialog ? undefined : { position: portal ? "fixed" : "absolute", inset: "auto", right: "auto", margin: 0,
+        top: position?.top ?? 0, left: position?.left ?? 0, maxHeight: position?.maxHeight,
+        minWidth: "min(360px, calc(100vw - 2rem))", maxWidth: "calc(100vw - 2rem)", overflowY: "auto", overscrollBehavior: "contain", pointerEvents: "auto",
+        visibility: position ? "visible" : "hidden" }}
       id={openOnDialog ? undefined : popupId}
       className={
         openOnDialog
@@ -768,7 +760,7 @@ export function SharedDateRangePicker({
                     endDate: tempEndDate,
                   });
 
-                  setActiveField(null);
+                  close();
                 }}
                 type="button"
               >
@@ -777,7 +769,7 @@ export function SharedDateRangePicker({
 
               <button
                 className="shrink-0 rounded-lg border border-border bg-background px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted"
-                onClick={() => setActiveField(null)}
+                onClick={() => close()}
                 type="button"
               >
                 {toPersianDigits(cancelText)}
@@ -832,7 +824,7 @@ export function SharedDateRangePicker({
           {renderDateButton("endDate", text.end, value.endDate, placeholderEnd)}
         </div>
       )}
-      {isOpen && !openOnDialog && pickerPanel}
+      {isOpen && !openOnDialog && (portalTarget ? createPortal(pickerPanel, portalTarget) : pickerPanel)}
       {openOnDialog && (
         <KoochDialog
           id={popupId}
@@ -841,9 +833,7 @@ export function SharedDateRangePicker({
           bodyClassName={`px-4 py-4 sm:px-6 ${dialogBodyClassName}`}
           onOpenChange={(nextOpen) => {
             if (!nextOpen) {
-              setTempStartDate(value.startDate);
-              setTempEndDate(value.endDate);
-              setActiveField(null);
+              close(false);
             }
           }}
           open={isOpen}

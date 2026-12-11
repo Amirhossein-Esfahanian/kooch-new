@@ -1304,7 +1304,7 @@ function ReservationRefundDialog({
         </KoochField>
         <div className="grid gap-3 sm:grid-cols-2">
           <KoochField label="تاریخ بازپرداخت" error={errors.refundedAt} required>
-            <KoochDatePicker mode="single" size="compact" label={null} autoConfirmOnSelect
+            <KoochDatePicker mode="single" size="compact" label={null} autoConfirmOnSelect portal="dialog"
               value={refundDate} onChange={(value) => {
                 operationKeyRef.current = null; setRefundDate(value);
                 setErrors((current) => ({ ...current, refundedAt: "" }));

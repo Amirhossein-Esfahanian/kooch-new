@@ -48,6 +48,7 @@ export type KoochDateRangePickerProps = BaseDatePickerProps & {
   value: SharedDateRangeValue;
   onChange: (value: SharedDateRangeValue) => void;
   openOnDialog?: boolean;
+  portal?: boolean | "dialog";
   placeholderStart?: string;
   placeholderEnd?: string;
   labels?: SharedDateLabels;

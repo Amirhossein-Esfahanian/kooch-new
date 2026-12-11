@@ -22,6 +22,7 @@ export type KoochCompactDateRangePickerProps = DatePickerAccessibilityProps & {
   daySpacing?: CalendarDaySpacing;
   fieldSize?: DateRangeFieldSize;
   combinedField?: boolean;
+  portal?: boolean | "dialog";
 };
 
 export function KoochCompactDateRangePicker({
