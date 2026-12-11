@@ -1,6 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
-import type { DateRangeSelectionOptions } from "@/lib/date-utils";
+import type { CalendarNavigationOptions, DateRangeSelectionOptions } from "@/lib/date-utils";
 
 import {
   type CalendarDaySpacing,
@@ -13,7 +13,7 @@ import {
 
 type DisabledDates = string[] | ((isoDate: string) => boolean);
 
-export type KoochCompactDateRangePickerProps = DatePickerAccessibilityProps & DateRangeSelectionOptions & {
+export type KoochCompactDateRangePickerProps = DatePickerAccessibilityProps & DateRangeSelectionOptions & CalendarNavigationOptions & {
   value: SharedDateRangeValue;
   onChange: (value: SharedDateRangeValue) => void;
   calendarType?: CalendarType;
@@ -26,6 +26,7 @@ export type KoochCompactDateRangePickerProps = DatePickerAccessibilityProps & Da
   combinedField?: boolean;
   portal?: boolean | "dialog";
   size?: "default" | "compact";
+  visibleMonthCount?: "auto" | 1 | 2;
   showCalendarIcon?: boolean;
   triggerIcon?: ReactNode;
 };

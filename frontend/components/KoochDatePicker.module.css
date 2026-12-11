@@ -73,6 +73,7 @@
 
   .calendar :global([data-picker-action-group]) button,
   .calendar :global([data-picker-today-action]),
+  .calendar :global([data-picker-month-year-toggle]),
   .calendar :global([data-picker-calendar-toggle]) {
     min-height: 44px;
   }

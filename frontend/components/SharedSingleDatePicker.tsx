@@ -11,17 +11,18 @@ import { createPortal } from "react-dom";
 import { useAnchoredPopover } from "@/lib/use-anchored-popover";
 import {
   isDateDisabled,
+  type CalendarNavigationOptions,
   type CalendarType, asCalendarDate as asCalendar, toCalendarIsoDate as toIso,
   formatCalendarDate as displayDate, getCalendarDateParts as displayDateParts,
   getCalendarMonthTitle as monthTitle, buildCalendarMonthDays as buildMonthDays,
   calendarWeekdayLabels as weekdayLabels, calendarIsoFormat as isoFormat,
   shiftCalendarMonth,
-  calendarMonthNames, getCalendarNavigationBounds, isCalendarMonthOutsideBounds, navigateCalendarTo,
+  isCalendarMonthOutsideBounds,
 } from "@/lib/date-utils";
 import dayjs, { Dayjs } from "dayjs";
 import type { DatePickerAccessibilityProps } from "@/components/SharedDateRangePicker";
 import { toPersianDigits } from "@/lib/persian-digits";
-import { KoochSelect } from "@/components/KoochFormControls";
+import { CalendarMonthYearPanel } from "@/components/CalendarMonthYearPanel";
 import { KoochIcon } from "@/components/KoochIcon";
 import styles from "@/components/KoochDatePicker.module.css";
 import {
@@ -40,7 +41,7 @@ export interface SharedSingleDateLabels {
   title?: string;
 }
 
-export interface SharedSingleDatePickerProps extends DatePickerAccessibilityProps {
+export interface SharedSingleDatePickerProps extends DatePickerAccessibilityProps, CalendarNavigationOptions {
   /** Confirmed value as Gregorian ISO date: YYYY-MM-DD. */
   value: string | null;
   /** Called only after confirm; returns Gregorian ISO date. */
@@ -66,8 +67,7 @@ export interface SharedSingleDatePickerProps extends DatePickerAccessibilityProp
    * Clicking outside closes the popover without changing the confirmed value.
    */
   autoConfirmOnSelect?: boolean;
-  /** Direct calendar navigation; existing arrow-only presentation remains the default. */
-  showMonthYearSelectors?: boolean;
+  /** Optional decorative trigger icon. */
   triggerIcon?: ReactNode;
   showCalendarIcon?: boolean;
   /** true portals to body; "dialog" uses the shared top-layer popover while retaining dialog focus scope. */
@@ -109,6 +109,7 @@ export function SharedSingleDatePicker({
   size = "default",
   autoConfirmOnSelect = false,
   showMonthYearSelectors = false,
+  yearRange,
   triggerIcon,
   showCalendarIcon = false,
   portal = false,
@@ -131,6 +132,11 @@ export function SharedSingleDatePicker({
   const [activeCalendar, setActiveCalendar] =
     useState<CalendarType>(calendarType);
   const [open, setOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const monthHeaderRef = useRef<HTMLButtonElement>(null);
+  const visibleContextRef = useRef(dayjs(value ?? undefined));
+  const inlineNavigation = showMonthYearSelectors === "inline";
+  const navigationBounds = { minDate, maxDate, yearRange: inlineNavigation ? yearRange ?? {} : yearRange };
   const [tempDate, setTempDate] = useState<string | null>(value);
   const [commitError, setCommitError] = useState<string | null>(null);
   const constraints = { disablePastDates, minDate, maxDate, disabledDates };
@@ -151,6 +157,7 @@ export function SharedSingleDatePicker({
   function close(restoreFocus = true) {
     setTempDate(value);
     setOpen(false);
+    setPanelOpen(false);
     setCommitError(null);
     if (restoreFocus) window.requestAnimationFrame(() => triggerRef.current?.focus());
   }
@@ -183,14 +190,19 @@ export function SharedSingleDatePicker({
     enabled: open,
   });
   const calendarMonth = asCalendar(visibleMonth, activeCalendar).startOf("month");
-  const { firstYear, lastYear } = getCalendarNavigationBounds(activeCalendar, { minDate, maxDate });
-  const monthOutsideBounds = (month: Dayjs) => isCalendarMonthOutsideBounds(month, activeCalendar, { minDate, maxDate });
-  function navigateMonth(year: number, month: number) {
-    setVisibleMonth(navigateCalendarTo(calendarMonth, activeCalendar, year, month, { minDate, maxDate }));
+  const monthOutsideBounds = (month: Dayjs) => isCalendarMonthOutsideBounds(month, activeCalendar, navigationBounds);
+  function navigateMonth(month: Dayjs) {
+    visibleContextRef.current = month;
+    setVisibleMonth(month);
   }
+  function closePanel() { setPanelOpen(false); window.requestAnimationFrame(() => monthHeaderRef.current?.focus()); }
 
-  useEffect(() => setActiveCalendar(calendarType), [calendarType]);
+  useEffect(() => {
+    setActiveCalendar(calendarType);
+    if (inlineNavigation) setVisibleMonth(asCalendar(visibleContextRef.current, calendarType).startOf("month"));
+  }, [calendarType, inlineNavigation]);
   useEffect(() => { setTempDate(value); setCommitError(null); }, [value]);
+  useEffect(() => setPanelOpen(false), [showMonthYearSelectors]);
   useEffect(() => setCommitError(null), [disablePastDates, minDate, maxDate, disabledDates]);
   useEffect(
     () => holidayDetails.reset(),
@@ -228,6 +240,8 @@ export function SharedSingleDatePicker({
         className={buttonClass}
         data-control-active={open ? "true" : undefined}
         onClick={() => {
+          visibleContextRef.current = value ? dayjs(value) : dayjs();
+          setPanelOpen(false);
           setTempDate(value);
           setCommitError(null);
           setVisibleMonth(
@@ -291,7 +305,7 @@ export function SharedSingleDatePicker({
                   setActiveCalendar(nextCalendar);
                   setVisibleMonth(
                     asCalendar(
-                      tempDate ? dayjs(tempDate) : visibleMonth,
+                      inlineNavigation ? visibleContextRef.current : tempDate ? dayjs(tempDate) : visibleMonth,
                       nextCalendar,
                     ).startOf("month"),
                   );
@@ -311,31 +325,23 @@ export function SharedSingleDatePicker({
             <button
               aria-label="ماه قبل"
               data-picker-nav="true"
-              disabled={showMonthYearSelectors && monthOutsideBounds(calendarMonth.add(-1, "month"))}
+              disabled={Boolean(showMonthYearSelectors) && monthOutsideBounds(calendarMonth.add(-1, "month"))}
               className={
                 size === "compact"
                   ? "grid h-8 w-8 place-items-center rounded-full border border-border bg-background text-base font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:bg-muted hover:text-[var(--theme-primary-text)]"
                   : "grid h-9 w-9 place-items-center rounded-full border border-border bg-background text-lg font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:bg-muted hover:text-[var(--theme-primary-text)]"
               }
               onClick={() =>
-                setVisibleMonth((current) =>
-                  shiftCalendarMonth(current, activeCalendar, -1),
-                )
+                navigateMonth(shiftCalendarMonth(visibleMonth, activeCalendar, -1))
               }
               type="button"
             >
               ›
             </button>
-            {showMonthYearSelectors ? <div data-picker-month-year="true" className="flex min-w-0 items-center gap-2 px-2">
-              <KoochSelect aria-label="ماه" value={calendarMonth.month()} onChange={event => navigateMonth(calendarMonth.year(), Number(event.target.value))}>
-                {calendarMonthNames[activeCalendar].map((month, index) =>
-                  <option key={month} value={index} disabled={monthOutsideBounds(calendarMonth.month(index))}>{month}</option>)}
-              </KoochSelect>
-              <KoochSelect aria-label="سال" value={calendarMonth.year()} onChange={event => navigateMonth(Number(event.target.value), calendarMonth.month())}>
-                {Array.from({ length: Math.max(0, lastYear - firstYear + 1) }, (_, index) => lastYear - index).map(year =>
-                  <option key={year} value={year}>{toPersianDigits(year)}</option>)}
-              </KoochSelect>
-            </div> : <h3
+            {showMonthYearSelectors === true ? <CalendarMonthYearPanel mode="native" visibleMonth={calendarMonth} calendarType={activeCalendar}
+              {...navigationBounds} onNavigate={navigateMonth} /> : inlineNavigation ? <button type="button" ref={monthHeaderRef}
+              data-picker-month-year-toggle="true" aria-expanded={panelOpen} aria-controls={`${controlId}-month-year`} onClick={() => setPanelOpen(current => !current)}
+              className="rounded-md px-2 py-2 text-sm font-bold text-foreground hover:bg-muted">{monthTitle(visibleMonth, activeCalendar)}</button> : <h3
               className={
                 size === "compact"
                   ? "text-center text-sm font-bold text-foreground"
@@ -347,23 +353,22 @@ export function SharedSingleDatePicker({
             <button
               aria-label="ماه بعد"
               data-picker-nav="true"
-              disabled={showMonthYearSelectors && monthOutsideBounds(calendarMonth.add(1, "month"))}
+              disabled={Boolean(showMonthYearSelectors) && monthOutsideBounds(calendarMonth.add(1, "month"))}
               className={
                 size === "compact"
                   ? "grid h-8 w-8 place-items-center rounded-full border border-border bg-background text-base font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:bg-muted hover:text-[var(--theme-primary-text)]"
                   : "grid h-9 w-9 place-items-center rounded-full border border-border bg-background text-lg font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:bg-muted hover:text-[var(--theme-primary-text)]"
               }
               onClick={() =>
-                setVisibleMonth((current) =>
-                  shiftCalendarMonth(current, activeCalendar, 1),
-                )
+                navigateMonth(shiftCalendarMonth(visibleMonth, activeCalendar, 1))
               }
               type="button"
             >
               ‹
             </button>
           </div>
-          <div
+          {panelOpen && inlineNavigation ? <CalendarMonthYearPanel id={`${controlId}-month-year`} visibleMonth={calendarMonth}
+            calendarType={activeCalendar} {...navigationBounds} onNavigate={navigateMonth} onClose={closePanel} /> : <><div
             className={`grid grid-cols-7 text-center font-bold text-muted-foreground ${
               size === "compact" ? "text-[11px]" : "text-xs"
             }`}
@@ -385,7 +390,7 @@ export function SharedSingleDatePicker({
                   />
                 );
               const iso = toIso(date);
-              const disabled = isDateDisabled(iso, constraints);
+              const disabled = isDateDisabled(iso, constraints) || (Boolean(showMonthYearSelectors) && monthOutsideBounds(visibleMonth));
               const selected = tempDate === iso;
               const today = iso === dayjs().format(isoFormat);
               const holiday = holidayByDate.get(iso);
@@ -442,6 +447,7 @@ export function SharedSingleDatePicker({
               );
             })}
           </div>
+          </>}
           {validationMessage && <p id={errorId} role="alert" className="mt-2 text-sm text-destructive">{validationMessage}</p>}
           {!autoConfirmOnSelect && (
             <div
@@ -508,9 +514,10 @@ export function SharedSingleDatePicker({
                     : "col-start-3 min-w-0 max-w-full justify-self-end whitespace-normal rounded-lg border border-border bg-background px-4 py-2 text-sm font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:bg-muted hover:text-[var(--theme-primary-text)]"
                 }
                 data-picker-today-action="true"
-                disabled={isDateDisabled(toIso(dayjs()), constraints)}
+                disabled={isDateDisabled(toIso(dayjs()), constraints) || (Boolean(showMonthYearSelectors) && monthOutsideBounds(dayjs()))}
                 onClick={() => {
                   const today = dayjs();
+                  visibleContextRef.current = today;
                   setVisibleMonth(
                     asCalendar(today, activeCalendar).startOf("month"),
                   );

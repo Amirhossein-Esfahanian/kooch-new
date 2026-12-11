@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { DateRangeSelectionOptions } from "@/lib/date-utils";
+import type { CalendarNavigationOptions, DateRangeSelectionOptions } from "@/lib/date-utils";
 
 import {
   CalendarType,
@@ -17,7 +17,7 @@ import {
 
 type DisabledDates = string[] | ((isoDate: string) => boolean);
 
-type BaseDatePickerProps = DatePickerAccessibilityProps & {
+type BaseDatePickerProps = DatePickerAccessibilityProps & CalendarNavigationOptions & {
   calendarType?: CalendarType;
   disablePastDates?: boolean;
   minDate?: string;
@@ -40,7 +40,6 @@ export type KoochSingleDatePickerProps = BaseDatePickerProps & {
   labels?: SharedSingleDateLabels;
   size?: "default" | "compact";
   autoConfirmOnSelect?: boolean;
-  showMonthYearSelectors?: boolean;
   /** true portals to body; "dialog" escapes overflow without leaving the dialog focus scope. */
   portal?: boolean | "dialog";
 };
@@ -52,6 +51,7 @@ export type KoochDateRangePickerProps = BaseDatePickerProps & DateRangeSelection
   openOnDialog?: boolean;
   portal?: boolean | "dialog";
   size?: "default" | "compact";
+  visibleMonthCount?: "auto" | 1 | 2;
   placeholderStart?: string;
   placeholderEnd?: string;
   labels?: SharedDateLabels;

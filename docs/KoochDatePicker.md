@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-11 (6F-16E).
+Status: maintained component contract. Updated: 2026-12-11 (6F-16F).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -18,12 +18,13 @@ Paths below are relative to the repository root.
 | `frontend/components/SharedDateRangePicker.tsx` | Range selection/drafts, separate/combined triggers and popup; retains compatibility re-exports of CalendarType and displayDateParts from date-utils |
 | `frontend/components/DateRangePicker.tsx` | Range alias; same facade props without `mode`; no current application consumer |
 | `frontend/components/KoochCompactDateRangePicker.tsx` | Public booking preset over Shared range |
+| `frontend/components/CalendarMonthYearPanel.tsx` | Internal shared native selectors / inline numbered month grid and scrollable year grid; navigation callbacks only, no selection or popup ownership |
 | `frontend/components/KoochDialog.tsx` | Modal semantics, focus trap/restoration, scroll lock; optional `id` connects modal range triggers; dialog-owned overlay host is included in its focus scope and accessibility ownership |
 | `frontend/components/KoochFormControls.tsx` | `KoochField` supplies label, help/error IDs, invalid/required semantics |
 | `frontend/components/KoochDatePicker.module.css` | Scoped calendar focus/active/disabled states, transitions, touch sizing and narrow popup layout; does not change global form controls |
 | `frontend/components/KoochIcon.tsx` | Existing mask icon registry; calendar key reuses `/svgs/calendar-2.svg` |
 | `frontend/lib/use-anchored-popover.ts` | Shared single/range collision positioning, anchor/content tracking, native top-layer / dialog-owned fallback targeting and active-popup dismissal |
-| `frontend/hooks/useHolidayCalendarMonths.ts` | Per-instance holiday cache, deduplication, abort and stale-response protection |
+| `frontend/hooks/useHolidayCalendarMonths.ts` | Per-instance holiday cache, deduplication, abort and stale-response protection; optional explicit month count matches configured range view |
 | `frontend/lib/holiday-calendar.ts` | Holiday metadata request/validation and visible month ranges |
 | `frontend/components/HolidayCalendarDayContent.tsx` | Holiday styles, names, markers and occasion footer |
 | `frontend/lib/date-utils.ts` | Shared calendar types/names/conversion/formatting/grid/navigation; existing local ISO/duration helpers, shared day constraints and opt-in range validation |
@@ -69,6 +70,8 @@ ISO means a Gregorian date-only string `YYYY-MM-DD`, without a time or offset. A
 | `confirmText` | `string` | `"تایید"` | Explicit confirmation button text |
 | `cancelText` | `string` | `"انصراف"` | Dismiss button text |
 | `showGregorianToggle` | `boolean` | `true` | Shows calendar switching |
+| `showMonthYearSelectors` | `boolean \| "inline"` | `false` | false: existing arrow-only header; true: native selects (existing single API, opt-in range support); inline: clickable month/year header and internal panel |
+| `yearRange` | `{past?: number; future?: number; min?: number; max?: number}` | Unset | Optional navigation-year window; nonnegative integer past/future counts around browser-local current calendar year; positive explicit min/max years override the respective count. Intersects minDate/maxDate. Applies when selectors are enabled; never rewrites selected values |
 | `controlClassName` | `string` | Unset | Replaces default trigger sizing classes; not used by combined range |
 | `showCalendarIcon` | `boolean` | `false` | Existing calendar icon on single/separate range triggers; ignored by combined fields |
 | `triggerIcon` | `ReactNode` | Unset | Preserved custom single icon API, also accepted for each separate range trigger; takes precedence over showCalendarIcon; combined icons unchanged |
@@ -90,7 +93,6 @@ Accessibility props apply to both Shared implementations and both range wrappers
 | `labels` | `{today?,gregorian?,jalali?,title?}`; each `string` | `برو به امروز`, `تقویم میلادی`, `تقویم شمسی`, `انتخاب تاریخ` | Calendar text overrides |
 | `size` | `"default" \| "compact"` | `"default"` | Compact trigger 40px, desktop popup 300px / day cells 32px; touch/narrow calendar expands responsively; custom classes can override trigger sizing |
 | `autoConfirmOnSelect` | `boolean` | `false` | Commit/close immediately; hides the whole footer including Today |
-| `showMonthYearSelectors` | `boolean` | `false` | Existing native select navigation from 6F-15C; not the planned grid panel |
 | `portal` | `false \| true \| "dialog"` | `false` | Inline; owned overlay portal (body outside a dialog); or native top layer with owned-overlay fallback respectively |
 
 ### Range-only props
@@ -103,6 +105,7 @@ Accessibility props apply to both Shared implementations and both range wrappers
 | `labelsAbove` | `boolean` | `false` | Labels above separate fields only |
 | `showFieldLabels` | `boolean` | `true` | Internal labels for separate triggers |
 | `size` | `"default" \| "compact"` | `"default"` | Separate triggers only. Compact uses minimum 40px height and form-control padding/type; internal two-line labels can increase height. Combined field keeps fieldSize |
+| `visibleMonthCount` | `"auto" \| 1 \| 2` | `"auto"` | auto: existing one mobile / two >=640px; 1: one everywhere; 2: two everywhere (stacked on narrow screens), shared popup scroll constraints retained |
 | `openOnDialog` | `boolean` | `false` | Shared KoochDialog rather than inline popup |
 | `portal` | `false \| true \| "dialog"` | `false` | Same popup targeting as single; opt-in, ignored when `openOnDialog` is true |
 | `dialogContentClassName` | `string` | `""` | Modal shell override only |
@@ -128,7 +131,7 @@ Shared range also accepts the following props. They are **not exposed by the fac
 | `showOccasions` | `boolean`, `true` | Display footer occasion text; does not disable metadata requests |
 | `daySpacing` | `"compact" \| "normal" \| "comfortable"`, `"normal"` | Calendar spacing |
 
-`DateRangePicker` accepts facade range props except `mode`. Compact accepts accessibility props plus `value`, `onChange`, `calendarType`, `disablePastDates`, `minDate`, `maxDate`, `disabledDates`, `daySpacing`, `fieldSize`, `combinedField`, `portal`, `size`, `showCalendarIcon`, `triggerIcon` and all six `DateRangeSelectionOptions` above. Its defaults: Jalali, past allowed, normal spacing, standard field, combined=true, portal=false. It forces autoCommit=true, footer=false, holiday loading=true, occasions=false and arrival/departure labels. There are no additional public callbacks for open/close, clear, cancel or visible month/year. No application consumer adopts new restrictions or endpoint editing in 16C, or optional icon/sizing settings in 16D.
+`DateRangePicker` accepts facade range props except `mode`. Compact accepts accessibility props plus `value`, `onChange`, `calendarType`, `disablePastDates`, `minDate`, `maxDate`, `disabledDates`, `daySpacing`, `fieldSize`, `combinedField`, `portal`, `size`, `showCalendarIcon`, `triggerIcon`, `showMonthYearSelectors`, `yearRange`, `visibleMonthCount` and all six `DateRangeSelectionOptions` above. Its defaults: Jalali, past allowed, normal spacing, standard field, combined=true, portal=false. It forces autoCommit=true, footer=false, holiday loading=true, occasions=false and arrival/departure labels. There are no additional public callbacks for open/close, clear, cancel or visible month/year. Reservation production consumers keep selectors disabled and automatic month count; only guest creation birth date adopts the inline panel in 16F.
 
 ## Accessibility contract (implemented in 6F-16A)
 
@@ -160,8 +163,10 @@ Implemented means present in source, not a claim of live browser verification.
 | Jalali/Gregorian, ISO output, Persian digits, Saturday-first week | Implemented | Implemented |
 | Month length/leap calculation | Delegated to libraries; exhaustive boundaries unverified | Same |
 | Previous/next month | Implemented | Implemented |
-| Direct month/year native selects | Opt-in implemented | Not implemented |
-| Approved expandable month/year grid panel | Planned | Planned, independently configurable |
+| Direct month/year native selects | true retains existing mode | Opt-in true, shared internal implementation |
+| Expandable internal month/year grid | inline opt-in implemented in 16F | Same, independently enabled; either month header can open it |
+| Relative/explicit year navigation limits | Opt-in yearRange | Same |
+| Visible month count | One | auto default / explicit 1 or 2 in 16F |
 | Immediate selection | Opt-in | Opt-in; Compact preset enabled |
 | Explicit confirm/cancel | Default | Default |
 | Clear existing value | Caller action only | Caller action only |
@@ -185,7 +190,7 @@ Implemented means present in source, not a claim of live browser verification.
 - All commits now validate the latest candidate against current endpoint bounds/disabled days and opted-in policies. Invalid or incomplete ranges do not call `onChange` or close the popup. Bounds are inclusive. Interior-day inspection remains off by default.
 - Outside dismissal/cancel does not commit. Single explicit confirmation may return null only for an empty draft; there is no built-in clear action for an existing value.
 - Today in single updates draft and month; range Today navigates only. Auto-confirm single and Compact range hide the footer and Today shortcut.
-- Native single year selects start at minDate's year or 1, end at maxDate's year or today+100, descending. These are not configurable year-grid bounds. Arrow bounds are enforced only with selectors enabled; range arrows are not bound-limited.
+- Without yearRange, selectors retain descending years from minDate's year or 1 through maxDate's year or today+100. Selector-enabled arrows respect date bounds and configured year limits. Existing selector-disabled reservation arrows retain their behavior. Inline defaults also restrict navigation to the displayed year window; selected values are never clamped automatically.
 - Single and nonmodal range now share `useAnchoredPopover`; inline remains absolute, portals fixed. Modal range still uses KoochDialog. See the popup contract below.
 - Range displays two months at >=640px, one below. All calendars remain RTL, including Gregorian mode. Locale switching is not a general internationalization API.
 - Ordinary dates use browser-local time; GuestCreateDialog's max birth date and server creation validation use Tehran's day. Do not silently change timezone policy globally.
@@ -214,6 +219,32 @@ Implemented means present in source, not a claim of live browser verification.
 
 These are API examples, not migrations of booking/business rules. Property/date availability, pricing, capacity and server validation remain authoritative and unchanged.
 
+### Internal month/year navigation (6F-16F)
+
+- `showMonthYearSelectors="inline"` makes the visible month/year header a toggle with aria-expanded/aria-controls. A shared panel appears below the header **instead of** the weekday/day grid, inside the existing popup/dialog. It creates no nested dialog, portal, popover or focus trap.
+- Twelve numbered months and a separately scrollable four-column year grid highlight the currently visible values with aria-pressed. Opening/choosing a year centers the highlighted year by changing only that grid's scrollTop. Native mode retains actual select controls.
+- Selecting a year preserves the visible month, selecting a month preserves its year, except when date-bound clamping requires the nearest valid boundary month. Months without minDate/maxDate overlap are disabled; partial boundary months remain navigable and existing day constraints apply. Arrows and Today cannot bypass an enabled navigation window. Invalid year windows have no navigable year and show feedback.
+- `yearRange.past/future` count calendar years relative to browser-local today, inclusive of the current year. With past=90/future=0 the normal list has 91 years, further intersected with date bounds. Explicit min/max override the corresponding relative side and refer to **active-calendar year numbers**, not Gregorian ISO bounds. Relative counts are preferable when allowing calendar switching. Unset sides retain existing defaults.
+- Navigation does not call onChange, modify the controlled value/draft, commit a date or invalidate an existing selection. An out-of-window saved year is shown as a highlighted disabled context item with an explanation; the saved date is not silently rewritten. Navigation-window constraints are not a new server birth/booking validity policy.
+- Header toggle or «نمایش روزها» returns to days without committing. The latter restores header focus. Existing date confirm/cancel/immediate selection and parent-dialog Escape handling remain in their current paths; full keyboard-grid navigation is deferred to 6F-16I.
+- Inline calendar switching preserves a separate underlying visible-date context, rather than resetting to the selected date. Round trips therefore keep the navigated month. Legacy native/arrow-only modes retain their prior calendar-switch behavior for compatibility.
+- Range headers target their own month; choosing the second month shifts the first accordingly and preserves chronological order. At a lower boundary the first month is clamped and the panel targets that first header. An unavoidable trailing month outside the navigation window is displayed disabled, not made bookable. Default auto month count/metadata scope remains responsive; forced counts fetch exactly those visible months.
+- Relative navigation years remain browser-local, while GuestCreateDialog's maxDate and backend birth validation retain Tehran-day semantics. No timezone policy is unified. Existing shared semantic colors, focus outlines, touch targets, reduced-motion rules, anchored positioning and content-resize tracking apply to the panel.
+
+```tsx
+// GuestCreateDialog: only production migration in 16F.
+<KoochDatePicker mode="single" value={birthDate} onChange={setBirthDate}
+  showMonthYearSelectors="inline" yearRange={{ past: 90, future: 0 }}
+  maxDate={tehranToday} autoConfirmOnSelect portal="dialog" />
+
+// Optional range navigation; this does not change any booking rule.
+<DateRangePicker value={dates} onChange={setDates}
+  showMonthYearSelectors="inline" yearRange={{ past: 5, future: 2 }}
+  visibleMonthCount={1} minDate={minimumDate} maxDate={maximumDate} />
+<DateRangePicker value={dates} onChange={setDates}
+  showMonthYearSelectors="inline" visibleMonthCount={2} />
+```
+
 ### Styling, icons and sizing (6F-16D)
 
 | Part / state | Existing semantic tokens / behavior |
@@ -232,7 +263,7 @@ These are API examples, not migrations of booking/business rules. Property/date 
 - `showCalendarIcon` defaults to false. It uses KoochIcon's calendar mask backed by the existing `calendar-2.svg`. A supplied `triggerIcon` takes precedence; custom decorative icons should remain aria-hidden. For separate ranges, the same icon is rendered on both endpoints. Combined booking triggers keep their existing `calin.svg` / `calout.svg`, dimensions, labels and `fieldSize`.
 - Single compact remains 40px high. Separate range compact is minimum 40px; use external labels (`labelsAbove`) or `showFieldLabels=false` when matching a one-line adjacent input. Both use shared form-control styling and 14px value typography. `controlClassName` remains the explicit sizing override and does not apply to combined booking fields.
 - On narrow screens (<640px) or coarse pointers, calendar day rows are 44px high, navigation targets 44×44px, and calendar/footer actions have minimum 44px height. Compact single popup expands up to 360px within the existing viewport gutter, while desktop compact remains 300px with 32px day rows. Seven columns stay fluid: on very narrow screens day widths can be below 44px to avoid horizontal scrolling. Native month/year selects shrink within their existing header; this is not the planned internal panel.
-- Range retains one visible month below 640px and two at/above 640px. Month sections can shrink; very narrow footer actions wrap instead of stretching the popup. Existing anchored positioning, maximum height and internal scrolling are unchanged.
+- Range retains one visible month below 640px and two at/above 640px by default; 16F allows explicit 1/2 without changing reservation defaults. Month sections can shrink; very narrow footer actions wrap instead of stretching the popup. Existing anchored positioning, maximum height and internal scrolling are unchanged.
 - These rules are scoped to calendar content, including modal/portaled content. They do not resize public booking triggers or change global form/button defaults. Real-browser overflow, touch/keyboard focus, contrast and theme checks remain pending.
 
 ```tsx
@@ -262,7 +293,7 @@ Paths are under `frontend/`. Counts exclude implementation wrappers and the gate
 | `components/AccommodationSearchBox.tsx` | Home/results; Compact, Jalali, disablePastDates; density varies by search variant |
 | `components/booking/PropertyBookingPanel.tsx` | Marketplace/Direct; Compact, past disabled, compact spacing; Direct book entry uses separate fields |
 | `components/reservations/ManualReservationDialog.tsx` | Stay range, shared modal, min today on create, explicit confirm; wizard combined labels |
-| `components/guests/GuestCreateDialog.tsx` | Birth date, immediate commit, native month/year selects, max Tehran today, icon, dialog portal |
+| `components/guests/GuestCreateDialog.tsx` | Birth date, immediate commit, inline month/year panel, past=90/future=0 navigation years, max Tehran today, existing icon/dialog portal; server validation unchanged |
 | `components/reservations/AdminReservationsWorkspace.tsx` | Six single, compact, immediate date filters |
 | `components/reservations/ReservationDetailsDialog.tsx` | Refund date migrated to dialog portal in 16B; manual receipt already uses dialog portal; compact/immediate; separate time fields |
 | `components/tasks/AdminTaskCreateDialog.tsx` | Due date, compact dialog portal (16B migration), explicit confirm; caller combines local date/time and supplies clear |
@@ -283,7 +314,7 @@ Native date bypasses: GuestManagement editing birth date; Owner reservation filt
 3. Standardized Escape and focus return have simulated DOM coverage only; real browser, screen reader and mobile keyboard coverage is pending.
 4. Interior-day and duration policies are now opt-in; business-specific consumer adoption still needs review. Range scanning is linear; manual text input, timezone policy changes and automatic overnight constraint refresh without interaction are not implemented.
 5. `dialogFooterClassName` does not style range's body-contained actions. Combined field ignores `controlClassName`, `labelsAbove` and `showFieldLabels`; use its dedicated props.
-6. Native year lists can be long; no year-range prop currently exists. The new panel below is not implemented.
+6. Year lists are not virtualized; use a focused yearRange for large calendars. Browser scrolling, mobile fit and screen-reader interactions remain unverified; full panel/grid keyboard enhancements are deferred to 6F-16I.
 7. Pure picker calendar helpers are shared, but wrapper APIs and single/range selection responsibilities intentionally remain separate. No native required input, form serialization, time selection, general disabled prop or custom locale/LTR API exists.
 8. Holiday coverage/loading/error is not surfaced by the calendar UI; single has no metadata opt-out. Cache is not a global subsystem.
 
@@ -296,6 +327,7 @@ Native date bypasses: GuestManagement editing birth date; Owner reservation filt
 | `date-picker-selection-contract.test.tsx` | Independent/default editing, same-day/duration modes, interior/endpoint disabled dates, dynamic constraints, semantic controlled synchronization and explicit/automatic commit revalidation in single/range |
 | `date-picker-styling.test.tsx` | Actual Tailwind utility generation and Light/Dark variable resolution; semantic day/holiday/range/footer states, icon precedence, sizing overrides, unchanged combined icons, scoped focus/touch/reduced-motion CSS. Not a browser screenshot/computed-layout test |
 | `shared-calendar-utils.test.ts` | Gregorian century/leap February and Jalali Esfand boundaries, round trips/ISO preservation, immutable navigation, bound clamping, grid padding/order, digit/formatting and existing inclusive/exclusive duration rules |
+| `date-picker-month-year-panel.test.tsx` | Shared panel toggle/highlight/scroll, month/year independence, non-committing navigation, relative/explicit bounds, preserved out-of-window values, both-calendar switching, either range header/counts, native defaults, nested Escape/focus |
 | `single-date-birth-selection.test.tsx` | Immediate/explicit modes, direct month/year, future bounds in both calendars |
 | `guest-create-dialog.test.tsx` | Real birth picker integration and ISO payload; optional state |
 | `compact-date-range-picker.test.tsx` | Combined/separate controls, immediate commit, Escape/draft/focus and range names |
@@ -314,11 +346,13 @@ Recorded 6F-16A verification (2026-12-11): 19 tests passed across `date-picker-a
 
 6F-16E verification (2026-12-11): 25 shared-calendar utility tests passed. A separate targeted run across single-date birth selection, compact range, selection contracts and holiday pickers passed 25 tests (40 unrelated cases filtered out). Coverage includes library leap/month boundaries, conversion round trips/ISO preservation, Saturday-first grids, immutable/clamped navigation, bounds/disabled days, inclusive/exclusive duration, unchanged default/independent selections and placeholder localization, and visible-month holiday requests. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` completed with exit code 0. No broad suites, full build or production-consumer changes occurred. These are unit/simulated DOM results, not browser verification or exhaustive validation of every historical year, timezone or library boundary. Existing browser-verification limitations remain; Browserslist metadata was not updated.
 
+6F-16F verification (2026-12-11): 26 targeted birth-form/native/accessibility/popup tests passed (23 unrelated cases filtered out). The final panel/month-count/metadata run passed 20 tests (11 unrelated holiday cases filtered out); two additional targeted Today-limit tests passed (17 other panel cases filtered out). The 19 panel cases were exercised across those runs, not counted again from the earlier preliminary run. Total unique focused cases: 48. A lower-bound clamp defect for navigation from the second range header was found and fixed; stale-header and inclusive metadata-end expectations in new tests were corrected. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` completed with exit code 0. No broad tests/full builds/backend changes occurred. Real browser RTL desktop/mobile, both themes, year scrolling/focus and native/fallback popup resize still require verification. Existing stale Browserslist metadata warnings were not changed.
+
 ## Approved development roadmap
 
 Each item requires its own scoped implementation and tests. Listing it here is not permission to change financial, stay or capacity rules.
 
-### Month/year panel
+### Month/year panel — implemented in 6F-16F, browser verification pending
 
 - Expand **inside the existing calendar below its header**; no separate dialog, popover or bottom sheet.
 - Month grid and internally scrollable year grid.
@@ -327,7 +361,7 @@ Each item requires its own scoped implementation and tests. Listing it here is n
 - Navigation changes the visible month/year only, never commits a selected date.
 - Independently configurable for single and range.
 - Disabled for existing reservation date-selection consumers unless separately approved; preserve their current defaults.
-- Existing 6F-15C native selects remain the current implementation until an approved opt-in replacement ships.
+- Existing 6F-15C native selects remain available through true. Guest creation birth date alone uses the approved inline replacement; no other production consumer is migrated.
 
 ### Other 6F-16 workstreams
 
@@ -354,3 +388,4 @@ General manual date input, configurable locale/LTR and new minimum/maximum stay 
 | 6F-16C | Opt-in independent endpoints, same-day/duration/interior validation; shared day constraints and fresh commit validation; semantic draft synchronization for both pickers. No consumer/business-rule migration; 16A/B popup and accessibility preserved |
 | 6F-16D | Semantic single-picker surfaces/states, shared scoped calendar focus/touch/reduced-motion styling, opt-in shared calendar icon and compact separate-range sizing; existing custom/combined icons and 16A/B/C behavior retained. No new SVG or global form defaults |
 | 6F-16E | Consolidated pure calendar conversion, names, ISO/display formatting, grids and navigation in existing date-utils; reused shared digits and existing day/range validation. Preserved compatibility exports, placeholder/timezone/selection differences; no consumer, styling or public prop changes |
+| 6F-16F | Shared opt-in inline month/year grid with scoped year scrolling, yearRange limits and range month count. Preserved native true/default false and reservation defaults; birth-date creation alone migrated to inline past=90/future=0. Navigation and date selection remain separate; no backend changes |

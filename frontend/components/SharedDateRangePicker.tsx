@@ -6,6 +6,7 @@ import { toPersianDigits as normalizePersianDigits } from "@/lib/persian-digits"
 import { useAnchoredPopover } from "@/lib/use-anchored-popover";
 import {
   getDateRangeValidationError, isDateDisabled, type DateRangeSelectionOptions,
+  type CalendarNavigationOptions, isCalendarMonthOutsideBounds, navigateCalendarTo, getCalendarNavigationBounds,
   type CalendarType, asCalendarDate as asCalendar, toCalendarIsoDate as toIso,
   formatCalendarDate as displayDate, getCalendarDateParts as displayDateParts,
   getCalendarMonthTitle as monthTitle, buildCalendarMonthDays as buildMonthDays,
@@ -14,6 +15,7 @@ import {
 } from "@/lib/date-utils";
 import dayjs, { Dayjs } from "dayjs";
 import { KoochDialog } from "@/components/KoochDialog";
+import { CalendarMonthYearPanel } from "@/components/CalendarMonthYearPanel";
 import { KoochIcon } from "@/components/KoochIcon";
 import styles from "@/components/KoochDatePicker.module.css";
 import {
@@ -47,7 +49,8 @@ export interface SharedDateLabels {
 export type DatePickerAccessibilityProps = Pick<AriaAttributes,
   "aria-label" | "aria-labelledby" | "aria-describedby" | "aria-invalid" | "aria-required"> & { id?: string };
 
-export interface SharedDateRangePickerProps extends DatePickerAccessibilityProps, DateRangeSelectionOptions {
+export interface SharedDateRangePickerProps extends DatePickerAccessibilityProps, DateRangeSelectionOptions, CalendarNavigationOptions {
+  visibleMonthCount?: "auto" | 1 | 2;
   dialogContentClassName?: string;
   dialogBodyClassName?: string;
   dialogFooterClassName?: string;
@@ -160,6 +163,9 @@ export function SharedDateRangePicker({
   minDate,
   maxDate,
   disabledDates,
+  showMonthYearSelectors = false,
+  yearRange,
+  visibleMonthCount = "auto",
   independentEndpoints = false,
   allowSameDay = true,
   minRangeLength,
@@ -212,6 +218,11 @@ export function SharedDateRangePicker({
   );
   const [tempEndDate, setTempEndDate] = useState<string | null>(value.endDate);
   const [editingEndpoint, setEditingEndpoint] = useState<ActiveField>("startDate");
+  const [panelIndex, setPanelIndex] = useState<number | null>(null);
+  const monthHeaderRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const visibleContextRef = useRef(dayjs(value.startDate ?? undefined));
+  const inlineNavigation = showMonthYearSelectors === "inline";
+  const navigationBounds = { minDate, maxDate, yearRange: inlineNavigation ? yearRange ?? {} : yearRange };
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const constraints = { disablePastDates, minDate, maxDate, disabledDates,
     allowSameDay, minRangeLength, maxRangeLength, rangeDurationMode, validateInteriorDates };
@@ -238,17 +249,23 @@ export function SharedDateRangePicker({
     setTempStartDate(value.startDate);
     setTempEndDate(value.endDate);
     setActiveField(null);
+    setPanelIndex(null);
     setSelectionError(null);
     if (restoreFocus) window.requestAnimationFrame(() => combinedTriggerRef.current?.focus());
   }
   const { holidayByDate } = useHolidayCalendarMonths({
     visibleMonth,
     calendarType: activeCalendar,
-    includeResponsiveSecondMonth: true,
+    includeResponsiveSecondMonth: visibleMonthCount === "auto",
+    monthCount: visibleMonthCount === "auto" ? undefined : visibleMonthCount,
     enabled: isOpen && loadHolidayData,
   });
 
-  useEffect(() => setActiveCalendar(calendarType), [calendarType]);
+  useEffect(() => {
+    setActiveCalendar(calendarType);
+    if (inlineNavigation) setVisibleMonth(asCalendar(visibleContextRef.current, calendarType).startOf("month"));
+  }, [calendarType, inlineNavigation]);
+  useEffect(() => setPanelIndex(null), [visibleMonthCount, showMonthYearSelectors]);
   useEffect(() => {
     setTempStartDate(value.startDate);
     setTempEndDate(value.endDate);
@@ -264,18 +281,38 @@ export function SharedDateRangePicker({
   const months = useMemo(
     () => [
       visibleMonth,
-      shiftCalendarMonth(visibleMonth, activeCalendar, 1),
+      ...(visibleMonthCount === 1 ? [] : [shiftCalendarMonth(visibleMonth, activeCalendar, 1)]),
     ],
-    [activeCalendar, visibleMonth],
+    [activeCalendar, visibleMonth, visibleMonthCount],
   );
+  function navigateMonth(month: Dayjs, index = 0) {
+    let first = shiftCalendarMonth(month, activeCalendar, -index);
+    if (showMonthYearSelectors && isCalendarMonthOutsideBounds(first, activeCalendar, navigationBounds)) {
+      const { firstYear, lastYear } = getCalendarNavigationBounds(activeCalendar, navigationBounds);
+      const year = Math.max(firstYear, Math.min(lastYear, first.year()));
+      const boundaryMonth = first.year() < firstYear ? 0 : first.year() > lastYear ? 11 : first.month();
+      first = navigateCalendarTo(first, activeCalendar, year, boundaryMonth, navigationBounds);
+      if (panelIndex !== null) setPanelIndex(0);
+    }
+    visibleContextRef.current = first;
+    setVisibleMonth(first);
+  }
+  const monthOutsideBounds = (month: Dayjs) => isCalendarMonthOutsideBounds(month, activeCalendar, navigationBounds);
+  function closePanel() {
+    const index = panelIndex;
+    setPanelIndex(null);
+    window.requestAnimationFrame(() => { if (index !== null) monthHeaderRefs.current[index]?.focus(); });
+  }
 
   function open(field: ActiveField) {
+    setPanelIndex(null);
     setActiveField(field);
     setEditingEndpoint(field === "endDate" && !value.startDate ? "startDate" : field);
     setSelectionError(null);
     setTempStartDate(value.startDate);
     setTempEndDate(value.endDate);
     const visibleDate = independentEndpoints && field === "endDate" ? value.endDate ?? value.startDate : value.startDate;
+    visibleContextRef.current = visibleDate ? dayjs(visibleDate) : dayjs();
     setVisibleMonth(asCalendar(visibleDate ? dayjs(visibleDate) : dayjs(), activeCalendar).startOf("month"));
   }
 
@@ -516,7 +553,7 @@ export function SharedDateRangePicker({
               setActiveCalendar(nextCalendar);
               setVisibleMonth(
                 asCalendar(
-                  tempStartDate ? dayjs(tempStartDate) : visibleMonth,
+                  inlineNavigation ? visibleContextRef.current : tempStartDate ? dayjs(tempStartDate) : visibleMonth,
                   nextCalendar,
                 ).startOf("month"),
               );
@@ -536,11 +573,10 @@ export function SharedDateRangePicker({
         <button
           aria-label="ماه قبل"
           data-picker-nav="true"
+          disabled={Boolean(showMonthYearSelectors) && monthOutsideBounds(shiftCalendarMonth(visibleMonth, activeCalendar, -1))}
           className="grid h-9 w-9 place-items-center rounded-full border border-border text-lg font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
           onClick={() =>
-            setVisibleMonth((current) =>
-              shiftCalendarMonth(current, activeCalendar, -1),
-            )
+            navigateMonth(shiftCalendarMonth(visibleMonth, activeCalendar, -1))
           }
           type="button"
         >
@@ -548,40 +584,48 @@ export function SharedDateRangePicker({
         </button>
 
         <div
-          className={`grid min-w-0 text-center sm:grid-cols-2 ${daySpacing === "compact" ? "gap-3" : daySpacing === "comfortable" ? "gap-7" : "gap-5"}`}
+          className={`grid min-w-0 text-center ${visibleMonthCount === 1 ? "" : "sm:grid-cols-2"} ${daySpacing === "compact" ? "gap-3" : daySpacing === "comfortable" ? "gap-7" : "gap-5"}`}
         >
           {months.map((month, monthIndex) => (
-            <h3
+            <div
               className={`truncate text-base font-bold text-foreground ${
-                monthIndex === 1 ? "hidden sm:block" : ""
+                monthIndex === 1 && visibleMonthCount === "auto" ? "hidden sm:block" : ""
               }`}
               key={`${activeCalendar}-title-${month.format("YYYY-MM")}-${monthIndex}`}
             >
-              {monthTitle(month, activeCalendar)}
-            </h3>
+              {inlineNavigation ? <button type="button" ref={node => { monthHeaderRefs.current[monthIndex] = node; }}
+                data-picker-month-year-toggle="true" aria-expanded={panelIndex === monthIndex} aria-controls={`${controlId}-month-year`}
+                onClick={() => setPanelIndex(current => current === monthIndex ? null : monthIndex)}
+                className="rounded-md px-2 py-2 text-sm font-bold text-foreground hover:bg-muted">{monthTitle(month, activeCalendar)}</button>
+                : showMonthYearSelectors === true ? <CalendarMonthYearPanel mode="native" visibleMonth={month} calendarType={activeCalendar}
+                  {...navigationBounds} onNavigate={next => navigateMonth(next, monthIndex)} />
+                : <h3>{monthTitle(month, activeCalendar)}</h3>}
+            </div>
           ))}
         </div>
 
         <button
           aria-label="ماه بعد"
           data-picker-nav="true"
+          disabled={Boolean(showMonthYearSelectors) && monthOutsideBounds(shiftCalendarMonth(visibleMonth, activeCalendar, 1))}
           className="grid h-9 w-9 place-items-center rounded-full border border-border text-lg font-semibold text-foreground hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
           onClick={() =>
-            setVisibleMonth((current) =>
-              shiftCalendarMonth(current, activeCalendar, 1),
-            )
+            navigateMonth(shiftCalendarMonth(visibleMonth, activeCalendar, 1))
           }
           type="button"
         >
           ›
         </button>
       </div>
-      <div
-        className={`grid sm:grid-cols-2 ${daySpacing === "compact" ? "gap-3" : daySpacing === "comfortable" ? "gap-7" : "gap-5"}`}
+      {inlineNavigation && panelIndex !== null && months[panelIndex] ? <CalendarMonthYearPanel id={`${controlId}-month-year`}
+        visibleMonth={months[panelIndex]} calendarType={activeCalendar} {...navigationBounds}
+        onNavigate={next => navigateMonth(next, panelIndex)} onClose={closePanel} /> : <div
+        data-visible-month-count={visibleMonthCount}
+        className={`grid ${visibleMonthCount === 1 ? "" : "sm:grid-cols-2"} ${daySpacing === "compact" ? "gap-3" : daySpacing === "comfortable" ? "gap-7" : "gap-5"}`}
       >
         {months.map((month, monthIndex) => (
           <section
-            className={`min-w-0 ${monthIndex === 1 ? "hidden sm:block" : ""}`}
+            className={`min-w-0 ${monthIndex === 1 && visibleMonthCount === "auto" ? "hidden sm:block" : ""}`}
             key={`${activeCalendar}-${month.format("YYYY-MM")}-${monthIndex}`}
           >
             <div className="grid grid-cols-7 text-center text-xs font-semibold text-muted-foreground">
@@ -598,7 +642,7 @@ export function SharedDateRangePicker({
                 if (!date)
                   return <span className="h-10" data-calendar-cell="true" key={`empty-${index}`} />;
                 const iso = toIso(date);
-                const disabled = isDateDisabled(iso, constraints);
+                const disabled = isDateDisabled(iso, constraints) || (Boolean(showMonthYearSelectors) && monthOutsideBounds(month));
                 const isRangeStart = tempStartDate === iso;
                 const isRangeEnd = tempEndDate === iso;
                 const inRange = isBetween(iso, tempStartDate, tempEndDate);
@@ -657,6 +701,7 @@ export function SharedDateRangePicker({
           </section>
         ))}
       </div>
+      }
       {validationMessage && <p id={errorId} role="alert" className="mt-2 text-sm text-destructive">{validationMessage}</p>}
       {showFooterActions && (
         <div
@@ -713,11 +758,13 @@ export function SharedDateRangePicker({
             <button
               className="col-start-3 min-w-0 max-w-full justify-self-end whitespace-normal rounded-lg border border-border bg-background px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted hover:text-foreground"
               data-picker-today-action="true"
-              onClick={() =>
+              disabled={Boolean(showMonthYearSelectors) && monthOutsideBounds(dayjs())}
+              onClick={() => {
+                visibleContextRef.current = dayjs();
                 setVisibleMonth(
                   asCalendar(dayjs(), activeCalendar).startOf("month"),
-                )
-              }
+                );
+              }}
               type="button"
             >
               {toPersianDigits(text.today)}

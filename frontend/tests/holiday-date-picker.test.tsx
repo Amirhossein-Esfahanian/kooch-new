@@ -474,6 +474,17 @@ describe("holiday date-picker presentation", () => {
     expect(onChange).toHaveBeenCalledWith("2026-03-21");
   });
 
+  it.each([1, 2] as const)("requests exactly %s configured months regardless of viewport", async visibleMonthCount => {
+    setDesktopViewport(visibleMonthCount === 1);
+    const fetchMock = installHolidayFetch([]);
+    const view = render(<SharedDateRangePicker visibleMonthCount={visibleMonthCount} onChange={vi.fn()} value={{ startDate: "2026-03-21", endDate: null }} />);
+    fireEvent.click(view.container.querySelector("button")!);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const url = new URL(String(fetchMock.mock.calls.at(-1)?.[0]), "http://localhost");
+    expect(url.searchParams.get("from")).toBe("2026-03-21");
+    expect(url.searchParams.get("to")).toBe(visibleMonthCount === 1 ? "2026-04-20" : "2026-05-21");
+  });
+
   it("requests both visible months for the desktop range picker", async () => {
     setDesktopViewport(true);
     const fetchMock = installHolidayFetch([]);

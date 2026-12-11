@@ -92,15 +92,17 @@ export function useHolidayCalendarMonths({
   visibleMonth,
   calendarType,
   includeResponsiveSecondMonth = false,
+  monthCount: configuredMonthCount,
   enabled = true,
 }: {
   visibleMonth: Dayjs;
   calendarType: HolidayCalendarType;
   includeResponsiveSecondMonth?: boolean;
+  monthCount?: 1 | 2;
   enabled?: boolean;
 }) {
   const showsTwoMonths = useShowsTwoCalendarMonths(includeResponsiveSecondMonth);
-  const monthCount: 1 | 2 = showsTwoMonths ? 2 : 1;
+  const monthCount: 1 | 2 = configuredMonthCount ?? (showsTwoMonths ? 2 : 1);
   const range = useMemo(
     () => getVisibleMonthGregorianRange(visibleMonth, calendarType, monthCount),
     [calendarType, monthCount, visibleMonth],

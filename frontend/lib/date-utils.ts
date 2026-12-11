@@ -60,17 +60,32 @@ export function shiftCalendarMonth(month: Dayjs, calendarType: CalendarType, off
   return asCalendarDate(month, calendarType).startOf("month").add(offset, "month").startOf("month");
 }
 
-type CalendarNavigationConstraints = Pick<DateSelectionConstraints, "minDate" | "maxDate">;
+export type CalendarYearRange = { past?: number; future?: number; min?: number; max?: number };
+export interface CalendarNavigationOptions {
+  showMonthYearSelectors?: boolean | "inline";
+  yearRange?: CalendarYearRange;
+}
+type CalendarNavigationConstraints = Pick<DateSelectionConstraints, "minDate" | "maxDate"> & { yearRange?: CalendarYearRange };
 
 export function getCalendarNavigationBounds(calendarType: CalendarType, bounds: CalendarNavigationConstraints, today = dayjs()) {
   const minMonth = bounds.minDate ? asCalendarDate(dayjs(bounds.minDate), calendarType).startOf("month") : null;
   const maxMonth = bounds.maxDate ? asCalendarDate(dayjs(bounds.maxDate), calendarType).startOf("month") : null;
-  return { minMonth, maxMonth, firstYear: minMonth?.year() ?? 1,
-    lastYear: maxMonth?.year() ?? asCalendarDate(today, calendarType).year() + 100 };
+  const currentYear = asCalendarDate(today, calendarType).year();
+  const range = bounds.yearRange;
+  const invalid = range && Object.entries(range).some(([key, value]) => value !== undefined &&
+    (!Number.isInteger(value) || value < (key === "min" || key === "max" ? 1 : 0)));
+  return { minMonth, maxMonth,
+    firstYear: invalid ? 1 : Math.max(1, minMonth?.year() ?? 1, range?.min ?? (range?.past === undefined ? 1 : currentYear - range.past)),
+    lastYear: invalid ? 0 : Math.min(maxMonth?.year() ?? Infinity,
+      range?.max ?? (range?.future === undefined ? maxMonth?.year() ?? currentYear + 100 : currentYear + range.future)) };
 }
 
 export function isCalendarMonthOutsideBounds(month: Dayjs, calendarType: CalendarType, bounds: CalendarNavigationConstraints): boolean {
   const view = asCalendarDate(month, calendarType).startOf("month");
+  if (bounds.yearRange) {
+    const { firstYear, lastYear } = getCalendarNavigationBounds(calendarType, bounds);
+    if (view.year() < firstYear || view.year() > lastYear) return true;
+  }
   return Boolean((bounds.minDate && toCalendarIsoDate(view.endOf("month")) < bounds.minDate) ||
     (bounds.maxDate && toCalendarIsoDate(view) > bounds.maxDate));
 }
@@ -78,8 +93,10 @@ export function isCalendarMonthOutsideBounds(month: Dayjs, calendarType: Calenda
 export function navigateCalendarTo(visibleMonth: Dayjs, calendarType: CalendarType, year: number, month: number,
   bounds: CalendarNavigationConstraints = {}): Dayjs {
   // Reset the day before changing year/month, so short months cannot overflow.
-  let next = asCalendarDate(visibleMonth, calendarType).startOf("month").year(year).month(month).startOf("month");
-  const { minMonth, maxMonth } = getCalendarNavigationBounds(calendarType, bounds);
+  const { minMonth, maxMonth, firstYear, lastYear } = getCalendarNavigationBounds(calendarType, bounds);
+  if (bounds.yearRange && firstYear > lastYear) return visibleMonth;
+  const targetYear = bounds.yearRange ? Math.max(firstYear, Math.min(lastYear, year)) : year;
+  let next = asCalendarDate(visibleMonth, calendarType).startOf("month").year(targetYear).month(month).startOf("month");
   if (maxMonth && bounds.maxDate && toCalendarIsoDate(next) > bounds.maxDate) next = maxMonth;
   if (minMonth && bounds.minDate && toCalendarIsoDate(next.endOf("month")) < bounds.minDate) next = minMonth;
   return next;

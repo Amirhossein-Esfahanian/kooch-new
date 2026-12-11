@@ -54,9 +54,10 @@ it("uses the immediate birth date picker with calendar icon and retains the ISO 
   const trigger = screen.getByRole("button", { name: "انتخاب تاریخ تولد" });
   expect(trigger.querySelector('[aria-hidden="true"]')?.getAttribute("style")).toContain("calendar-2.svg");
   fireEvent.click(trigger);
-  const year = screen.getByRole("combobox", { name: "سال", hidden: true });
-  fireEvent.change(year, { target: { value: "1370" } });
-  fireEvent.change(screen.getByRole("combobox", { name: "ماه", hidden: true }), { target: { value: "0" } });
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[aria-controls$="-month-year"]')!);
+    fireEvent.click(screen.getByRole("button", { name: "سال ۱۳۷۰", hidden: true }));
+    fireEvent.click(screen.getByRole("button", { name: "ماه فروردین", hidden: true }));
+    fireEvent.click(screen.getByRole("button", { name: "نمایش روزها", hidden: true }));
   expect(screen.queryByRole("button", { name: "تایید", hidden: true })).toBeNull();
   fireEvent.click(document.querySelector('[data-calendar-date="1991-03-21"]')!);
   expect(document.querySelector("[data-calendar-date]")).toBeNull();
