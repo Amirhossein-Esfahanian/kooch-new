@@ -363,13 +363,14 @@ it("keeps compact review grouped, unit details collapsed and negotiated inputs o
   const toggle = screen.getByRole("button", { name: /^ویرایش قیمت / });
   expect(toggle.getAttribute("aria-pressed")).toBe("true");
   expect(toggle.title).toBe("بستن ویرایش قیمت");
-  expect(toggle.classList.contains("border-primary")).toBe(true);
+  expect(toggle.classList.contains("bg-primary")).toBe(true);
+  expect(toggle.querySelector<HTMLElement>("span[style]")?.style.backgroundColor).toBe("var(--primary-foreground)");
   expect(screen.getAllByRole("textbox", { name: "مبلغ توافقی" })).toHaveLength(3);
   expect(details.open).toBe(false);
   const amount = screen.getAllByRole("textbox", { name: "مبلغ توافقی" })[1] as HTMLInputElement;
   expect(amount.value).toBe("۲۰۰");
   fireEvent.change(amount, { target: { value: "250" } });
-  fireEvent.change(screen.getByLabelText(/دلیل نرخ توافقی/), { target: { value: "دلیل محفوظ" } });
+  fireEvent.change(screen.getByLabelText(/توضیح نرخ توافقی/), { target: { value: "دلیل محفوظ" } });
   const edit = screen.getByRole("button", { name: /^ویرایش قیمت / });
   fireEvent.click(edit);
   expect(edit.getAttribute("aria-pressed")).toBe("false");
@@ -377,10 +378,10 @@ it("keeps compact review grouped, unit details collapsed and negotiated inputs o
   expect(screen.queryByRole("textbox", { name: "مبلغ توافقی" })).toBeNull();
   fireEvent.click(edit);
   expect((screen.getAllByRole("textbox", { name: "مبلغ توافقی" })[1] as HTMLInputElement).value).toBe("۲۵۰");
-  expect((screen.getByLabelText(/دلیل نرخ توافقی/) as HTMLTextAreaElement).value).toBe("دلیل محفوظ");
+  expect((screen.getByLabelText(/توضیح نرخ توافقی/) as HTMLTextAreaElement).value).toBe("دلیل محفوظ");
   fireEvent.click(screen.getByRole("button", { name: /بازگردانی قیمت.*واحد ۲/ }));
   expect((screen.getAllByRole("textbox", { name: "مبلغ توافقی" })[1] as HTMLInputElement).value).toBe("۲۰۰");
-  expect(screen.queryByLabelText(/دلیل نرخ توافقی/)).toBeNull();
+  expect(screen.queryByLabelText(/توضیح نرخ توافقی/)).toBeNull();
 });
 
 it("keeps wizard open on Escape and backdrop, with explicit Cancel and close controls", async () => {
@@ -420,7 +421,14 @@ it("keeps one immutable reference price per unit and omits money from occupancy 
   const reference = unit.querySelector("dd")!;
   expect(within(unit).getAllByText("قیمت محاسبه‌شده")).toHaveLength(1);
   expect(reference.textContent).toBe("۲۰۰ تومان");
+  expect(unit.classList.contains("items-start")).toBe(true);
+  expect(unit.classList.contains("sm:grid-cols-2")).toBe(true);
+  expect(reference.closest("dl")?.parentElement?.contains(within(unit).getByRole("button", { name: /بازگردانی قیمت/ }))).toBe(true);
   fireEvent.change(within(unit).getByRole("textbox", { name: "مبلغ توافقی" }), { target: { value: "250" } });
+  const explanation = within(unit).getByRole("textbox", { name: "توضیح نرخ توافقی" });
+  expect(explanation.getAttribute("rows")).toBe("2");
+  expect(explanation.classList.contains("!min-h-16")).toBe(true);
+  expect(explanation.parentElement?.classList.contains("sm:col-span-2")).toBe(true);
   expect(reference.textContent).toBe("۲۰۰ تومان");
   expect(screen.getByText("نرخ توافقی")).toBeTruthy();
   const row = unit.closest("li")!;
@@ -435,14 +443,12 @@ it("keeps negotiated amounts, reasons and confirmation independent for identical
     enableNegotiatedUnit(index);
     const unit = screen.getAllByRole("group", { name: /^قیمت واحد / })[index];
     fireEvent.change(within(unit).getByLabelText("مبلغ توافقی"), { target: { value: amount } });
-    fireEvent.change(within(unit).getByLabelText(/دلیل نرخ توافقی/), { target: { value: `توافق واحد ${index + 1}` } });
-    fireEvent.click(within(unit).getByRole("button", { name: /^تأیید نرخ توافقی/ }));
-    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "تأیید مبلغ توافقی" }));
+    fireEvent.change(within(unit).getByLabelText(/توضیح نرخ توافقی/), { target: { value: `توافق واحد ${index + 1}` } });
   }
-  expect(screen.getAllByText("نرخ توافقی تأیید شد.")).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: /تأیید نرخ توافقی/ })).toBeNull();
   const editor = screen.getByRole("button", { name: /^ویرایش قیمت / });
   fireEvent.click(editor); fireEvent.click(editor);
-  expect(screen.getAllByText("نرخ توافقی تأیید شد.")).toHaveLength(2);
+  expect((screen.getAllByLabelText(/توضیح نرخ توافقی/)[0] as HTMLTextAreaElement).value).toBe("توافق واحد 1");
   const submit = screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" });
   await waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(submit);
@@ -472,13 +478,14 @@ it("opens a single-unit price directly without occupancy details or new preview 
   const amount = screen.getByRole("textbox", { name: "مبلغ توافقی" });
   expect((amount as HTMLInputElement).value).toBe("۲۰۰");
   fireEvent.change(amount, { target: { value: "150" } });
-  const reason = screen.getByLabelText(/دلیل نرخ توافقی/);
+  const reason = screen.getByLabelText(/توضیح نرخ توافقی/);
   reason.focus();
   for (const value of ["ت", "توافق", "توافق با مهمان"]) fireEvent.change(reason, { target: { value } });
   expect(document.activeElement).toBe(reason);
-  expect(screen.getByLabelText(/دلیل نرخ توافقی/)).toBe(reason);
+  expect(screen.getByLabelText(/توضیح نرخ توافقی/)).toBe(reason);
   expect(count()).toBe(before);
-  expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(false);
+  expect(mocks.api.mock.calls.some(([path]) => path === "/admin/reservations")).toBe(false);
 });
 
 async function openSharedExceptionReview() {
@@ -796,7 +803,7 @@ it("preserves server-allocated child ages and normal multi-room selections when 
   expect(JSON.parse(calls.at(-1)![1].body).occupancyGroups).toEqual([]);
 });
 
-it.each([false, true])("negotiated pricing requires a reason and explicit confirmation; immediate receipt: %s", async receive => {
+it.each([false, true])("negotiated pricing requires explanation and confirms only at final submission; immediate receipt: %s", async receive => {
   await openStay(vi.fn(), 10, undefined, () => true, receive, true);
   await selectRooms(); await openReview();
   expect(screen.queryByRole("textbox", { name: "مبلغ توافقی" })).toBeNull();
@@ -804,13 +811,10 @@ it.each([false, true])("negotiated pricing requires a reason and explicit confir
   const amount = screen.getAllByLabelText("مبلغ توافقی")[0];
   fireEvent.change(amount, { target: { value: "۱۵۰" } });
   expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(true);
-  const confirm = screen.getByRole("button", { name: /^تأیید نرخ توافقی اتاق/ });
-  expect((confirm as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText(/دلیل نرخ توافقی/), { target: { value: "توافق با مهمان" } });
-  fireEvent.click(confirm);
-  const dialog = await screen.findByRole("alertdialog", { name: "تأیید نرخ توافقی" });
-  fireEvent.click(within(dialog).getByRole("button", { name: "تأیید مبلغ توافقی" }));
-  expect(await screen.findByText("نرخ توافقی تأیید شد.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /تأیید نرخ توافقی/ })).toBeNull();
+  fireEvent.change(screen.getByLabelText(/توضیح نرخ توافقی/), { target: { value: "توافق با مهمان" } });
+  expect(screen.getByText("با ثبت نهایی، مبلغ و توضیح نرخ‌های توافقی را تأیید می‌کنید.")).toBeTruthy();
+  expect(mocks.api.mock.calls.some(([path]) => path === "/admin/reservations")).toBe(false);
   if (receive) fireEvent.click(screen.getByRole("radio", { name: "ثبت دریافت کامل و تأیید رزرو" }));
   fireEvent.click(screen.getByRole("button", { name: receive ? "ثبت دریافت کامل و تأیید رزرو" : "ثبت رزرو بدون دریافت وجه" }));
   await waitFor(() => expect(mocks.api.mock.calls.some(([path, init]) => path === "/admin/reservations" && init?.method === "POST")).toBe(true));
@@ -822,7 +826,7 @@ it.each([false, true])("negotiated pricing requires a reason and explicit confir
   else { expect(payload.receivedPayment).toBeUndefined(); expect(payload.idempotencyKey).toMatch(/^[a-f0-9-]{36}$/); }
 });
 
-it("negotiated pricing rejects zero and requires renewed confirmation after editing", async () => {
+it("negotiated pricing rejects zero and keeps final submission blocked without a valid explanation", async () => {
   await openStay(vi.fn(), 10, undefined, () => true, false, true);
   await selectRooms(); await openReview();
   enableNegotiatedUnit(0);
@@ -831,11 +835,11 @@ it("negotiated pricing rejects zero and requires renewed confirmation after edit
   expect(screen.getByText("مبلغ باید مثبت و حداکثر دارای دو رقم اعشار باشد.")).toBeTruthy();
   expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(amount, { target: { value: "150" } });
-  fireEvent.change(screen.getByLabelText(/دلیل نرخ توافقی/), { target: { value: "دلیل" } });
-  fireEvent.click(screen.getByRole("button", { name: /^تأیید نرخ توافقی اتاق/ }));
-  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "تأیید مبلغ توافقی" }));
+  fireEvent.change(screen.getByLabelText(/توضیح نرخ توافقی/), { target: { value: "دلیل" } });
   fireEvent.change(amount, { target: { value: "160" } });
   expect(screen.queryByText("نرخ توافقی تأیید شد.")).toBeNull();
+  expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.change(screen.getByLabelText(/توضیح نرخ توافقی/), { target: { value: "   " } });
   expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(amount, { target: { value: "" } });
   expect((screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }) as HTMLButtonElement).disabled).toBe(false);
