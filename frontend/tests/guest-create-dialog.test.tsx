@@ -20,6 +20,59 @@ function fill(name: string | RegExp, value: string) { fireEvent.change(screen.ge
 function submit() { fireEvent.submit(screen.getByRole("dialog", { name: "افزودن مهمان" }).querySelector("form")!); }
 function names() { fill(/^نام\*/, " مهمان "); fill(/نام خانوادگی/, " آزمون "); }
 
+it("keeps essential and conditional identity fields outside the collapsed optional section", async () => {
+  await open();
+  const optional = screen.getByText("اطلاعات تکمیلی (اختیاری)").closest("details")!;
+  expect(optional.open).toBe(false);
+  for (const name of [/^نام\*/, /نام خانوادگی/, /موبایل/, /ایمیل/, /کد ملی/]) {
+    expect(optional.contains(screen.getByRole("textbox", { name }))).toBe(false);
+  }
+  expect(optional.querySelector('input[type="date"]')).toBeNull();
+  expect(within(optional).getByRole("button", { name: "انتخاب تاریخ تولد", hidden: true })).toBeTruthy();
+  fireEvent.change(screen.getByRole("combobox", { name: /نوع هویت/ }), { target: { value: "Foreign" } });
+  expect(optional.open).toBe(false);
+  expect(screen.queryByRole("textbox", { name: /کد ملی/ })).toBeNull();
+  for (const name of [/کشور تابعیت/, /شماره پاسپورت/]) {
+    const field = screen.getByRole("textbox", { name });
+    expect(optional.contains(field)).toBe(false);
+    expect(field).toHaveProperty("required", true);
+  }
+  expect(screen.getByRole("textbox", { name: /موبایل/ })).toHaveProperty("required", false);
+});
+
+it("preserves optional fields through collapse and reopen and submits their values", async () => {
+  const created = await open();
+  const summary = screen.getByText("اطلاعات تکمیلی (اختیاری)");
+  const optional = summary.closest("details")!;
+  fireEvent.click(summary);
+  expect(optional.open).toBe(true);
+  fill(/آدرس/, "نشانی آزمایشی"); fill(/یادداشت/, "یادداشت آزمایشی");
+  fireEvent.change(screen.getByRole("combobox", { name: /جنسیت/ }), { target: { value: "Female" } });
+  const address = screen.getByRole("textbox", { name: /آدرس/ });
+  fireEvent.click(summary);
+  expect(optional.open).toBe(false);
+  fireEvent.click(summary);
+  expect(screen.getByRole("textbox", { name: /آدرس/ })).toBe(address);
+  expect(address).toHaveProperty("value", "نشانی آزمایشی");
+  expect(screen.getByRole("textbox", { name: /یادداشت/ })).toHaveProperty("value", "یادداشت آزمایشی");
+  expect(screen.getByRole("combobox", { name: /جنسیت/ })).toHaveProperty("value", "Female");
+  fireEvent.click(summary);
+  names(); fill(/موبایل/, "09120000001"); fill(/کد ملی/, "0012345679"); submit();
+  await waitFor(() => expect(created).toHaveBeenCalledOnce());
+  expect(JSON.parse(mocks.api.mock.calls[0][1].body)).toMatchObject({ address: "نشانی آزمایشی", notes: "یادداشت آزمایشی", gender: "Female" });
+});
+
+it("focuses the first invalid essential field and reveals an invalid optional field", async () => {
+  await open(); submit();
+  const firstName = screen.getByRole("textbox", { name: /^نام\*/ });
+  await waitFor(() => expect(document.activeElement).toBe(firstName));
+  expect(firstName.getAttribute("aria-invalid")).toBe("true");
+  const optional = screen.getByText("اطلاعات تکمیلی (اختیاری)").closest("details")!;
+  fireEvent.invalid(optional.querySelector("textarea")!);
+  expect(optional.open).toBe(true);
+  expect(mocks.api).not.toHaveBeenCalled();
+});
+
 it("requires both names and Iranian mobile even when an email is present", async () => {
   await open(); fill(/ایمیل/, "guest@example.test"); fill(/کد ملی/, "0012345679"); submit();
   expect(screen.getByText("نام مهمان الزامی است.")).toBeTruthy();

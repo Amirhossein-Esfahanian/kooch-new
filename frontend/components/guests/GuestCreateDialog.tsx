@@ -4,11 +4,14 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochDialog } from "@/components/KoochDialog";
+import { KoochDatePicker } from "@/components/KoochDatePicker";
 import { KoochField, KoochInput, KoochSelect, KoochTextarea } from "@/components/KoochFormControls";
+import disclosureStyles from "@/components/KoochDisclosure.module.css";
 import { normalizeIranianNationalCode, validateIranianNationalCode } from "@/lib/iran-national-code";
 import { toLatinDigits } from "@/lib/persian-digits";
 import { apiRequest } from "@/lib/owner-api";
 import type { GuestResponse } from "./GuestManagement";
+import styles from "./GuestCreateDialog.module.css";
 
 const initialForm = {
   identityMode: "Iranian" as "Iranian" | "Foreign", firstName: "", lastName: "", mobile: "", email: "",
@@ -24,6 +27,8 @@ export function GuestCreateDialog({ open, onOpenChange, onCreated }: {
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const optionalRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => { if (!open) { setForm(initialForm); setErrors({}); } }, [open]);
   const iranian = form.identityMode === "Iranian";
   function update(field: Field, value: string) {
@@ -46,7 +51,10 @@ export function GuestCreateDialog({ open, onOpenChange, onCreated }: {
       if (!form.mobile.trim() && !form.email.trim()) next.mobile = "شماره موبایل یا ایمیل مهمان الزامی است.";
     }
     setErrors(next);
-    if (Object.keys(next).length) return;
+    if (Object.keys(next).length) {
+      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+      return;
+    }
     inFlight.current = true;
     setSaving(true);
     try {
@@ -65,15 +73,16 @@ export function GuestCreateDialog({ open, onOpenChange, onCreated }: {
     } finally { inFlight.current = false; setSaving(false); }
   }
   return <KoochDialog open={open} onOpenChange={next => { if (!saving) onOpenChange(next); }} closeDisabled={saving} title="افزودن مهمان"
+    size="md" className={styles.dialog} bodyClassName={styles.body}
     footer={<><KoochButton type="button" variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>انصراف</KoochButton>
       <KoochButton type="submit" form="guest-create-form" loading={saving}>ذخیره مهمان</KoochButton></>}>
-    <form id="guest-create-form" className="grid gap-4" onSubmit={submit}>
-      <fieldset disabled={saving} className="grid gap-4 md:grid-cols-2">
+    <form ref={formRef} id="guest-create-form" className="grid gap-3" onSubmit={submit} onInvalidCapture={event => {
+      if (optionalRef.current?.contains(event.target as Node)) optionalRef.current.open = true;
+    }}>
+      <fieldset disabled={saving} className={styles.fields}>
         <KoochField label="نام" required error={errors.firstName}><KoochInput required maxLength={100} value={form.firstName} onChange={event => update("firstName", event.target.value)} /></KoochField>
         <KoochField label="نام خانوادگی" required error={errors.lastName}><KoochInput required maxLength={100} value={form.lastName} onChange={event => update("lastName", event.target.value)} /></KoochField>
-        <KoochField label="موبایل" required={iranian} error={errors.mobile}><KoochInput required={iranian} inputMode="tel" maxLength={30} value={form.mobile} onChange={event => update("mobile", event.target.value)} /></KoochField>
-        <KoochField label="ایمیل"><KoochInput dir="ltr" type="email" maxLength={320} value={form.email} onChange={event => update("email", event.target.value)} /></KoochField>
-        <KoochField label="نوع هویت" required><KoochSelect value={form.identityMode} onChange={event => {
+        <KoochField label="نوع هویت" required className={iranian ? undefined : styles.fullWidth}><KoochSelect value={form.identityMode} onChange={event => {
           const mode = event.target.value as typeof form.identityMode;
           setForm(current => ({ ...current, identityMode: mode, nationalCode: "", passportNumber: "", nationality: mode === "Iranian" ? "ایران" : "" }));
           setErrors({});
@@ -81,11 +90,23 @@ export function GuestCreateDialog({ open, onOpenChange, onCreated }: {
         {iranian ? <KoochField label="کد ملی" required error={errors.nationalCode}><KoochInput required inputMode="numeric" maxLength={20} value={form.nationalCode} onChange={event => update("nationalCode", event.target.value)} /></KoochField>
           : <><KoochField label="کشور تابعیت" required error={errors.nationality}><KoochInput required maxLength={100} value={form.nationality} onChange={event => update("nationality", event.target.value)} /></KoochField>
             <KoochField label="شماره پاسپورت" required error={errors.passportNumber}><KoochInput required dir="ltr" maxLength={50} value={form.passportNumber} onChange={event => update("passportNumber", event.target.value)} /></KoochField></>}
-        <KoochField label="تاریخ تولد"><KoochInput type="date" value={form.birthDate} onChange={event => update("birthDate", event.target.value)} /></KoochField>
-        <KoochField label="جنسیت"><KoochSelect value={form.gender} onChange={event => update("gender", event.target.value)}><option value="">انتخاب نشده</option><option value="Female">زن</option><option value="Male">مرد</option><option value="Other">سایر</option></KoochSelect></KoochField>
+        <KoochField label="موبایل" required={iranian} error={errors.mobile}><KoochInput required={iranian} inputMode="tel" maxLength={30} value={form.mobile} onChange={event => update("mobile", event.target.value)} /></KoochField>
+        <KoochField label="ایمیل"><KoochInput dir="ltr" type="email" maxLength={320} value={form.email} onChange={event => update("email", event.target.value)} /></KoochField>
       </fieldset>
-      <KoochField label="آدرس"><KoochTextarea rows={3} disabled={saving} maxLength={1000} value={form.address} onChange={event => update("address", event.target.value)} /></KoochField>
-      <KoochField label="یادداشت"><KoochTextarea rows={3} disabled={saving} maxLength={2000} value={form.notes} onChange={event => update("notes", event.target.value)} /></KoochField>
+      <details ref={optionalRef} className={`${disclosureStyles.animated} border-t border-border pt-1`}>
+        <summary className="cursor-pointer rounded-lg py-3 text-sm font-medium text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">اطلاعات تکمیلی (اختیاری)</summary>
+        <fieldset disabled={saving} className={styles.fields}>
+          <div role="group" aria-labelledby="guest-create-birth-date-label" className="grid gap-2">
+            <span id="guest-create-birth-date-label" className="text-sm font-semibold text-foreground">تاریخ تولد</span>
+            <KoochDatePicker mode="single" label={null} placeholder="انتخاب تاریخ تولد" portal="dialog"
+              controlClassName="kooch-form-control w-full text-start"
+              value={form.birthDate || null} onChange={value => update("birthDate", value ?? "")} />
+          </div>
+          <KoochField label="جنسیت"><KoochSelect value={form.gender} onChange={event => update("gender", event.target.value)}><option value="">انتخاب نشده</option><option value="Female">زن</option><option value="Male">مرد</option><option value="Other">سایر</option></KoochSelect></KoochField>
+          <KoochField label="آدرس" className={styles.fullWidth}><KoochTextarea className={styles.textarea} rows={2} maxLength={1000} value={form.address} onChange={event => update("address", event.target.value)} /></KoochField>
+          <KoochField label="یادداشت" className={styles.fullWidth}><KoochTextarea className={styles.textarea} rows={2} maxLength={2000} value={form.notes} onChange={event => update("notes", event.target.value)} /></KoochField>
+        </fieldset>
+      </details>
     </form>
   </KoochDialog>;
 }
