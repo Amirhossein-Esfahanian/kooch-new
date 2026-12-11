@@ -29,6 +29,7 @@ import {
   type KoochSearchableSelectOption,
 } from "@/components/KoochFormControls";
 import type { GuestResponse } from "@/components/guests/GuestManagement";
+import { GuestCreateDialog } from "@/components/guests/GuestCreateDialog";
 import {
   ApiRequestError,
   apiRequest,
@@ -62,15 +63,6 @@ interface ManualReservationDialogProps {
   canNegotiatePrice?: (propertyId: number) => boolean;
 }
 
-type GuestDraft = {
-  firstName: string;
-  lastName: string;
-  mobile: string;
-  email: string;
-  nationalCode: string;
-  passportNumber: string;
-  nationality: string;
-};
 
 type ReservationDraft = {
   propertyId: string;
@@ -228,15 +220,6 @@ type ChildRuleSummary = {
   roomText: string;
 };
 
-const emptyGuestDraft: GuestDraft = {
-  firstName: "",
-  lastName: "",
-  mobile: "",
-  email: "",
-  nationalCode: "",
-  passportNumber: "",
-  nationality: "",
-};
 
 const initialDraft: ReservationDraft = {
   propertyId: "",
@@ -533,17 +516,6 @@ function isCapacityConflict(error: unknown) {
   );
 }
 
-function buildGuestPayload(guest: GuestDraft) {
-  return {
-    firstName: guest.firstName.trim() || null,
-    lastName: guest.lastName.trim() || null,
-    mobile: guest.mobile.trim() || null,
-    email: guest.email.trim() || null,
-    nationalCode: guest.nationalCode.trim() || null,
-    passportNumber: guest.passportNumber.trim() || null,
-    nationality: guest.nationality.trim() || null,
-  };
-}
 
 export function ManualReservationDialog({
   context,
@@ -569,7 +541,6 @@ export function ManualReservationDialog({
   const [manualOptions, setManualOptions] = useState<ManualRoomTypeOption[]>([]);
   const [excludedOptions, setExcludedOptions] = useState<ManualAvailability["excluded"]>([]);
   const [guests, setGuests] = useState<GuestResponse[]>([]);
-  const [guestDraft, setGuestDraft] = useState<GuestDraft>(emptyGuestDraft);
   const [guestDialogOpen, setGuestDialogOpen] = useState(false);
   const [confirmCreateOpen, setConfirmCreateOpen] = useState(false);
   const [createdOrder, setCreatedOrder] = useState<ManualBookingCreateResponse | null>(null);
@@ -610,7 +581,6 @@ export function ManualReservationDialog({
   const [availabilityReloadKey, setAvailabilityReloadKey] = useState(0);
   const [selectedStatus, setSelectedStatus] =
     useState<ReservationTableStatus>("Pending");
-  const [savingGuest, setSavingGuest] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const pricePreviewRequestId = useRef(0);
   const pricePreviewInputsRef = useRef("");
@@ -1406,9 +1376,6 @@ export function ManualReservationDialog({
     });
   }
 
-  function updateGuestDraft(field: keyof GuestDraft, value: string) {
-    setGuestDraft((current) => ({ ...current, [field]: value }));
-  }
 
   useEffect(() => {
     if (!dialogOpen) {
@@ -1431,7 +1398,6 @@ export function ManualReservationDialog({
         fixedPropertyId,
       ),
     );
-    setGuestDraft(emptyGuestDraft);
     setGuestDialogOpen(false);
     setConfirmCreateOpen(false);
     setWizardStep(1);
@@ -1793,41 +1759,6 @@ export function ManualReservationDialog({
     wizardStep,
   ]);
 
-  async function addGuest() {
-    if (isEditMode) return;
-    if (!guestDraft.firstName.trim() && !guestDraft.lastName.trim()) {
-      toast.error("نام یا نام خانوادگی مهمان را وارد کنید.");
-      return;
-    }
-
-    if (!guestDraft.mobile.trim() && !guestDraft.email.trim()) {
-      toast.error("شماره موبایل یا ایمیل مهمان را وارد کنید.");
-      return;
-    }
-
-    setSavingGuest(true);
-    try {
-      const guest = await apiRequest<GuestResponse>(guestBasePath, {
-        method: "POST",
-        body: JSON.stringify(buildGuestPayload(guestDraft)),
-      });
-      setGuests((current) => [guest, ...current]);
-      setDraft((current) => ({
-        ...current,
-        guestId: guest.id.toString(),
-        guestSearch: guestName(guest),
-      }));
-      setGuestDraft(emptyGuestDraft);
-      setGuestDialogOpen(false);
-      toast.success("مهمان اضافه شد.");
-    } catch (caught) {
-      toast.error(
-        caught instanceof Error ? caught.message : "مهمان اضافه نشد.",
-      );
-    } finally {
-      setSavingGuest(false);
-    }
-  }
 
   function submitReservation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -3102,92 +3033,11 @@ export function ManualReservationDialog({
         </div>
       </KoochConfirmDialog>
 
-      <KoochDialog
-        footer={
-          <>
-            <KoochButton
-              disabled={savingGuest}
-              onClick={() => setGuestDialogOpen(false)}
-              type="button"
-              variant="outline"
-            >
-              انصراف
-            </KoochButton>
-            <KoochButton loading={savingGuest} onClick={addGuest} type="button">
-              ذخیره مهمان
-            </KoochButton>
-          </>
-        }
-        onOpenChange={setGuestDialogOpen}
-        open={guestDialogOpen && !isEditMode}
-        title="افزودن مهمان"
-        size="md"
-      >
-        <div className="grid gap-4" dir="rtl">
-          <div className="grid gap-4 md:grid-cols-2">
-            <KoochField label="نام">
-              <KoochInput
-                onChange={(event) =>
-                  updateGuestDraft("firstName", event.target.value)
-                }
-                value={guestDraft.firstName}
-              />
-            </KoochField>
-            <KoochField label="نام خانوادگی">
-              <KoochInput
-                onChange={(event) =>
-                  updateGuestDraft("lastName", event.target.value)
-                }
-                value={guestDraft.lastName}
-              />
-            </KoochField>
-            <KoochField label="موبایل">
-              <KoochInput
-                inputMode="tel"
-                onChange={(event) =>
-                  updateGuestDraft("mobile", event.target.value)
-                }
-                value={guestDraft.mobile}
-              />
-            </KoochField>
-            <KoochField label="ایمیل">
-              <KoochInput
-                dir="ltr"
-                onChange={(event) =>
-                  updateGuestDraft("email", event.target.value)
-                }
-                type="email"
-                value={guestDraft.email}
-              />
-            </KoochField>
-            <KoochField label="کد ملی">
-              <KoochInput
-                onChange={(event) =>
-                  updateGuestDraft("nationalCode", event.target.value)
-                }
-                value={guestDraft.nationalCode}
-              />
-            </KoochField>
-            <KoochField label="شماره پاسپورت">
-              <KoochInput
-                dir="ltr"
-                onChange={(event) =>
-                  updateGuestDraft("passportNumber", event.target.value)
-                }
-                value={guestDraft.passportNumber}
-              />
-            </KoochField>
-            <KoochField label="ملیت">
-              <KoochInput
-                onChange={(event) =>
-                  updateGuestDraft("nationality", event.target.value)
-                }
-                value={guestDraft.nationality}
-              />
-            </KoochField>
-          </div>
-        </div>
-      </KoochDialog>
+      <GuestCreateDialog open={guestDialogOpen && !isEditMode} onOpenChange={setGuestDialogOpen}
+        onCreated={guest => {
+          setGuests(current => [guest, ...current]);
+          setDraft(current => ({ ...current, guestId: String(guest.id), guestSearch: guestName(guest) }));
+        }} />
     </>
   );
 }

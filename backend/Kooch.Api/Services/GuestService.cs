@@ -1,4 +1,5 @@
 using Kooch.Api.Data;
+using System.ComponentModel.DataAnnotations;
 using Kooch.Api.Dtos.Guests;
 using Kooch.Api.Entities;
 using Kooch.Api.Utilities;
@@ -80,7 +81,9 @@ public class GuestService(KoochDbContext dbContext) : IGuestService
         GuestCreateRequest request,
         CancellationToken cancellationToken = default)
     {
-        ValidateIdentity(request.Nationality, request.NationalCode, request.PassportNumber);
+        var errors = new List<ValidationResult>();
+        if (!Validator.TryValidateObject(request, new ValidationContext(request), errors, true))
+            throw new ArgumentException(errors[0].ErrorMessage);
         var normalized = Normalize(request);
         await EnsureNoDuplicateAsync(normalized, null, cancellationToken);
 

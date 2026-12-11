@@ -9,6 +9,7 @@ import { KoochBadge } from "@/components/KoochBadge";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { KoochDialog } from "@/components/KoochDialog";
+import { GuestCreateDialog } from "./GuestCreateDialog";
 import {
   KoochField,
   KoochInput,
@@ -176,6 +177,7 @@ export function GuestManagement() {
   const [saving, setSaving] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<GuestForm>(emptyForm);
   const [nationalCodeError, setNationalCodeError] = useState("");
   const [walletGuest, setWalletGuest] = useState<GuestResponse | null>(null);
@@ -250,9 +252,7 @@ export function GuestManagement() {
   }, [basePath]);
 
   function openCreateDialog() {
-    setNationalCodeError("");
-    setForm(emptyForm);
-    setDialogOpen(true);
+    setCreateOpen(true);
   }
 
   function openEditDialog(guest: GuestResponse) {
@@ -284,6 +284,7 @@ export function GuestManagement() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!form.id) return;
 
     if (!form.firstName.trim() && !form.lastName.trim()) {
       toast.error("نام یا نام خانوادگی مهمان را وارد کنید.");
@@ -311,20 +312,18 @@ export function GuestManagement() {
     setSaving(true);
     try {
       const saved = await apiRequest<GuestResponse>(
-        form.id ? `${basePath}/${form.id}` : basePath,
+        `${basePath}/${form.id}`,
         {
-          method: form.id ? "PUT" : "POST",
+          method: "PUT",
           body: JSON.stringify(toPayload(form)),
         },
       );
 
       setGuests((current) =>
-        form.id
-          ? current.map((guest) => (guest.id === saved.id ? saved : guest))
-          : [saved, ...current],
+        current.map((guest) => (guest.id === saved.id ? saved : guest)),
       );
       setDialogOpen(false);
-      toast.success(form.id ? "مهمان ویرایش شد." : "مهمان اضافه شد.");
+      toast.success("مهمان ویرایش شد.");
     } catch (caught) {
       toast.error(
         caught instanceof Error ? caught.message : "مهمان ذخیره نشد.",
@@ -432,6 +431,7 @@ export function GuestManagement() {
         </KoochTableBody>
       </KoochTable>
 
+      <GuestCreateDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={async () => { await loadGuests(); }} />
       <KoochDialog
         footer={
           <>

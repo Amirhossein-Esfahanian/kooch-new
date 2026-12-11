@@ -60,14 +60,14 @@ public class GuestCreateRequest : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (GuestNormalization.NormalizeText(FirstName) is null &&
-            GuestNormalization.NormalizeText(LastName) is null &&
-            GuestNormalization.NormalizeText(FullName) is null)
-        {
-            yield return new ValidationResult(
-                "نام یا نام خانوادگی مهمان الزامی است.",
-                new[] { nameof(FirstName), nameof(LastName), nameof(FullName) });
-        }
+        if (GuestNormalization.NormalizeText(FirstName) is null)
+            yield return new ValidationResult("نام مهمان الزامی است.", new[] { nameof(FirstName) });
+        if (GuestNormalization.NormalizeText(LastName) is null)
+            yield return new ValidationResult("نام خانوادگی مهمان الزامی است.", new[] { nameof(LastName) });
+
+        var country = GuestNormalization.NormalizeText(Nationality);
+        if ((country is null || country is "ایران" or "Iran" or "IR") && GuestNormalization.NormalizeMobile(Mobile) is null)
+            yield return new ValidationResult("شماره موبایل مهمان ایرانی الزامی است.", new[] { nameof(Mobile) });
 
         if (GuestNormalization.NormalizeMobile(Mobile) is null &&
             GuestNormalization.NormalizeEmail(Email) is null)

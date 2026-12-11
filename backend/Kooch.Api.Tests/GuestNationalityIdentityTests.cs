@@ -82,6 +82,57 @@ public sealed class GuestNationalityIdentityTests
         Assert.Single(await db.Guests.ToListAsync());
     }
 
+    [Theory]
+    [InlineData("FirstName")]
+    [InlineData("LastName")]
+    [InlineData("Mobile")]
+    public async Task AdminCreation_RejectsMissingRequiredFieldsBeforePersistence(string field)
+    {
+        await using var db = CreateContext();
+        var request = CreateIranian();
+        request.Email = "guest@example.test";
+        typeof(GuestCreateRequest).GetProperty(field)!.SetValue(request, " ");
+        Assert.Contains(Validate(request), result => result.MemberNames.Contains(field));
+        await Assert.ThrowsAsync<ArgumentException>(() => new GuestService(db).CreateAsync(request));
+        Assert.Empty(await db.Guests.ToListAsync());
+    }
+
+    [Fact]
+    public async Task AdminCreation_ForeignEmailOnlyAndIranianNoEmailRemainValid()
+    {
+        await using var db = CreateContext();
+        var foreign = CreateForeign("France");
+        foreign.Mobile = null;
+        foreign.Email = " TEST@EXAMPLE.TEST ";
+        Assert.Empty(Validate(foreign));
+        var saved = await new GuestService(db).CreateAsync(foreign);
+        Assert.Equal("test@example.test", saved.Email);
+        Assert.Null(saved.Mobile);
+        Assert.Null(saved.UserId);
+        var iranian = CreateIranian();
+        iranian.NationalCode = "۰۰۱۲۳۴۵۶۷۹";
+        iranian.Mobile = "۰۹۱۲۰۰۰۰۰۰۱";
+        Assert.Empty(Validate(iranian));
+        var second = await new GuestService(db).CreateAsync(iranian);
+        Assert.Equal("0012345679", second.NationalCode);
+        Assert.Equal("09120000001", second.Mobile);
+        Assert.Null(second.Email);
+    }
+
+    [Fact]
+    public void AdminCreation_PreservesContactValidationAndAuthorization()
+    {
+        var request = CreateForeign("France");
+        request.Mobile = "12";
+        request.Email = "invalid";
+        Assert.Contains(Validate(request), result => result.MemberNames.Contains("Mobile"));
+        Assert.Contains(Validate(request), result => result.MemberNames.Contains("Email"));
+        var permission = Assert.Single(typeof(Kooch.Api.Controllers.AdminGuestsController)
+            .GetCustomAttributes(typeof(Kooch.Api.Authentication.PermissionAuthorizeAttribute), true));
+        Assert.Equal($"{Kooch.Api.Authentication.AuthorizationPolicies.PermissionPrefix}ManageGuests",
+            Assert.IsType<Kooch.Api.Authentication.PermissionAuthorizeAttribute>(permission).Policy);
+    }
+
     [Fact]
     public async Task ForeignIdentity_IsUniqueByCountryAndNormalizedPassport()
     {
@@ -157,12 +208,12 @@ public sealed class GuestNationalityIdentityTests
 
     private static GuestCreateRequest CreateIranian() => new()
     {
-        FirstName = "Test", Mobile = "09120000001", Nationality = "ایران", NationalCode = ValidNationalCode
+        FirstName = "Test", LastName = "Guest", Mobile = "09120000001", Nationality = "ایران", NationalCode = ValidNationalCode
     };
 
     private static GuestCreateRequest CreateForeign(string country) => new()
     {
-        FirstName = "Test", Mobile = "09120000001", Nationality = country, PassportNumber = " ab 123 "
+        FirstName = "Test", LastName = "Guest", Mobile = "09120000001", Nationality = country, PassportNumber = " ab 123 "
     };
 
     private static User User(int id, string mobile) => new()

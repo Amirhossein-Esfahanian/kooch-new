@@ -200,6 +200,24 @@ function enableNegotiatedUnit(index: number) {
   if (!details.open) fireEvent.click(screen.getByRole("button", { name: /^ویرایش قیمت / }));
 }
 
+it("selects a guest created by the shared dialog without losing reservation criteria", async () => {
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation((path: string, init?: RequestInit) => path === "/admin/guests" && init?.method === "POST"
+    ? Promise.resolve({ id: 70, firstName: "جدید", lastName: "آزمون", fullName: "جدید آزمون", mobile: "09120000001" }) : original(path, init));
+  await openStay();
+  fireEvent.click(screen.getByRole("button", { name: "افزودن مهمان" }));
+  const guest = await screen.findByRole("dialog", { name: "افزودن مهمان" });
+  for (const [label, value] of [[/^نام\*/, "جدید"], [/نام خانوادگی/, "آزمون"], [/موبایل/, "09120000001"], [/کد ملی/, "0012345679"]] as const)
+    fireEvent.change(within(guest).getByRole("textbox", { name: label }), { target: { value } });
+  fireEvent.submit(guest.querySelector("form")!);
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "افزودن مهمان" })).toBeNull());
+  await selectRooms(); await openReview();
+  fireEvent.click(screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }));
+  await waitFor(() => expect(mocks.api.mock.calls.some(([path]) => path === "/admin/reservations")).toBe(true));
+  const payload = JSON.parse(mocks.api.mock.calls.find(([path]) => path === "/admin/reservations")![1].body);
+  expect(payload).toMatchObject({ guestId: 70, propertyId: 10, checkInDate: "2035-02-01", checkOutDate: "2035-02-03", adults: 3, roomCount: 3 });
+});
+
 it.each(["TypeBasedInventory", "NamedRooms"])("keeps occupancy colors and order at the selection limit and hides standard exception controls (%s)", async mode => {
   const original = mocks.api.getMockImplementation()!;
   mocks.api.mockImplementation(async (path: string, init?: RequestInit) => {
