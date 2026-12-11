@@ -84,6 +84,9 @@ public class GuestService(KoochDbContext dbContext) : IGuestService
         var errors = new List<ValidationResult>();
         if (!Validator.TryValidateObject(request, new ValidationContext(request), errors, true))
             throw new ArgumentException(errors[0].ErrorMessage);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, IranSiteTime.BusinessTimeZone));
+        if (request.BirthDate > today)
+            throw new ArgumentException("تاریخ تولد نمی‌تواند در آینده باشد.");
         var normalized = Normalize(request);
         await EnsureNoDuplicateAsync(normalized, null, cancellationToken);
 

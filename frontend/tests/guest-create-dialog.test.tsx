@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { GuestCreateDialog } from "@/components/guests/GuestCreateDialog";
+import styles from "@/components/guests/GuestCreateDialog.module.css";
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), error: vi.fn() }));
 vi.mock("@/lib/owner-api", () => ({ apiRequest: mocks.api }));
@@ -19,6 +20,50 @@ async function open(onCreated = vi.fn()) {
 function fill(name: string | RegExp, value: string) { fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } }); }
 function submit() { fireEvent.submit(screen.getByRole("dialog", { name: "افزودن مهمان" }).querySelector("form")!); }
 function names() { fill(/^نام\*/, " مهمان "); fill(/نام خانوادگی/, " آزمون "); }
+
+it("filters national ID typing and paste to ten normalized digits while preserving leading zeros", async () => {
+  await open();
+  const code = screen.getByRole("textbox", { name: /کد ملی/ }) as HTMLInputElement;
+  fireEvent.change(code, { target: { value: "a۰٠۱۲3-۴۵۶۷۹x9" } });
+  expect(code.value).toBe("0012345679");
+  expect(code.maxLength).toBe(10);
+  code.setSelectionRange(0, 10);
+  fireEvent.paste(code, { clipboardData: { getData: () => "ab۰۰۱-۲۳۴ ۵۶۷۹xyz" } });
+  expect(code.value).toBe("0012345679");
+  names(); fill(/موبایل/, "09120000001"); submit();
+  await waitFor(() => expect(mocks.api).toHaveBeenCalledOnce());
+  expect(JSON.parse(mocks.api.mock.calls[0][1].body).nationalCode).toBe("0012345679");
+});
+
+it("keeps identity type first in the same responsive identity group for both nationalities", async () => {
+  await open();
+  const identity = screen.getByRole("combobox", { name: /نوع هویت/ });
+  const row = identity.closest(`.${styles.identityFields}`)!;
+  expect(row.children).toHaveLength(2);
+  expect(row.firstElementChild!.contains(identity)).toBe(true);
+  expect(row.lastElementChild!.contains(screen.getByRole("textbox", { name: /کد ملی/ }))).toBe(true);
+  fireEvent.change(identity, { target: { value: "Foreign" } });
+  expect(row.children).toHaveLength(3);
+  expect(row.children[1].contains(screen.getByRole("textbox", { name: /کشور تابعیت/ }))).toBe(true);
+  expect(row.children[2].contains(screen.getByRole("textbox", { name: /شماره پاسپورت/ }))).toBe(true);
+});
+
+it("uses the immediate birth date picker with calendar icon and retains the ISO date in creation", async () => {
+  await open();
+  fireEvent.click(screen.getByText("اطلاعات تکمیلی (اختیاری)"));
+  const trigger = screen.getByRole("button", { name: "انتخاب تاریخ تولد" });
+  expect(trigger.querySelector('[aria-hidden="true"]')?.getAttribute("style")).toContain("calendar-2.svg");
+  fireEvent.click(trigger);
+  const year = screen.getByRole("combobox", { name: "سال", hidden: true });
+  fireEvent.change(year, { target: { value: "1370" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "ماه", hidden: true }), { target: { value: "0" } });
+  expect(screen.queryByRole("button", { name: "تایید", hidden: true })).toBeNull();
+  fireEvent.click(document.querySelector('[data-calendar-date="1991-03-21"]')!);
+  expect(document.querySelector("[data-calendar-date]")).toBeNull();
+  names(); fill(/موبایل/, "09120000001"); fill(/کد ملی/, "0012345679"); submit();
+  await waitFor(() => expect(mocks.api).toHaveBeenCalledOnce());
+  expect(JSON.parse(mocks.api.mock.calls[0][1].body).birthDate).toBe("1991-03-21");
+});
 
 it("keeps essential and conditional identity fields outside the collapsed optional section", async () => {
   await open();

@@ -15,6 +15,7 @@ import jalaliday from "jalaliday/dayjs";
 import "dayjs/locale/fa";
 import { CalendarType } from "@/components/SharedDateRangePicker";
 import { toPersianDigits } from "@/lib/persian-digits";
+import { KoochSelect } from "@/components/KoochFormControls";
 import {
   HolidayCalendarDayContent,
   HolidayCalendarDetails,
@@ -59,6 +60,9 @@ export interface SharedSingleDatePickerProps {
    * Clicking outside closes the popover without changing the confirmed value.
    */
   autoConfirmOnSelect?: boolean;
+  /** Direct calendar navigation; existing arrow-only presentation remains the default. */
+  showMonthYearSelectors?: boolean;
+  triggerIcon?: ReactNode;
   /** true portals to body; "dialog" uses the shared top-layer popover while retaining dialog focus scope. */
   portal?: boolean | "dialog";
   /** Persian label overrides. */
@@ -195,6 +199,8 @@ export function SharedSingleDatePicker({
   label = "تاریخ",
   size = "default",
   autoConfirmOnSelect = false,
+  showMonthYearSelectors = false,
+  triggerIcon,
   portal = false,
   labels,
   confirmText = "تایید",
@@ -243,6 +249,19 @@ export function SharedSingleDatePicker({
     calendarType: activeCalendar,
     enabled: open,
   });
+  const calendarMonth = asCalendar(visibleMonth, activeCalendar).startOf("month");
+  const firstYear = minDate ? asCalendar(dayjs(minDate), activeCalendar).year() : 1;
+  const lastYear = asCalendar(dayjs(maxDate), activeCalendar).year() + (maxDate ? 0 : 100);
+  function monthOutsideBounds(month: Dayjs) {
+    return Boolean((minDate && toIso(month.endOf("month")) < minDate) ||
+      (maxDate && toIso(month.startOf("month")) > maxDate));
+  }
+  function navigateMonth(month: Dayjs) {
+    let next = month.startOf("month");
+    if (maxDate && toIso(next) > maxDate) next = asCalendar(dayjs(maxDate), activeCalendar).startOf("month");
+    if (minDate && toIso(next.endOf("month")) < minDate) next = asCalendar(dayjs(minDate), activeCalendar).startOf("month");
+    setVisibleMonth(next);
+  }
 
   useEffect(() => setActiveCalendar(calendarType), [calendarType]);
   useEffect(
@@ -325,11 +344,11 @@ export function SharedSingleDatePicker({
         }}
         type="button"
       >
-        <span
-          className={`text-sm font-normal ${value ? "text-foreground" : "text-muted-foreground"}`}
-        >
+        {triggerIcon ? <span className="flex items-center gap-2">
+          {triggerIcon}<span className={`text-sm font-normal ${value ? "text-foreground" : "text-muted-foreground"}`}>{displayDate(value, activeCalendar, placeholder)}</span>
+        </span> : <span className={`text-sm font-normal ${value ? "text-foreground" : "text-muted-foreground"}`}>
           {displayDate(value, activeCalendar, placeholder)}
-        </span>
+        </span>}
       </button>
 
       {open && (
@@ -399,6 +418,7 @@ export function SharedSingleDatePicker({
           >
             <button
               aria-label="ماه قبل"
+              disabled={showMonthYearSelectors && monthOutsideBounds(calendarMonth.add(-1, "month"))}
               className={
                 size === "compact"
                   ? "grid h-8 w-8 place-items-center rounded-full border border-slate-200 text-base font-bold text-slate-700 hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
@@ -415,7 +435,16 @@ export function SharedSingleDatePicker({
             >
               ›
             </button>
-            <h3
+            {showMonthYearSelectors ? <div className="flex min-w-0 items-center gap-2 px-2">
+              <KoochSelect aria-label="ماه" value={calendarMonth.month()} onChange={event => navigateMonth(calendarMonth.month(Number(event.target.value)))}>
+                {(activeCalendar === "jalali" ? jalaliMonths : gregorianMonths).map((month, index) =>
+                  <option key={month} value={index} disabled={monthOutsideBounds(calendarMonth.month(index))}>{month}</option>)}
+              </KoochSelect>
+              <KoochSelect aria-label="سال" value={calendarMonth.year()} onChange={event => navigateMonth(calendarMonth.year(Number(event.target.value)))}>
+                {Array.from({ length: Math.max(0, lastYear - firstYear + 1) }, (_, index) => lastYear - index).map(year =>
+                  <option key={year} value={year}>{toPersianDigits(year)}</option>)}
+              </KoochSelect>
+            </div> : <h3
               className={
                 size === "compact"
                   ? "text-center text-sm font-bold text-slate-950"
@@ -423,9 +452,10 @@ export function SharedSingleDatePicker({
               }
             >
               {monthTitle(visibleMonth, activeCalendar)}
-            </h3>
+            </h3>}
             <button
               aria-label="ماه بعد"
+              disabled={showMonthYearSelectors && monthOutsideBounds(calendarMonth.add(1, "month"))}
               className={
                 size === "compact"
                   ? "grid h-8 w-8 place-items-center rounded-full border border-slate-200 text-base font-bold text-slate-700 hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
@@ -501,11 +531,13 @@ export function SharedSingleDatePicker({
                   key={iso}
                   onBlur={holidayDetails.clearFocusedHoliday}
                   onClick={() => {
+                    if (disabled) return;
                     setTempDate(iso);
                     holidayDetails.selectHoliday(holiday);
                     if (autoConfirmOnSelect) {
                       onChange(iso);
                       setOpen(false);
+                      triggerRef.current?.focus();
                     }
                   }}
                   onFocus={() => holidayDetails.focusHoliday(holiday)}
@@ -557,12 +589,14 @@ export function SharedSingleDatePicker({
                   {cancelText}
                 </button>
                 <button
+                  disabled={Boolean(tempDate && isDisabled(dayjs(tempDate), disablePastDates, minDate, maxDate, disabledDates))}
                   className={
                     size === "compact"
                       ? "shrink-0 rounded-md bg-[var(--theme-primary)] px-3 py-1.5 text-xs font-bold text-white hover:bg-[var(--theme-primary-hover)]"
                       : "shrink-0 rounded-lg bg-[var(--theme-primary)] px-5 py-2 text-sm font-bold text-white hover:bg-[var(--theme-primary-hover)]"
                   }
                   onClick={() => {
+                    if (tempDate && isDisabled(dayjs(tempDate), disablePastDates, minDate, maxDate, disabledDates)) return;
                     onChange(tempDate);
                     setOpen(false);
                   }}
@@ -589,6 +623,7 @@ export function SharedSingleDatePicker({
                     : "col-start-3 min-w-0 max-w-full justify-self-end whitespace-normal rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
                 }
                 data-picker-today-action="true"
+                disabled={isDisabled(dayjs(), disablePastDates, minDate, maxDate, disabledDates)}
                 onClick={() => {
                   const today = dayjs();
                   setVisibleMonth(

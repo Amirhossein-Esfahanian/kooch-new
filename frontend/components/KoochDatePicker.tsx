@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import {
   CalendarType,
   SharedDateLabels,
@@ -34,6 +36,8 @@ export type KoochSingleDatePickerProps = BaseDatePickerProps & {
   labels?: SharedSingleDateLabels;
   size?: "default" | "compact";
   autoConfirmOnSelect?: boolean;
+  showMonthYearSelectors?: boolean;
+  triggerIcon?: ReactNode;
   /** true portals to body; "dialog" escapes overflow without leaving the dialog focus scope. */
   portal?: boolean | "dialog";
 };

@@ -14,6 +14,26 @@ public sealed class GuestNationalityIdentityTests
     private const string ValidNationalCode = "1234567891";
 
     [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task AdminCreation_BirthDateCannotBeInTheFuture(int dayOffset)
+    {
+        await using var db = CreateContext();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, IranSiteTime.BusinessTimeZone));
+        var request = CreateIranian();
+        request.BirthDate = today.AddDays(dayOffset);
+        var service = new GuestService(db);
+        if (dayOffset > 0)
+        {
+            var error = await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(request));
+            Assert.Equal("تاریخ تولد نمی‌تواند در آینده باشد.", error.Message);
+            Assert.Empty(await db.Guests.ToListAsync());
+        }
+        else Assert.Equal(request.BirthDate, (await service.CreateAsync(request)).BirthDate);
+    }
+
+    [Theory]
     [InlineData("0012345679")]
     [InlineData("۰۰۱۲۳۴۵۶۷۹")]
     [InlineData("٠٠١٢٣٤٥٦٧٩")]
