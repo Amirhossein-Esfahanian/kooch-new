@@ -7,6 +7,7 @@ import { ManualOrderSettlement } from "@/components/reservations/ManualOrderSett
 import { ReservationDetailsDialog } from "@/components/reservations/ReservationDetailsDialog";
 import { ApiRequestError } from "@/lib/owner-api";
 import { installNativePopoverStub } from "./helpers/native-popover";
+import { KoochSearchableSelect } from "@/components/KoochFormControls";
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), error: vi.fn(), success: vi.fn(), warning: vi.fn() }));
 vi.mock("@/lib/owner-api", async importOriginal => ({
@@ -211,11 +212,103 @@ it("selects a guest created by the shared dialog without losing reservation crit
     fireEvent.change(within(guest).getByRole("textbox", { name: label }), { target: { value } });
   fireEvent.submit(guest.querySelector("form")!);
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "افزودن مهمان" })).toBeNull());
+  expect(screen.getByRole("button", { name: /جدید آزمون/ })).toBeTruthy();
+  expect(mocks.api.mock.calls.filter(([path, init]) => path.startsWith("/admin/guests") && init?.method !== "POST")).toHaveLength(1);
   await selectRooms(); await openReview();
   fireEvent.click(screen.getByRole("button", { name: "ثبت رزرو بدون دریافت وجه" }));
   await waitFor(() => expect(mocks.api.mock.calls.some(([path]) => path === "/admin/reservations")).toBe(true));
   const payload = JSON.parse(mocks.api.mock.calls.find(([path]) => path === "/admin/reservations")![1].body);
   expect(payload).toMatchObject({ guestId: 70, propertyId: 10, checkInDate: "2035-02-01", checkOutDate: "2035-02-03", adults: 3, roomCount: 3 });
+});
+
+async function openGuestSearch() {
+  render(<ManualReservationDialog context="admin" fixedPropertyId={10} onCreated={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "افزودن رزرو" }));
+  await screen.findByRole("dialog", { name: "افزودن رزرو" });
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب مهمان" }));
+  return screen.findByPlaceholderText("نام، موبایل یا ایمیل");
+}
+function guestSearchRequests() { return mocks.api.mock.calls.filter(([path]) => path.startsWith("/admin/guests?")); }
+
+it("guest search requires three trimmed characters, clears short queries and hides cached results on reopening", async () => {
+  const search = await openGuestSearch();
+  expect(await screen.findByText("برای جستجوی مهمان حداقل ۳ کاراکتر وارد کنید.")).toBeTruthy();
+  fireEvent.change(search, { target: { value: " آ " } });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+  expect(guestSearchRequests()).toHaveLength(0);
+  fireEvent.change(search, { target: { value: "آز" } });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+  expect(guestSearchRequests()).toHaveLength(0);
+  fireEvent.change(search, { target: { value: "آزم" } });
+  fireEvent.change(search, { target: { value: "آزمون" } });
+  await screen.findByRole("button", { name: /مهمان آزمون/ });
+  expect(guestSearchRequests()).toHaveLength(1);
+  expect(new URL(guestSearchRequests()[0][0], "http://test").searchParams.get("query")).toBe("آزمون");
+  fireEvent.change(search, { target: { value: "آز" } });
+  expect(screen.queryByRole("button", { name: /مهمان آزمون/ })).toBeNull();
+  expect(screen.getByText("برای جستجوی مهمان حداقل ۳ کاراکتر وارد کنید.")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "آزمون" } });
+  fireEvent.click(await screen.findByRole("button", { name: /مهمان آزمون/ }));
+  const count = guestSearchRequests().length;
+  fireEvent.click(screen.getByRole("button", { name: /مهمان آزمون/ }));
+  expect(await screen.findByText("برای جستجوی مهمان حداقل ۳ کاراکتر وارد کنید.")).toBeTruthy();
+  expect(guestSearchRequests()).toHaveLength(count);
+});
+
+it.each(["مهمان", "آزمون", "091234", "guest@example", "001234", "AB123"])("guest search preserves matching by existing field: %s", async query => {
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation((path: string, init?: RequestInit) => path.startsWith("/admin/guests?")
+    ? Promise.resolve([{ id: 40, firstName: "مهمان", lastName: "آزمون", mobile: "09123456789", email: "guest@example.test", nationalCode: "0012345679", passportNumber: "AB12345" },
+      { id: 41, firstName: "نامرتبط", lastName: "دیگر" }]) : original(path, init));
+  const search = await openGuestSearch();
+  fireEvent.change(search, { target: { value: query } });
+  expect(await screen.findByRole("button", { name: /مهمان آزمون/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /نامرتبط دیگر/ })).toBeNull();
+  expect(new URL(guestSearchRequests()[0][0], "http://test").searchParams.get("query")).toBe(query);
+});
+
+it("guest search ignores stale responses after a new query or query clearing", async () => {
+  const original = mocks.api.getMockImplementation()!;
+  const pending: Array<(items: unknown[]) => void> = [];
+  mocks.api.mockImplementation((path: string, init?: RequestInit) => path.startsWith("/admin/guests?")
+    ? new Promise(resolve => pending.push(resolve)) : original(path, init));
+  const search = await openGuestSearch();
+  fireEvent.change(search, { target: { value: "Alpha" } });
+  await waitFor(() => expect(pending).toHaveLength(1));
+  expect(screen.getByText("در حال جستجوی مهمان…")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "Beta" } });
+  await waitFor(() => expect(pending).toHaveLength(2));
+  await act(async () => pending[1]([{ id: 2, firstName: "Beta", lastName: "Guest" }]));
+  expect(await screen.findByRole("button", { name: /Beta Guest/ })).toBeTruthy();
+  await act(async () => pending[0]([{ id: 1, firstName: "Alpha", lastName: "Guest" }]));
+  expect(screen.getByRole("button", { name: /Beta Guest/ })).toBeTruthy();
+  fireEvent.change(search, { target: { value: "Gamma" } });
+  await waitFor(() => expect(pending).toHaveLength(3));
+  fireEvent.change(search, { target: { value: "" } });
+  await act(async () => pending[2]([{ id: 3, firstName: "Gamma", lastName: "Guest" }]));
+  expect(screen.queryByRole("button", { name: /Gamma Guest|Beta Guest/ })).toBeNull();
+  expect(screen.getByText("برای جستجوی مهمان حداقل ۳ کاراکتر وارد کنید.")).toBeTruthy();
+});
+
+it("guest search distinguishes request failure from an empty matching response", async () => {
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation((path: string, init?: RequestInit) => path.startsWith("/admin/guests?")
+    ? Promise.reject(new Error("unavailable")) : original(path, init));
+  const search = await openGuestSearch();
+  fireEvent.change(search, { target: { value: "آزمون" } });
+  expect(await screen.findByText("جستجوی مهمان انجام نشد. دوباره تلاش کنید.")).toBeTruthy();
+  mocks.api.mockImplementation((path: string, init?: RequestInit) => path.startsWith("/admin/guests?") ? Promise.resolve([]) : original(path, init));
+  fireEvent.change(search, { target: { value: "دیگر" } });
+  expect(await screen.findByText("مهمانی پیدا نشد.")).toBeTruthy();
+});
+
+it("guest search threshold remains opt-in without changing ordinary shared select behavior", async () => {
+  const selected = vi.fn();
+  render(<KoochSearchableSelect options={[{ value: 1, label: "گزینه موجود" }]} value="" onChange={selected} />);
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب کنید" }));
+  fireEvent.click(await screen.findByRole("button", { name: "گزینه موجود" }));
+  expect(selected).toHaveBeenCalledWith("1");
+  expect(guestSearchRequests()).toHaveLength(0);
 });
 
 it.each(["TypeBasedInventory", "NamedRooms"])("keeps occupancy colors and order at the selection limit and hides standard exception controls (%s)", async mode => {

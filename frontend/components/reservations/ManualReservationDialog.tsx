@@ -541,6 +541,9 @@ export function ManualReservationDialog({
   const [manualOptions, setManualOptions] = useState<ManualRoomTypeOption[]>([]);
   const [excludedOptions, setExcludedOptions] = useState<ManualAvailability["excluded"]>([]);
   const [guests, setGuests] = useState<GuestResponse[]>([]);
+  const [selectedGuestRecord, setSelectedGuestRecord] = useState<GuestResponse | null>(null);
+  const [guestSearchLoading, setGuestSearchLoading] = useState(false);
+  const [guestSearchError, setGuestSearchError] = useState("");
   const [guestDialogOpen, setGuestDialogOpen] = useState(false);
   const [confirmCreateOpen, setConfirmCreateOpen] = useState(false);
   const [createdOrder, setCreatedOrder] = useState<ManualBookingCreateResponse | null>(null);
@@ -653,7 +656,7 @@ export function ManualReservationDialog({
       .finally(() => { if (!controller.signal.aborted) setPoliciesLoading(false); });
     return () => controller.abort();
   }, [dialogOpen, isWizard, wizardStep, selectedPropertyId, policiesReload]);
-  const selectedGuest = guests.find(
+  const selectedGuest = selectedGuestRecord?.id.toString() === draft.guestId ? selectedGuestRecord : guests.find(
     (guest) => guest.id.toString() === draft.guestId,
   );
   const selectableRooms = useMemo(() => {
@@ -1242,14 +1245,14 @@ export function ManualReservationDialog({
     ) {
       options.unshift({
         value: draft.guestId,
-        label: draft.guestSearch || `#${draft.guestId}`,
+        label: selectedGuest ? guestName(selectedGuest) : draft.guestSearch || `#${draft.guestId}`,
         description: "",
-        searchText: draft.guestSearch,
+        searchText: selectedGuest ? [guestName(selectedGuest), selectedGuest.mobile, selectedGuest.email, selectedGuest.nationalCode, selectedGuest.passportNumber].filter(Boolean).join(" ") : draft.guestSearch,
       });
     }
 
     return options;
-  }, [draft.guestId, draft.guestSearch, guests]);
+  }, [draft.guestId, draft.guestSearch, guests, selectedGuest]);
   const guestBasePath = useMemo(() => {
     if (context === "admin") return "/admin/guests";
     return `/owner/properties/${fixedPropertyId}/guests`;
@@ -1399,6 +1402,7 @@ export function ManualReservationDialog({
       ),
     );
     setGuestDialogOpen(false);
+    setSelectedGuestRecord(null);
     setConfirmCreateOpen(false);
     setWizardStep(1);
     setCreatedOrder(null);
@@ -1613,11 +1617,14 @@ export function ManualReservationDialog({
 
   useEffect(() => {
     guestSearchAbortRef.current?.abort();
-    if (isEditMode || !dialogOpen || !guestBasePath || draft.guestSearch.trim().length < 2) {
-      setGuests([]);
+    setGuests([]);
+    setGuestSearchError("");
+    if (isEditMode || !dialogOpen || !guestBasePath || draft.guestSearch.trim().length < 3) {
+      setGuestSearchLoading(false);
       return;
     }
-
+    let cancelled = false;
+    setGuestSearchLoading(true);
     const timer = window.setTimeout(() => {
       const controller = new AbortController();
       guestSearchAbortRef.current = controller;
@@ -1625,13 +1632,16 @@ export function ManualReservationDialog({
       apiRequest<GuestResponse[]>(`${guestBasePath}?${query.toString()}`, {
         signal: controller.signal,
       })
-        .then(setGuests)
+        .then(items => { if (!cancelled && !controller.signal.aborted) setGuests(items); })
         .catch((caught: Error) => {
-          if (caught.name !== "AbortError") setGuests([]);
-        });
+          if (!cancelled && !controller.signal.aborted && caught.name !== "AbortError")
+            setGuestSearchError("جستجوی مهمان انجام نشد. دوباره تلاش کنید.");
+        })
+        .finally(() => { if (!cancelled && !controller.signal.aborted) setGuestSearchLoading(false); });
     }, 300);
 
     return () => {
+      cancelled = true;
       window.clearTimeout(timer);
       guestSearchAbortRef.current?.abort();
     };
@@ -2377,17 +2387,18 @@ export function ManualReservationDialog({
                     <div className={isWizard ? styles.guestRow : "grid gap-2 sm:grid-cols-[1fr_auto]"}>
                       <KoochSearchableSelect
                         disabled={isLockedEdit}
+                        minSearchLength={3}
+                        searchInstruction="برای جستجوی مهمان حداقل ۳ کاراکتر وارد کنید."
                         emptyText={
-                          draft.guestSearch.trim().length < 2
-                            ? "برای جستجوی مهمان حداقل دو حرف وارد کنید."
-                            : "مهمانی پیدا نشد."
+                          guestSearchLoading ? "در حال جستجوی مهمان…" : guestSearchError || "مهمانی پیدا نشد."
                         }
                         onChange={(value) => {
                           updateDraft("guestId", value);
                           const guest = guests.find(
                             (item) => item.id.toString() === value,
-                          );
-                          if (guest) updateDraft("guestSearch", guestName(guest));
+                          ) ?? (selectedGuestRecord?.id.toString() === value ? selectedGuestRecord : null);
+                          setSelectedGuestRecord(guest ?? null);
+                          updateDraft("guestSearch", "");
                         }}
                         onSearchChange={(query) =>
                           updateDraft("guestSearch", query)
@@ -3035,8 +3046,8 @@ export function ManualReservationDialog({
 
       <GuestCreateDialog open={guestDialogOpen && !isEditMode} onOpenChange={setGuestDialogOpen}
         onCreated={guest => {
-          setGuests(current => [guest, ...current]);
-          setDraft(current => ({ ...current, guestId: String(guest.id), guestSearch: guestName(guest) }));
+          setSelectedGuestRecord(guest);
+          setDraft(current => ({ ...current, guestId: String(guest.id), guestSearch: "" }));
         }} />
     </>
   );

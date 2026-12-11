@@ -669,6 +669,8 @@ export type KoochSearchableSelectProps = FieldStateProps &
     className?: string;
     dropdownClassName?: string;
     onSearchChange?: (query: string) => void;
+    minSearchLength?: number;
+    searchInstruction?: string;
   };
 
 function optionKey(value: KoochMultiSelectValue) {
@@ -758,6 +760,8 @@ export function KoochSearchableSelect({
   className = "",
   dropdownClassName = "",
   onSearchChange,
+  minSearchLength = 0,
+  searchInstruction = emptyText,
   error,
   helperText,
   id,
@@ -779,6 +783,7 @@ export function KoochSearchableSelect({
 
   const filteredOptions = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase("fa-IR");
+    if (normalizedQuery.length < minSearchLength) return [];
     if (!normalizedQuery) return options;
 
     return options.filter((option) =>
@@ -786,7 +791,7 @@ export function KoochSearchableSelect({
         .toLocaleLowerCase("fa-IR")
         .includes(normalizedQuery),
     );
-  }, [options, query]);
+  }, [minSearchLength, options, query]);
 
   const selectableOptions = filteredOptions.filter(
     (option) => !option.disabled,
@@ -966,7 +971,7 @@ export function KoochSearchableSelect({
             <div className="max-h-64 overflow-y-auto p-1.5">
               {filteredOptions.length === 0 ? (
                 <p className="px-2 py-3 text-xs font-semibold text-muted-foreground">
-                  {emptyText}
+                  {query.trim().length < minSearchLength ? searchInstruction : emptyText}
                 </p>
               ) : (
                 filteredOptions.map((option, index) => {
