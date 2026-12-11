@@ -2872,7 +2872,7 @@ export function ManualReservationDialog({
                       <strong>{amountReady ? formatCurrency(group.indexes.reduce((sum, index) => sum + finalRoomAmounts[index], 0), { currencyLabel }) : "قیمت آماده نیست"}</strong>
                       {negotiatedEnabled && amountReady && <KoochButton type="button" size="icon"
                         className={styles.priceToggle}
-                        variant={group.indexes.some(index => negotiatedEditorUnits.includes(index)) ? "primary" : "ghost"} disabled={submitting}
+                        variant="ghost" disabled={submitting}
                         aria-label={`ویرایش قیمت ${group.name}`} title={group.indexes.some(index => negotiatedEditorUnits.includes(index)) ? "بستن ویرایش قیمت" : "ویرایش قیمت"}
                         aria-pressed={group.indexes.some(index => negotiatedEditorUnits.includes(index))}
                         aria-expanded={group.indexes.some(index => negotiatedEditorUnits.includes(index))} aria-controls={`manual-price-group-${group.id}`}
@@ -2882,7 +2882,7 @@ export function ManualReservationDialog({
                             ? [...new Set([...negotiatedEditorUnits, ...group.indexes])]
                             : negotiatedEditorUnits.filter(index => !group.indexes.includes(index)) });
                         }}>
-                        <KoochIcon name="edit" className="!h-4 !w-4" style={{ backgroundColor: group.indexes.some(index => negotiatedEditorUnits.includes(index)) ? "var(--primary-foreground)" : "var(--primary)" }} />
+                        <KoochIcon name="edit" className="!h-4 !w-4" style={{ backgroundColor: "var(--primary)" }} />
                       </KoochButton>}
                     </div>
                   </div>
@@ -2928,18 +2928,19 @@ export function ManualReservationDialog({
                           <div className="grid min-w-0 content-start justify-items-start gap-2">
                             <dl className="grid gap-2 text-sm"><dt className="font-normal text-muted-foreground">قیمت محاسبه‌شده</dt>
                               <dd className="font-medium tabular-nums">{formatCurrency(roomPrices[index].finalAmount, { currencyLabel })}</dd></dl>
-                            <KoochButton type="button" size="sm" variant="outline" className="w-fit" disabled={submitting || !adjusted}
-                              aria-label={`بازگردانی قیمت ${unitLabel}`} onClick={() => {
-                                const values = { ...negotiatedValues };
-                                delete values[index];
-                                setNegotiatedDraft({ key: negotiatedContext, values });
-                              }}>
-                              <KoochIcon name="reset" className="!h-4 !w-4" />بازگردانی قیمت
-                            </KoochButton>
                           </div>
                           <KoochField className={`${styles.priceField} min-w-0 content-start`} label="مبلغ توافقی"
                             error={adjustment?.amount && !validNegotiatedAmount(adjustment.amount) ? "مبلغ باید مثبت و حداکثر دارای دو رقم اعشار باشد." : undefined}>
                             <KoochAmountInput currencyLabel={currencyLabel} disabled={submitting}
+                              trailingAction={<KoochInfoHint openOnHoverFocus floating popoverRole="tooltip" content="بازگردانی قیمت"
+                                ariaLabel={`بازگردانی قیمت ${unitLabel}`} triggerClassName="!rounded-md" popoverClassName="!w-max !max-w-[calc(100vw-2rem)] !p-2"
+                                icon={<KoochIcon name="reset" className="!h-4 !w-4" />}
+                                disabled={submitting || !adjusted || Number(adjustment?.amount) === roomPrices[index].finalAmount}
+                                onTriggerClick={() => {
+                                  const values = { ...negotiatedValues };
+                                  delete values[index];
+                                  setNegotiatedDraft({ key: negotiatedContext, values });
+                                }} />}
                               value={adjustment?.amount ?? String(roomPrices[index].finalAmount)}
                               onValueChange={amount => updateNegotiated(index, { amount })} />
                           </KoochField>

@@ -16,6 +16,8 @@ export type KoochInfoHintProps = {
   icon?: ReactNode;
   triggerClassName?: string;
   popoverRole?: "note" | "tooltip";
+  onTriggerClick?: () => void;
+  disabled?: boolean;
 };
 
 export function KoochInfoHint({
@@ -29,6 +31,8 @@ export function KoochInfoHint({
   icon,
   triggerClassName = "",
   popoverRole = "note",
+  onTriggerClick,
+  disabled = false,
 }: KoochInfoHintProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -115,7 +119,12 @@ export function KoochInfoHint({
         aria-describedby={open && openOnHoverFocus ? popoverId : undefined}
         aria-label={ariaLabel}
         className={`!h-6 !min-h-6 !w-6 !rounded-full !p-0 text-muted-foreground [@media(pointer:coarse)]:!h-11 [@media(pointer:coarse)]:!min-h-11 [@media(pointer:coarse)]:!w-11 ${triggerClassName}`}
-        onClick={() => openOnHoverFocus ? setOpen(true) : setOpen((current) => !current)}
+        disabled={disabled}
+        onClick={() => {
+          if (onTriggerClick) { onTriggerClick(); setOpen(false); }
+          else if (openOnHoverFocus) setOpen(true);
+          else setOpen(current => !current);
+        }}
         size="icon"
         type="button"
         variant="ghost"
