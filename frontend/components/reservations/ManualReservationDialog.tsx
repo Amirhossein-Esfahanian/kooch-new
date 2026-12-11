@@ -2932,8 +2932,9 @@ export function ManualReservationDialog({
                           <KoochField className={`${styles.priceField} min-w-0 content-start`} label="مبلغ توافقی"
                             error={adjustment?.amount && !validNegotiatedAmount(adjustment.amount) ? "مبلغ باید مثبت و حداکثر دارای دو رقم اعشار باشد." : undefined}>
                             <KoochAmountInput currencyLabel={currencyLabel} disabled={submitting}
+                              trailingActionSide="right"
                               trailingAction={<KoochInfoHint openOnHoverFocus floating popoverRole="tooltip" content="بازگردانی قیمت"
-                                ariaLabel={`بازگردانی قیمت ${unitLabel}`} triggerClassName="!rounded-md" popoverClassName="!w-max !max-w-[calc(100vw-2rem)] !p-2"
+                                ariaLabel={`بازگردانی قیمت ${unitLabel}`} triggerClassName={`${styles.priceReset} !rounded-md`} popoverClassName="!w-max !max-w-[calc(100vw-2rem)] !p-2"
                                 icon={<KoochIcon name="reset" className="!h-4 !w-4" />}
                                 disabled={submitting || !adjusted || Number(adjustment?.amount) === roomPrices[index].finalAmount}
                                 onTriggerClick={() => {

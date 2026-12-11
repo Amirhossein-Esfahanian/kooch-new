@@ -426,7 +426,7 @@ it("keeps one immutable reference price per unit and omits money from occupancy 
   const reset = within(unit).getByRole("button", { name: /بازگردانی قیمت/ }) as HTMLButtonElement;
   expect(reset.getAttribute("type")).toBe("button");
   expect(reset.querySelector("span[style]")).toBeTruthy();
-  expect(reset.closest(".absolute")?.classList.contains("left-1")).toBe(true);
+  expect(reset.closest(".absolute")?.classList.contains("right-1")).toBe(true);
   expect(reset.disabled).toBe(true);
   expect(within(unit).getAllByText("قیمت محاسبه‌شده")).toHaveLength(1);
   expect(reference.textContent).toBe("۲۰۰ تومان");

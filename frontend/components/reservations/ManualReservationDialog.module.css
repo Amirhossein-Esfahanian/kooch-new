@@ -5,6 +5,9 @@
 .priceToggle.priceToggle[aria-pressed="true"] { background-color: var(--theme-primary-soft); border-color: var(--primary); color: var(--primary); }
 @media (pointer: coarse) { .priceToggle.priceToggle { width: 2.75rem; height: 2.75rem; min-width: 2.75rem; min-height: 2.75rem; } }
 .priceField > label { font-weight: 400; color: var(--muted-foreground); }
+.priceReset.priceReset { color: var(--primary); }
+.priceReset.priceReset:not(:disabled):hover { background-color: var(--theme-primary-soft); }
+.priceReset.priceReset:disabled { color: var(--muted-foreground); }
 .guestFields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: .75rem; }
 .guestHint { grid-column: 1 / -1; }
 .roomColumns { display: grid; min-width: 0; gap: 1rem; align-items: start; }

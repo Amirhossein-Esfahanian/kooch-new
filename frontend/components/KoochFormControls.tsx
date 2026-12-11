@@ -189,14 +189,15 @@ type KoochAmountInputProps = Omit<KoochInputProps, "type" | "value" | "defaultVa
   onValueChange: (value: string) => void;
   currencyLabel: string;
   trailingAction?: ReactNode;
+  trailingActionSide?: "left" | "right";
 };
 
 export const KoochAmountInput = forwardRef<HTMLInputElement, KoochAmountInputProps>(
-  function KoochAmountInput({ value, onValueChange, currencyLabel, trailingAction, id, "aria-describedby": describedBy, ...props }, ref) {
+  function KoochAmountInput({ value, onValueChange, currencyLabel, trailingAction, trailingActionSide = "left", id, "aria-describedby": describedBy, ...props }, ref) {
     const generatedId = useId();
     const inputId = id ?? `kooch-amount-${generatedId}`;
     const wordsId = numberToPersianWords(value) === null ? undefined : `${inputId}-words`;
-    const input = <KoochInput {...props} className={joinClasses(props.className, trailingAction ? "pl-12" : undefined)} ref={ref} id={inputId} type="text" inputMode="decimal" dir="ltr"
+    const input = <KoochInput {...props} className={joinClasses(props.className, trailingAction ? trailingActionSide === "right" ? "pr-12" : "pl-12" : undefined)} ref={ref} id={inputId} type="text" inputMode="decimal" dir="ltr"
         aria-describedby={mergeAriaIds(describedBy, wordsId)}
         value={formatLocalizedAmount(value, { preserveDecimals: true })}
         onChange={event => {
@@ -206,7 +207,7 @@ export const KoochAmountInput = forwardRef<HTMLInputElement, KoochAmountInputPro
         }} />;
     return <div className="grid min-w-0 gap-1">
       {trailingAction ? <div className="relative min-w-0">{input}
-        <div className="absolute left-1 top-0 flex h-10 items-center">{trailingAction}</div>
+        <div className={`absolute ${trailingActionSide === "right" ? "right-1" : "left-1"} top-0 flex h-10 items-center`}>{trailingAction}</div>
       </div> : input}
       <KoochAmountInWords id={wordsId} value={value} currencyLabel={currencyLabel} />
     </div>;
