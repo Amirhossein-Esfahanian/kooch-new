@@ -9,11 +9,17 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useAnchoredPopover } from "@/lib/use-anchored-popover";
-import { isDateDisabled } from "@/lib/date-utils";
+import {
+  isDateDisabled,
+  type CalendarType, asCalendarDate as asCalendar, toCalendarIsoDate as toIso,
+  formatCalendarDate as displayDate, getCalendarDateParts as displayDateParts,
+  getCalendarMonthTitle as monthTitle, buildCalendarMonthDays as buildMonthDays,
+  calendarWeekdayLabels as weekdayLabels, calendarIsoFormat as isoFormat,
+  shiftCalendarMonth,
+  calendarMonthNames, getCalendarNavigationBounds, isCalendarMonthOutsideBounds, navigateCalendarTo,
+} from "@/lib/date-utils";
 import dayjs, { Dayjs } from "dayjs";
-import jalaliday from "jalaliday/dayjs";
-import "dayjs/locale/fa";
-import { type CalendarType, type DatePickerAccessibilityProps, displayDateParts } from "@/components/SharedDateRangePicker";
+import type { DatePickerAccessibilityProps } from "@/components/SharedDateRangePicker";
 import { toPersianDigits } from "@/lib/persian-digits";
 import { KoochSelect } from "@/components/KoochFormControls";
 import { KoochIcon } from "@/components/KoochIcon";
@@ -26,8 +32,6 @@ import {
   useHolidayCalendarDetails,
 } from "@/components/HolidayCalendarDayContent";
 import { useHolidayCalendarMonths } from "@/hooks/useHolidayCalendarMonths";
-
-dayjs.extend(jalaliday);
 
 export interface SharedSingleDateLabels {
   today?: string;
@@ -78,93 +82,6 @@ export interface SharedSingleDatePickerProps extends DatePickerAccessibilityProp
   showGregorianToggle?: boolean;
   /** Extra classes for field button. */
   controlClassName?: string;
-}
-
-const jalaliMonths = [
-  "فروردین",
-  "اردیبهشت",
-  "خرداد",
-  "تیر",
-  "مرداد",
-  "شهریور",
-  "مهر",
-  "آبان",
-  "آذر",
-  "دی",
-  "بهمن",
-  "اسفند",
-];
-const gregorianMonths = [
-  "ژانویه",
-  "فوریه",
-  "مارس",
-  "آوریل",
-  "مه",
-  "ژوئن",
-  "ژوئیه",
-  "اوت",
-  "سپتامبر",
-  "اکتبر",
-  "نوامبر",
-  "دسامبر",
-];
-const weekdayLabels = ["ش", "ی", "د", "س", "چ", "پ", "ج"];
-const isoFormat = "YYYY-MM-DD";
-
-function calendarName(calendarType: CalendarType) {
-  return calendarType === "jalali" ? "jalali" : "gregory";
-}
-
-function asCalendar(date: Dayjs, calendarType: CalendarType) {
-  return date
-    .calendar(calendarName(calendarType))
-    .locale(calendarType === "jalali" ? "fa" : "en");
-}
-
-function toIso(date: Dayjs) {
-  return date.calendar("gregory").format(isoFormat);
-}
-
-function displayDate(
-  isoDate: string | null,
-  calendarType: CalendarType,
-  placeholder: string,
-) {
-  if (!isoDate) return placeholder;
-  return toPersianDigits(
-    asCalendar(dayjs(isoDate), calendarType).format(
-      calendarType === "jalali" ? "YYYY/MM/DD" : "YYYY-MM-DD",
-    ),
-  );
-}
-
-function monthTitle(month: Dayjs, calendarType: CalendarType) {
-  const view = asCalendar(month, calendarType);
-  const monthName =
-    calendarType === "jalali"
-      ? jalaliMonths[view.month()]
-      : gregorianMonths[view.month()];
-  return `${monthName} ${toPersianDigits(view.format("YYYY"))}`;
-}
-
-function firstWeekdayOffset(month: Dayjs, calendarType: CalendarType) {
-  const day = asCalendar(month, calendarType)
-    .startOf("month")
-    .calendar("gregory")
-    .day();
-  return (day + 1) % 7;
-}
-
-function buildMonthDays(month: Dayjs, calendarType: CalendarType) {
-  const calendarMonth = asCalendar(month, calendarType).startOf("month");
-  const days: (Dayjs | null)[] = Array.from(
-    { length: firstWeekdayOffset(month, calendarType) },
-    () => null,
-  );
-  for (let day = 0; day < calendarMonth.daysInMonth(); day += 1)
-    days.push(calendarMonth.add(day, "day"));
-  while (days.length % 7 !== 0) days.push(null);
-  return days;
 }
 
 function PopupHost({ target, children }: { target: HTMLElement | null; children: ReactNode }) {
@@ -266,17 +183,10 @@ export function SharedSingleDatePicker({
     enabled: open,
   });
   const calendarMonth = asCalendar(visibleMonth, activeCalendar).startOf("month");
-  const firstYear = minDate ? asCalendar(dayjs(minDate), activeCalendar).year() : 1;
-  const lastYear = asCalendar(dayjs(maxDate), activeCalendar).year() + (maxDate ? 0 : 100);
-  function monthOutsideBounds(month: Dayjs) {
-    return Boolean((minDate && toIso(month.endOf("month")) < minDate) ||
-      (maxDate && toIso(month.startOf("month")) > maxDate));
-  }
-  function navigateMonth(month: Dayjs) {
-    let next = month.startOf("month");
-    if (maxDate && toIso(next) > maxDate) next = asCalendar(dayjs(maxDate), activeCalendar).startOf("month");
-    if (minDate && toIso(next.endOf("month")) < minDate) next = asCalendar(dayjs(minDate), activeCalendar).startOf("month");
-    setVisibleMonth(next);
+  const { firstYear, lastYear } = getCalendarNavigationBounds(activeCalendar, { minDate, maxDate });
+  const monthOutsideBounds = (month: Dayjs) => isCalendarMonthOutsideBounds(month, activeCalendar, { minDate, maxDate });
+  function navigateMonth(year: number, month: number) {
+    setVisibleMonth(navigateCalendarTo(calendarMonth, activeCalendar, year, month, { minDate, maxDate }));
   }
 
   useEffect(() => setActiveCalendar(calendarType), [calendarType]);
@@ -409,9 +319,7 @@ export function SharedSingleDatePicker({
               }
               onClick={() =>
                 setVisibleMonth((current) =>
-                  asCalendar(current, activeCalendar)
-                    .add(-1, "month")
-                    .startOf("month"),
+                  shiftCalendarMonth(current, activeCalendar, -1),
                 )
               }
               type="button"
@@ -419,11 +327,11 @@ export function SharedSingleDatePicker({
               ›
             </button>
             {showMonthYearSelectors ? <div data-picker-month-year="true" className="flex min-w-0 items-center gap-2 px-2">
-              <KoochSelect aria-label="ماه" value={calendarMonth.month()} onChange={event => navigateMonth(calendarMonth.month(Number(event.target.value)))}>
-                {(activeCalendar === "jalali" ? jalaliMonths : gregorianMonths).map((month, index) =>
+              <KoochSelect aria-label="ماه" value={calendarMonth.month()} onChange={event => navigateMonth(calendarMonth.year(), Number(event.target.value))}>
+                {calendarMonthNames[activeCalendar].map((month, index) =>
                   <option key={month} value={index} disabled={monthOutsideBounds(calendarMonth.month(index))}>{month}</option>)}
               </KoochSelect>
-              <KoochSelect aria-label="سال" value={calendarMonth.year()} onChange={event => navigateMonth(calendarMonth.year(Number(event.target.value)))}>
+              <KoochSelect aria-label="سال" value={calendarMonth.year()} onChange={event => navigateMonth(Number(event.target.value), calendarMonth.month())}>
                 {Array.from({ length: Math.max(0, lastYear - firstYear + 1) }, (_, index) => lastYear - index).map(year =>
                   <option key={year} value={year}>{toPersianDigits(year)}</option>)}
               </KoochSelect>
@@ -447,9 +355,7 @@ export function SharedSingleDatePicker({
               }
               onClick={() =>
                 setVisibleMonth((current) =>
-                  asCalendar(current, activeCalendar)
-                    .add(1, "month")
-                    .startOf("month"),
+                  shiftCalendarMonth(current, activeCalendar, 1),
                 )
               }
               type="button"

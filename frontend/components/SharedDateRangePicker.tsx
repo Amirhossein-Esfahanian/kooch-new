@@ -2,11 +2,17 @@
 
 import { type AriaAttributes, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { toPersianDigits as normalizePersianDigits } from "@/lib/persian-digits";
 import { useAnchoredPopover } from "@/lib/use-anchored-popover";
-import { getDateRangeValidationError, isDateDisabled, type DateRangeSelectionOptions } from "@/lib/date-utils";
+import {
+  getDateRangeValidationError, isDateDisabled, type DateRangeSelectionOptions,
+  type CalendarType, asCalendarDate as asCalendar, toCalendarIsoDate as toIso,
+  formatCalendarDate as displayDate, getCalendarDateParts as displayDateParts,
+  getCalendarMonthTitle as monthTitle, buildCalendarMonthDays as buildMonthDays,
+  calendarWeekdayLabels as weekdayLabels, calendarIsoFormat as isoFormat,
+  shiftCalendarMonth,
+} from "@/lib/date-utils";
 import dayjs, { Dayjs } from "dayjs";
-import jalaliday from "jalaliday/dayjs";
-import "dayjs/locale/fa";
 import { KoochDialog } from "@/components/KoochDialog";
 import { KoochIcon } from "@/components/KoochIcon";
 import styles from "@/components/KoochDatePicker.module.css";
@@ -19,9 +25,8 @@ import {
 } from "@/components/HolidayCalendarDayContent";
 import { useHolidayCalendarMonths } from "@/hooks/useHolidayCalendarMonths";
 
-dayjs.extend(jalaliday);
-
-export type CalendarType = "jalali" | "gregorian";
+export type { CalendarType } from "@/lib/date-utils";
+export { getCalendarDateParts as displayDateParts } from "@/lib/date-utils";
 export type CalendarDaySpacing = "compact" | "normal" | "comfortable";
 export type DateRangeFieldSize = "standard" | "compact";
 
@@ -106,82 +111,8 @@ export interface SharedDateRangePickerProps extends DatePickerAccessibilityProps
 
 type ActiveField = "startDate" | "endDate";
 
-const jalaliMonths = [
-  "فروردین",
-  "اردیبهشت",
-  "خرداد",
-  "تیر",
-  "مرداد",
-  "شهریور",
-  "مهر",
-  "آبان",
-  "آذر",
-  "دی",
-  "بهمن",
-  "اسفند",
-];
-const gregorianMonths = [
-  "ژانویه",
-  "فوریه",
-  "مارس",
-  "آوریل",
-  "مه",
-  "ژوئن",
-  "ژوئیه",
-  "اوت",
-  "سپتامبر",
-  "اکتبر",
-  "نوامبر",
-  "دسامبر",
-];
-const weekdayLabels = ["ش", "ی", "د", "س", "چ", "پ", "ج"];
-const isoFormat = "YYYY-MM-DD";
-
-const persianDigits = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
-
-function toPersianDigits(value: string | number) {
-  return String(value).replace(/\d/g, (digit) => persianDigits[Number(digit)]);
-}
-
-function calendarName(calendarType: CalendarType) {
-  return calendarType === "jalali" ? "jalali" : "gregory";
-}
-
-function asCalendar(date: Dayjs, calendarType: CalendarType) {
-  return date
-    .calendar(calendarName(calendarType))
-    .locale(calendarType === "jalali" ? "fa" : "en");
-}
-
-function toIso(date: Dayjs) {
-  return date.calendar("gregory").format(isoFormat);
-}
-
-function displayDate(
-  isoDate: string | null,
-  calendarType: CalendarType,
-  placeholder: string,
-) {
-  if (!isoDate) return toPersianDigits(placeholder);
-  return toPersianDigits(
-    asCalendar(dayjs(isoDate), calendarType).format(
-      calendarType === "jalali" ? "YYYY/MM/DD" : "YYYY-MM-DD",
-    ),
-  );
-}
-
-export function displayDateParts(isoDate: string, calendarType: CalendarType) {
-  const date = asCalendar(dayjs(isoDate), calendarType);
-  const monthName =
-    calendarType === "jalali"
-      ? jalaliMonths[date.month()]
-      : gregorianMonths[date.month()];
-
-  return {
-    date: `${toPersianDigits(date.format("D"))} ${monthName} ${toPersianDigits(date.format("YYYY"))}`,
-    weekday: dayjs(isoDate).locale("fa").format("dddd"),
-  };
-}
+// Preserve range-label compatibility: localize ASCII digits without rewriting literal Arabic digits.
+const toPersianDigits = (value: string | number) => String(value).replace(/[0-9]+/g, digits => normalizePersianDigits(digits));
 
 function CalendarFieldIcon({ type }: { type: "in" | "out" }) {
   const icon = type === "in" ? "/svgs/calin.svg" : "/svgs/calout.svg";
@@ -196,35 +127,6 @@ function CalendarFieldIcon({ type }: { type: "in" | "out" }) {
       }}
     />
   );
-}
-
-function monthTitle(month: Dayjs, calendarType: CalendarType) {
-  const view = asCalendar(month, calendarType);
-  const monthName =
-    calendarType === "jalali"
-      ? jalaliMonths[view.month()]
-      : gregorianMonths[view.month()];
-  return `${monthName} ${toPersianDigits(view.format("YYYY"))}`;
-}
-
-function firstWeekdayOffset(month: Dayjs, calendarType: CalendarType) {
-  const day = asCalendar(month, calendarType)
-    .startOf("month")
-    .calendar("gregory")
-    .day();
-  return (day + 1) % 7;
-}
-
-function buildMonthDays(month: Dayjs, calendarType: CalendarType) {
-  const calendarMonth = asCalendar(month, calendarType).startOf("month");
-  const days: (Dayjs | null)[] = Array.from(
-    { length: firstWeekdayOffset(month, calendarType) },
-    () => null,
-  );
-  for (let day = 0; day < calendarMonth.daysInMonth(); day += 1)
-    days.push(calendarMonth.add(day, "day"));
-  while (days.length % 7 !== 0) days.push(null);
-  return days;
 }
 
 function isBefore(firstDate: string, secondDate: string) {
@@ -362,7 +264,7 @@ export function SharedDateRangePicker({
   const months = useMemo(
     () => [
       visibleMonth,
-      asCalendar(visibleMonth, activeCalendar).add(1, "month"),
+      shiftCalendarMonth(visibleMonth, activeCalendar, 1),
     ],
     [activeCalendar, visibleMonth],
   );
@@ -540,7 +442,7 @@ export function SharedDateRangePicker({
     const content = <>
       {showFieldLabels && !labelsAbove && <span className="text-xs font-semibold text-muted-foreground">{toPersianDigits(label)}</span>}
       <span className={`${showFieldLabels && !labelsAbove ? "mt-1" : ""} text-sm font-normal ${valueDate ? "text-foreground" : "text-muted-foreground"}`}>
-        {displayDate(valueDate, activeCalendar, placeholder)}
+        {displayDate(valueDate, activeCalendar, toPersianDigits(placeholder))}
       </span>
     </>;
     return (
@@ -553,7 +455,7 @@ export function SharedDateRangePicker({
         <button
           id={field === "startDate" ? controlId : `${controlId}-end`}
           aria-labelledby={ariaLabelledBy ? `${ariaLabelledBy} ${controlId}-${field}-name` : undefined}
-          aria-label={ariaLabelledBy ? undefined : `${ariaLabel ? `${ariaLabel}، ` : ""}${label}: ${displayDate(valueDate, activeCalendar, placeholder)}`}
+          aria-label={ariaLabelledBy ? undefined : `${ariaLabel ? `${ariaLabel}، ` : ""}${label}: ${displayDate(valueDate, activeCalendar, toPersianDigits(placeholder))}`}
           aria-describedby={describedBy}
           aria-invalid={validationMessage ? true : ariaInvalid}
           aria-required={ariaRequired}
@@ -568,7 +470,7 @@ export function SharedDateRangePicker({
           }}
           type="button"
         >
-          <span className="sr-only" id={`${controlId}-${field}-name`}>{label}: {displayDate(valueDate, activeCalendar, placeholder)}</span>
+          <span className="sr-only" id={`${controlId}-${field}-name`}>{label}: {displayDate(valueDate, activeCalendar, toPersianDigits(placeholder))}</span>
           {icon ? <span className="flex min-w-0 items-center gap-2">{icon}<span className="grid min-w-0">{content}</span></span> : content}
         </button>
       </div>
@@ -637,9 +539,7 @@ export function SharedDateRangePicker({
           className="grid h-9 w-9 place-items-center rounded-full border border-border text-lg font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
           onClick={() =>
             setVisibleMonth((current) =>
-              asCalendar(current, activeCalendar)
-                .add(-1, "month")
-                .startOf("month"),
+              shiftCalendarMonth(current, activeCalendar, -1),
             )
           }
           type="button"
@@ -668,9 +568,7 @@ export function SharedDateRangePicker({
           className="grid h-9 w-9 place-items-center rounded-full border border-border text-lg font-semibold text-foreground hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
           onClick={() =>
             setVisibleMonth((current) =>
-              asCalendar(current, activeCalendar)
-                .add(1, "month")
-                .startOf("month"),
+              shiftCalendarMonth(current, activeCalendar, 1),
             )
           }
           type="button"

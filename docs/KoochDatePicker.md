@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-11 (6F-16D).
+Status: maintained component contract. Updated: 2026-12-11 (6F-16E).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -15,7 +15,7 @@ Paths below are relative to the repository root.
 | --- | --- |
 | `frontend/components/KoochDatePicker.tsx` | Discriminated `single` / `range` facade; forwards props, no selection logic |
 | `frontend/components/SharedSingleDatePicker.tsx` | Single calendar, draft, popup and commit |
-| `frontend/components/SharedDateRangePicker.tsx` | Range calendar, separate/combined triggers, inline/modal selection; exports `DatePickerAccessibilityProps`, date types and `displayDateParts` |
+| `frontend/components/SharedDateRangePicker.tsx` | Range selection/drafts, separate/combined triggers and popup; retains compatibility re-exports of CalendarType and displayDateParts from date-utils |
 | `frontend/components/DateRangePicker.tsx` | Range alias; same facade props without `mode`; no current application consumer |
 | `frontend/components/KoochCompactDateRangePicker.tsx` | Public booking preset over Shared range |
 | `frontend/components/KoochDialog.tsx` | Modal semantics, focus trap/restoration, scroll lock; optional `id` connects modal range triggers; dialog-owned overlay host is included in its focus scope and accessibility ownership |
@@ -26,11 +26,29 @@ Paths below are relative to the repository root.
 | `frontend/hooks/useHolidayCalendarMonths.ts` | Per-instance holiday cache, deduplication, abort and stale-response protection |
 | `frontend/lib/holiday-calendar.ts` | Holiday metadata request/validation and visible month ranges |
 | `frontend/components/HolidayCalendarDayContent.tsx` | Holiday styles, names, markers and occasion footer |
-| `frontend/lib/date-utils.ts` | Local ISO / duration helpers; shared picker day constraints and opt-in range validation, used by rendering and commit paths |
+| `frontend/lib/date-utils.ts` | Shared calendar types/names/conversion/formatting/grid/navigation; existing local ISO/duration helpers, shared day constraints and opt-in range validation |
 | `frontend/lib/public-search-dates.ts` | Public-search ISO/order validation outside the picker |
 | `frontend/lib/persian-digits.ts` | Shared digit conversion |
 
-Libraries: Day.js 1.11.21 and Jalaliday 3.1.1 in the lockfile, React/ReactDOM portals. Single and range still duplicate month arrays, month generation and conversion helpers. Day eligibility is shared through `isDateDisabled`; they are not one shared calendar engine. `KoochDateRangePickerProps` is a type, not a separate `KoochDateRangePicker.tsx` implementation.
+Libraries: Day.js 1.11.21 and Jalaliday 3.1.1 in the lockfile, React/ReactDOM portals. Both pickers now use the same pure calendar calculations in date-utils; single/range selection, commit and draft responsibilities remain separate. No parallel calendar utility module or conversion/validation implementation was created. `KoochDateRangePickerProps` is a type, not a separate `KoochDateRangePicker.tsx` implementation.
+
+### Shared calendar calculation contract (6F-16E)
+
+| Utility in `frontend/lib/date-utils.ts` | Contract |
+| --- | --- |
+| `CalendarType`, `calendarIsoFormat`, `calendarMonthNames`, `calendarWeekdayLabels` | Existing jalali/gregorian keys, Gregorian YYYY-MM-DD values, Persian month names and Saturday-first labels |
+| `asCalendarDate`, `toCalendarIsoDate` | Jalaliday/Day.js calendar conversion with existing fa/en display locales; no UTC conversion or selected-date mutation |
+| `formatCalendarDate`, `getCalendarDateParts`, `getCalendarMonthTitle` | Existing Persian digit/date formats, full Persian weekday names in both calendars; raw placeholder is supplied by caller |
+| `getCalendarMonthLength`, `buildCalendarMonthDays` | Library month/leap rules, Saturday-first leading null cells, sequential dates, trailing null cells through a complete week; no forced six-week grid |
+| `shiftCalendarMonth` | Returns the first day of an offset visible month, crossing calendar-specific year boundaries without altering input |
+| `getCalendarNavigationBounds` | min/max visible months and year limits; inclusive overlap with bounds, existing fallback year 1 through current calendar year +100; optional today argument supports deterministic tests |
+| `isCalendarMonthOutsideBounds` | A month is outside only when it has no overlap with minDate/maxDate; navigation is not proof that every day is selectable |
+| `navigateCalendarTo` | Calendar-specific year and zero-based month; resets day before navigation, returns month start and clamps to min/max overlapping month. Does not commit a date or inspect availability |
+| `isDateDisabled`, `getDateRangeValidationError`, `getExclusiveRangeLength` | Existing shared eligibility/duration paths retained, not replaced by a navigation validator |
+
+`frontend/lib/persian-digits.ts` remains the only digit mapping/normalization implementation. Range keeps a thin compatibility adapter that applies that mapping only to ASCII runs in caller-supplied labels: pre-existing literal Arabic digits are left unchanged. Single placeholders remain verbatim; range placeholders localize ASCII digits. Generated date/year text is Persian in both modes. These presentation differences are deliberately preserved, not silently harmonized.
+
+Timezone semantics are unchanged: ordinary picker today/date bounds use browser-local dates; GuestCreateDialog's birth-date maximum and server validation continue to use Tehran's day. Single Today updates draft and visible month; range Today navigates only. Single native month/year navigation uses bounds; range arrows and single legacy arrows remain unbounded under their existing settings. Shared helpers do not impose new navigation rules on consumers. No operational pricing/inventory calendar or production consumer was migrated.
 
 ## Public props
 
@@ -266,7 +284,7 @@ Native date bypasses: GuestManagement editing birth date; Owner reservation filt
 4. Interior-day and duration policies are now opt-in; business-specific consumer adoption still needs review. Range scanning is linear; manual text input, timezone policy changes and automatic overnight constraint refresh without interaction are not implemented.
 5. `dialogFooterClassName` does not style range's body-contained actions. Combined field ignores `controlClassName`, `labelsAbove` and `showFieldLabels`; use its dedicated props.
 6. Native year lists can be long; no year-range prop currently exists. The new panel below is not implemented.
-7. Helpers and wrapper APIs still diverge. No native required input, form serialization, time selection, general disabled prop or custom locale/LTR API exists.
+7. Pure picker calendar helpers are shared, but wrapper APIs and single/range selection responsibilities intentionally remain separate. No native required input, form serialization, time selection, general disabled prop or custom locale/LTR API exists.
 8. Holiday coverage/loading/error is not surfaced by the calendar UI; single has no metadata opt-out. Cache is not a global subsystem.
 
 ## Tests and verification
@@ -277,6 +295,7 @@ Native date bypasses: GuestManagement editing birth date; Owner reservation filt
 | `date-picker-popup.test.tsx` | Mocked viewport collision/flip/clamp/height, scroll/resize/layout/content tracking, native/failing/missing Popover, owned focus scope, nested Escape, outside dismissal and confirm/cancel focus |
 | `date-picker-selection-contract.test.tsx` | Independent/default editing, same-day/duration modes, interior/endpoint disabled dates, dynamic constraints, semantic controlled synchronization and explicit/automatic commit revalidation in single/range |
 | `date-picker-styling.test.tsx` | Actual Tailwind utility generation and Light/Dark variable resolution; semantic day/holiday/range/footer states, icon precedence, sizing overrides, unchanged combined icons, scoped focus/touch/reduced-motion CSS. Not a browser screenshot/computed-layout test |
+| `shared-calendar-utils.test.ts` | Gregorian century/leap February and Jalali Esfand boundaries, round trips/ISO preservation, immutable navigation, bound clamping, grid padding/order, digit/formatting and existing inclusive/exclusive duration rules |
 | `single-date-birth-selection.test.tsx` | Immediate/explicit modes, direct month/year, future bounds in both calendars |
 | `guest-create-dialog.test.tsx` | Real birth picker integration and ISO payload; optional state |
 | `compact-date-range-picker.test.tsx` | Combined/separate controls, immediate commit, Escape/draft/focus and range names |
@@ -292,6 +311,8 @@ Recorded 6F-16A verification (2026-12-11): 19 tests passed across `date-picker-a
 6F-16C verification (2026-12-11): the final sequential, single-worker run passed 35 focused tests across `date-picker-selection-contract.test.tsx`, `compact-date-range-picker.test.tsx` and `single-date-birth-selection.test.tsx`; 17 unrelated cases were filtered out. This includes all 30 new selection-contract tests and five existing selection/focus/default regressions. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` completed with exit code 0. No campaign fixture tests, broad suites, backend checks or full builds ran. Verification is simulated DOM, not real-browser evidence; browser keyboard/screen-reader checks and consumer-specific adoption remain separate. The existing stale Browserslist metadata warning was not changed.
 
 6F-16D verification (2026-12-11): 21 styling/accessibility tests passed; seven targeted existing compact/combined/holiday tests passed (22 unrelated cases filtered out). The seven styling tests were rerun successfully after the final scoped CSS assertions; these are repeated checks, not seven additional unique tests. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` completed with exit code 0. CSS tests compile actual project Tailwind utilities with PostCSS and resolve the real root/dark variables, alongside scoped CSS rule checks. This is stronger than class-name assertions but is not computed browser layout, contrast, native select or touch verification. Desktop/mobile RTL, both themes, coarse-pointer sizing, popup clipping and focus visibility still need a real-browser pass. No broad suite/full build ran; existing Browserslist metadata warnings were left untouched.
+
+6F-16E verification (2026-12-11): 25 shared-calendar utility tests passed. A separate targeted run across single-date birth selection, compact range, selection contracts and holiday pickers passed 25 tests (40 unrelated cases filtered out). Coverage includes library leap/month boundaries, conversion round trips/ISO preservation, Saturday-first grids, immutable/clamped navigation, bounds/disabled days, inclusive/exclusive duration, unchanged default/independent selections and placeholder localization, and visible-month holiday requests. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` completed with exit code 0. No broad suites, full build or production-consumer changes occurred. These are unit/simulated DOM results, not browser verification or exhaustive validation of every historical year, timezone or library boundary. Existing browser-verification limitations remain; Browserslist metadata was not updated.
 
 ## Approved development roadmap
 
@@ -316,7 +337,7 @@ Each item requires its own scoped implementation and tests. Listing it here is n
 | Shared popup/modal focus, Escape and collision behavior | Implemented by 16B with opt-in consumer migration; real browser/native/fallback checks remain pending |
 | Range commit/revalidation and controlled-draft policy | Implemented by 16C; consumer-specific adoption separate, no new global stay rule |
 | Single semantic theming, touch targets, reduced motion | Implemented by 16D in shared picker scope; browser visual verification remains pending, no public trigger redesign |
-| Pure calendar helper reuse and leap/boundary tests | Planned; behavior-preserving, not a rewrite of operational calendars |
+| Pure calendar helper reuse and leap/boundary tests | Implemented by 16E in date-utils; selected leap/boundary coverage, not an exhaustive library/calendar certification or operational calendar rewrite |
 | Resolve facade gaps / ineffective footer styling API | Planned; migrate consumers without restoring parallel APIs |
 | Clear behavior, metadata configuration and other requested extensions | Planned only through explicit scoped approval; no new API in 16A |
 
@@ -332,3 +353,4 @@ General manual date input, configurable locale/LTR and new minimum/maximum stay 
 | 6F-16B | Reused anchored-popover for both pickers, collision/height/content tracking, dialog-owned fallback portal/focus scope, active Escape and dismissal focus rules; opt-in task/welcome/refund/bulk-pricing migrations. Selection and business rules unchanged; browser verification pending |
 | 6F-16C | Opt-in independent endpoints, same-day/duration/interior validation; shared day constraints and fresh commit validation; semantic draft synchronization for both pickers. No consumer/business-rule migration; 16A/B popup and accessibility preserved |
 | 6F-16D | Semantic single-picker surfaces/states, shared scoped calendar focus/touch/reduced-motion styling, opt-in shared calendar icon and compact separate-range sizing; existing custom/combined icons and 16A/B/C behavior retained. No new SVG or global form defaults |
+| 6F-16E | Consolidated pure calendar conversion, names, ISO/display formatting, grids and navigation in existing date-utils; reused shared digits and existing day/range validation. Preserved compatibility exports, placeholder/timezone/selection differences; no consumer, styling or public prop changes |

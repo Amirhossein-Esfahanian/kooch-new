@@ -1,8 +1,89 @@
-import dayjs from "dayjs";
+import dayjs, { type Dayjs } from "dayjs";
 import jalaliday from "jalaliday/dayjs";
+import "dayjs/locale/fa";
 import { toPersianDigits } from "@/lib/persian-digits";
 
 dayjs.extend(jalaliday);
+
+export type CalendarType = "jalali" | "gregorian";
+export const calendarIsoFormat = "YYYY-MM-DD";
+export const calendarWeekdayLabels = ["ش", "ی", "د", "س", "چ", "پ", "ج"] as const;
+export const calendarMonthNames = {
+  jalali: ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"],
+  gregorian: ["ژانویه", "فوریه", "مارس", "آوریل", "مه", "ژوئن", "ژوئیه", "اوت", "سپتامبر", "اکتبر", "نوامبر", "دسامبر"],
+} as const;
+
+export function asCalendarDate(date: Dayjs, calendarType: CalendarType): Dayjs {
+  return date.calendar(calendarType === "jalali" ? "jalali" : "gregory")
+    .locale(calendarType === "jalali" ? "fa" : "en");
+}
+
+export function toCalendarIsoDate(date: Dayjs): string {
+  return date.calendar("gregory").format(calendarIsoFormat);
+}
+
+/** Callers retain their existing placeholder localization policy. */
+export function formatCalendarDate(isoDate: string | null, calendarType: CalendarType, placeholder: string): string {
+  if (!isoDate) return placeholder;
+  return toPersianDigits(asCalendarDate(dayjs(isoDate), calendarType)
+    .format(calendarType === "jalali" ? "YYYY/MM/DD" : calendarIsoFormat));
+}
+
+export function getCalendarDateParts(isoDate: string, calendarType: CalendarType) {
+  const date = asCalendarDate(dayjs(isoDate), calendarType);
+  return {
+    date: `${toPersianDigits(date.format("D"))} ${calendarMonthNames[calendarType][date.month()]} ${toPersianDigits(date.format("YYYY"))}`,
+    weekday: dayjs(isoDate).locale("fa").format("dddd"),
+  };
+}
+
+export function getCalendarMonthTitle(month: Dayjs, calendarType: CalendarType): string {
+  const view = asCalendarDate(month, calendarType);
+  return `${calendarMonthNames[calendarType][view.month()]} ${toPersianDigits(view.format("YYYY"))}`;
+}
+
+export function getCalendarMonthLength(month: Dayjs, calendarType: CalendarType): number {
+  return asCalendarDate(month, calendarType).daysInMonth();
+}
+
+export function buildCalendarMonthDays(month: Dayjs, calendarType: CalendarType): (Dayjs | null)[] {
+  const first = asCalendarDate(month, calendarType).startOf("month");
+  const offset = (first.calendar("gregory").day() + 1) % 7;
+  const days: (Dayjs | null)[] = Array.from({ length: offset }, () => null);
+  for (let day = 0; day < getCalendarMonthLength(first, calendarType); day++) days.push(first.add(day, "day"));
+  while (days.length % 7 !== 0) days.push(null);
+  return days;
+}
+
+/** Visible-month helpers never commit or modify a selected date. */
+export function shiftCalendarMonth(month: Dayjs, calendarType: CalendarType, offset: number): Dayjs {
+  return asCalendarDate(month, calendarType).startOf("month").add(offset, "month").startOf("month");
+}
+
+type CalendarNavigationConstraints = Pick<DateSelectionConstraints, "minDate" | "maxDate">;
+
+export function getCalendarNavigationBounds(calendarType: CalendarType, bounds: CalendarNavigationConstraints, today = dayjs()) {
+  const minMonth = bounds.minDate ? asCalendarDate(dayjs(bounds.minDate), calendarType).startOf("month") : null;
+  const maxMonth = bounds.maxDate ? asCalendarDate(dayjs(bounds.maxDate), calendarType).startOf("month") : null;
+  return { minMonth, maxMonth, firstYear: minMonth?.year() ?? 1,
+    lastYear: maxMonth?.year() ?? asCalendarDate(today, calendarType).year() + 100 };
+}
+
+export function isCalendarMonthOutsideBounds(month: Dayjs, calendarType: CalendarType, bounds: CalendarNavigationConstraints): boolean {
+  const view = asCalendarDate(month, calendarType).startOf("month");
+  return Boolean((bounds.minDate && toCalendarIsoDate(view.endOf("month")) < bounds.minDate) ||
+    (bounds.maxDate && toCalendarIsoDate(view) > bounds.maxDate));
+}
+
+export function navigateCalendarTo(visibleMonth: Dayjs, calendarType: CalendarType, year: number, month: number,
+  bounds: CalendarNavigationConstraints = {}): Dayjs {
+  // Reset the day before changing year/month, so short months cannot overflow.
+  let next = asCalendarDate(visibleMonth, calendarType).startOf("month").year(year).month(month).startOf("month");
+  const { minMonth, maxMonth } = getCalendarNavigationBounds(calendarType, bounds);
+  if (maxMonth && bounds.maxDate && toCalendarIsoDate(next) > bounds.maxDate) next = maxMonth;
+  if (minMonth && bounds.minDate && toCalendarIsoDate(next.endOf("month")) < bounds.minDate) next = minMonth;
+  return next;
+}
 
 export type CurrentJalaliPeriod = "week" | "month" | "quarter";
 

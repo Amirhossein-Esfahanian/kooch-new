@@ -7,6 +7,13 @@ import { getDateRangeValidationError, isDateDisabled } from "@/lib/date-utils";
 vi.mock("@/hooks/useHolidayCalendarMonths", () => ({ useHolidayCalendarMonths: () => ({ holidayByDate: new Map() }) }));
 
 const original = { startDate: "2026-03-10", endDate: "2026-03-15" };
+
+it("preserves each trigger's existing placeholder digit policy", () => {
+  const view = render(<KoochDatePicker id="placeholder" mode="single" label={null} value={null} onChange={vi.fn()} placeholder="Date 1 ٢" />);
+  expect(document.getElementById("placeholder")!.textContent).toBe("Date 1 ٢");
+  view.rerender(<KoochDatePicker id="placeholder" mode="range" value={{ startDate: null, endDate: null }} onChange={vi.fn()} placeholderStart="Date 1 ٢" />);
+  expect(document.getElementById("placeholder")!.getAttribute("aria-label")).toContain("Date ۱ ٢");
+});
 function day(iso: string) {
   const node = document.querySelector<HTMLButtonElement>(`[data-calendar-date="${iso}"]`);
   expect(node, iso).toBeTruthy();
