@@ -7,6 +7,9 @@ import { KoochSelect } from "@/components/KoochFormControls";
 import { asCalendarDate, calendarMonthNames, getCalendarNavigationBounds,
   isCalendarMonthOutsideBounds, navigateCalendarTo, type CalendarType, type CalendarYearRange } from "@/lib/date-utils";
 import { toPersianDigits } from "@/lib/persian-digits";
+import { CalendarRows } from "@/components/CalendarRows";
+import { useCalendarOptionKeyboard } from "@/hooks/useCalendarKeyboard";
+import { handlePopoverEscape } from "@/lib/use-anchored-popover";
 
 type Props = {
   id?: string;
@@ -29,6 +32,10 @@ export function CalendarMonthYearPanel({ id, mode = "inline", visibleMonth, cale
   const outsideWindow = view.year() < firstYear || view.year() > lastYear;
   const yearScroll = useRef<HTMLDivElement>(null);
   const selectedYear = useRef<HTMLButtonElement>(null);
+  const monthGrid = useRef<HTMLDivElement>(null);
+  const displayedYears = outsideWindow ? [view.year(), ...years] : years;
+  const monthKeys = useCalendarOptionKeyboard(monthGrid, 3, view.month(), mode === "inline");
+  const yearKeys = useCalendarOptionKeyboard(yearScroll, 4, displayedYears.indexOf(view.year()), mode === "inline", false);
   useLayoutEffect(() => {
     const scroller = yearScroll.current;
     const selected = selectedYear.current;
@@ -46,24 +53,31 @@ export function CalendarMonthYearPanel({ id, mode = "inline", visibleMonth, cale
     </KoochSelect>
   </div>;
 
-  return <div id={id} className="grid min-w-0 gap-3" data-month-year-panel="true">
-    <div role="group" aria-label="انتخاب ماه" className="grid grid-cols-3 gap-2">
+  return <div id={id} className="grid min-w-0 gap-3" data-month-year-panel="true"
+    onKeyDown={event => handlePopoverEscape(event, () => onClose?.())}>
+    <div ref={monthGrid} role="grid" aria-label="انتخاب ماه" className="grid grid-cols-3 gap-2">
+      <CalendarRows columns={3}>
       {calendarMonthNames[calendarType].map((name, month) => <KoochButton key={name} size="sm"
+        {...monthKeys(month)} data-calendar-selected={view.month() === month}
         variant={view.month() === month ? "primary" : "outline"} className="min-w-0 flex-col gap-0.5"
         aria-label={`ماه ${name}`} aria-pressed={view.month() === month} disabled={monthDisabled(month)}
         onClick={() => navigate(view.year(), month)}>
         <span aria-hidden="true">{toPersianDigits(month + 1)}</span><span>{name}</span>
       </KoochButton>)}
+      </CalendarRows>
     </div>
     <div>
       <p className="mb-2 text-xs font-semibold text-muted-foreground">سال</p>
-      <div ref={yearScroll} role="group" aria-label="انتخاب سال" data-year-scroll="true"
+      <div ref={yearScroll} role="grid" aria-label="انتخاب سال" data-year-scroll="true"
         className="relative grid max-h-48 grid-cols-4 gap-2 overflow-y-auto overscroll-contain p-1">
-        {(outsideWindow ? [view.year(), ...years] : years).map(year => <KoochButton key={year} size="sm"
+        <CalendarRows columns={4}>
+        {displayedYears.map((year, index) => <KoochButton key={year} size="sm"
+          {...yearKeys(index)} data-calendar-selected={year === view.year()}
           ref={year === view.year() ? selectedYear : undefined} variant={year === view.year() ? "primary" : "outline"}
           aria-label={`سال ${toPersianDigits(year)}`} aria-pressed={year === view.year()}
           disabled={year < firstYear || year > lastYear} data-year={year}
           onClick={() => navigate(year, view.month())}>{toPersianDigits(year)}</KoochButton>)}
+        </CalendarRows>
       </div>
       {outsideWindow && <p className="mt-1 text-xs text-muted-foreground">سال نمایش‌داده‌شده خارج از محدودهٔ پیمایش است؛ تاریخ ذخیره‌شده تغییر نکرده است.</p>}
       {firstYear > lastYear && <p role="alert" className="mt-1 text-xs text-destructive">محدودهٔ سال قابل پیمایش نیست؛ تنظیمات را بررسی کنید.</p>}

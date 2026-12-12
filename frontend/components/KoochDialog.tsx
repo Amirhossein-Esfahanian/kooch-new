@@ -184,6 +184,7 @@ export function KoochDialog({
       ].filter(
         (element) =>
           !element.hasAttribute("disabled") &&
+          (!element.hasAttribute("tabindex") || element.tabIndex >= 0) &&
           element.getAttribute("aria-hidden") !== "true" &&
           element.offsetParent !== null,
       );

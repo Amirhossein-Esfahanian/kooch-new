@@ -23,6 +23,7 @@ export function useManualDateEntry({ enabled, values, calendarType, immediate, v
   const [nativeError, setNativeError] = useState<string | null>(null);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const emitted = useRef<string | null>(null);
+  const composing = useRef(false);
   const valueKey = values.join("|");
   const previous = useRef({ valueKey, calendarType });
   const parsed = texts.map(text => parseCalendarInput(text, calendarType));
@@ -55,6 +56,7 @@ export function useManualDateEntry({ enabled, values, calendarType, immediate, v
     queueMicrotask(() => inputs.current[index]?.setSelectionRange(masked.caret, masked.caret));
   }
   function blur(event: FocusEvent<HTMLElement>) {
+    if (composing.current) return;
     // A clear action must not first commit the text it is about to discard.
     const clear = event.relatedTarget instanceof Element ? event.relatedTarget.closest("[data-date-clear]") : null;
     if (clear && clear.getAttribute("data-date-clear") === inputs.current[0]?.id) return;
@@ -97,7 +99,18 @@ export function useManualDateEntry({ enabled, values, calendarType, immediate, v
       ref: node => { inputs.current[index] = node; },
       type: "text", inputMode: "numeric", dir: "ltr", autoComplete: "off", placeholder: "YYYY/MM/DD",
       value: texts[index],
-      onChange: event => update(index, event.currentTarget.value, event.currentTarget.selectionStart ?? event.currentTarget.value.length),
+      onCompositionStart: () => { composing.current = true; },
+      onCompositionEnd: event => {
+        composing.current = false;
+        update(index, event.currentTarget.value, event.currentTarget.selectionStart ?? event.currentTarget.value.length);
+      },
+      onChange: event => {
+        if (composing.current) {
+          const value = event.currentTarget.value;
+          setTexts(current => current.map((text, i) => i === index ? value : text)); return;
+        }
+        update(index, event.currentTarget.value, event.currentTarget.selectionStart ?? event.currentTarget.value.length);
+      },
       onPaste: event => {
         event.preventDefault();
         const input = event.currentTarget, start = input.selectionStart ?? 0, end = input.selectionEnd ?? start;
@@ -110,6 +123,10 @@ export function useManualDateEntry({ enabled, values, calendarType, immediate, v
         if (event.currentTarget.validity.valueMissing) setNativeError("وارد کردن تاریخ الزامی است.");
       },
       onKeyDown: event => {
+        if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) {
+          if (event.key === "Enter" || event.key === "Escape") event.stopPropagation();
+          return;
+        }
         const input = event.currentTarget;
         if (event.key === "Enter") {
           event.preventDefault(); event.stopPropagation();

@@ -3,7 +3,7 @@
 import { type AriaAttributes, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toPersianDigits as normalizePersianDigits } from "@/lib/persian-digits";
-import { useAnchoredPopover } from "@/lib/use-anchored-popover";
+import { handlePopoverEscape, useAnchoredPopover } from "@/lib/use-anchored-popover";
 import {
   getDateRangeValidationError, isDateDisabled, type DateRangeSelectionOptions,
   type CalendarNavigationOptions, isCalendarMonthOutsideBounds, navigateCalendarTo, getCalendarNavigationBounds,
@@ -27,6 +27,9 @@ import {
   useHolidayCalendarDetails,
 } from "@/components/HolidayCalendarDayContent";
 import { useHolidayCalendarMonths } from "@/hooks/useHolidayCalendarMonths";
+import { useShowsTwoCalendarMonths } from "@/hooks/useShowsTwoCalendarMonths";
+import { useCalendarKeyboard } from "@/hooks/useCalendarKeyboard";
+import { CalendarRows } from "@/components/CalendarRows";
 import { useManualDateEntry } from "@/hooks/useManualDateEntry";
 import { KoochInput } from "@/components/KoochFormControls";
 
@@ -274,6 +277,7 @@ export function SharedDateRangePicker({
   const [position, , portalTarget, nativePopover] = useAnchoredPopover(isOpen, combinedTriggerRef, popupRef, false, {
     portal: openOnDialog ? false : portal, strategy: portal ? "fixed" : "absolute", position: !openOnDialog,
     dismissOnOutside: !openOnDialog, onDismiss: reason => close(reason !== "outside", reason !== "outside"),
+    onEscape: () => { if (inlineNavigation && panelIndex !== null) { closePanel(); return true; } return false; },
   });
   function close(restoreFocus = true, discardManual = true) {
     if (manualInput && discardManual) manual.reset();
@@ -330,12 +334,18 @@ export function SharedDateRangePicker({
   }
   const monthOutsideBounds = (month: Dayjs) => isCalendarMonthOutsideBounds(month, activeCalendar, navigationBounds);
   function closePanel() {
-    const index = panelIndex;
     setPanelIndex(null);
-    window.requestAnimationFrame(() => { if (index !== null) monthHeaderRefs.current[index]?.focus(); });
   }
+  const responsiveSecondMonth = useShowsTwoCalendarMonths(visibleMonthCount === "auto");
+  const actualMonthCount = visibleMonthCount === "auto" ? (responsiveSecondMonth ? 2 : 1) : visibleMonthCount;
+  const keyboard = useCalendarKeyboard({ open: isOpen, expanded: inlineNavigation && panelIndex !== null, root: popupRef,
+    calendarType: activeCalendar, visibleMonth, monthCount: actualMonthCount,
+    preferredDate: activeField === "endDate" ? tempEndDate ?? tempStartDate : tempStartDate,
+    disabled: iso => isDateDisabled(iso, constraints) || (Boolean(yearRange) && isCalendarMonthOutsideBounds(dayjs(iso), activeCalendar, navigationBounds)),
+    navigate: next => navigateMonth(next), modalFocus: openOnDialog });
 
   function open(field: ActiveField) {
+    if (openOnDialog) combinedTriggerRef.current?.focus({ preventScroll: true });
     setPanelIndex(null);
     setActiveField(field);
     setEditingEndpoint(field === "endDate" && !(manualInput && manual.dirty ? manual.parsed[0] : value.startDate) ? "startDate" : field);
@@ -570,6 +580,7 @@ export function SharedDateRangePicker({
   const pickerPanel = (
     <div
       ref={popupRef}
+      onKeyDown={event => handlePopoverEscape(event, () => { if (inlineNavigation && panelIndex !== null) closePanel(); else close(); })}
       popover={!openOnDialog && nativePopover ? "manual" : undefined}
       style={openOnDialog ? undefined : { position: portal ? "fixed" : "absolute", inset: "auto", right: "auto", margin: 0,
         top: position?.top ?? 0, left: position?.left ?? 0, maxHeight: position?.maxHeight,
@@ -670,6 +681,7 @@ export function SharedDateRangePicker({
           ›
         </button>
       </div>
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{months.slice(0, actualMonthCount).map(month => monthTitle(month, activeCalendar)).join("، ")}</p>
       {inlineNavigation && panelIndex !== null && months[panelIndex] ? <CalendarMonthYearPanel id={`${controlId}-month-year`}
         visibleMonth={months[panelIndex]} calendarType={activeCalendar} {...navigationBounds}
         onNavigate={next => navigateMonth(next, panelIndex)} onClose={closePanel} /> : <div
@@ -678,19 +690,23 @@ export function SharedDateRangePicker({
       >
         {months.map((month, monthIndex) => (
           <section
+            role="grid" aria-label={monthTitle(month, activeCalendar)} aria-multiselectable="true"
+            data-calendar-hidden={monthIndex >= actualMonthCount ? "true" : undefined} aria-hidden={monthIndex >= actualMonthCount || undefined}
             className={`min-w-0 ${monthIndex === 1 && visibleMonthCount === "auto" ? "hidden sm:block" : ""}`}
             key={`${activeCalendar}-${month.format("YYYY-MM")}-${monthIndex}`}
           >
-            <div className="grid grid-cols-7 text-center text-xs font-semibold text-muted-foreground">
+            <div role="row" className="grid grid-cols-7 text-center text-xs font-semibold text-muted-foreground">
               {weekdayLabels.map((weekday) => (
-                <span className="py-1" key={toPersianDigits(weekday)}>
+                <span role="columnheader" className="py-1" key={toPersianDigits(weekday)}>
                   {toPersianDigits(weekday)}
                 </span>
               ))}
             </div>
             <div
+              role="rowgroup"
               className={`${daySpacing === "compact" ? "mt-0" : daySpacing === "comfortable" ? "mt-2 gap-y-1" : "mt-1"} grid grid-cols-7`}
             >
+              <CalendarRows columns={7}>
               {buildMonthDays(month, activeCalendar).map((date, index) => {
                 if (!date)
                   return <span className="h-10" data-calendar-cell="true" key={`empty-${index}`} />;
@@ -715,11 +731,13 @@ export function SharedDateRangePicker({
                 ].filter(Boolean).join("، ");
                 return (
                   <div
+                    data-calendar-selected={selected || inRange} data-calendar-disabled={disabled}
                     className={`h-10 ${inRange || selected ? "bg-[var(--theme-primary-soft)]" : ""} ${isRangeStart ? "rounded-r-[4px]" : ""} ${isRangeEnd ? "rounded-l-[4px]" : ""}`}
                     data-calendar-cell="true"
                     key={iso}
                   >
                     <button
+                      {...keyboard.dayProps(iso, monthIndex >= actualMonthCount)}
                       aria-current={today ? "date" : undefined}
                       aria-label={holidayAccessibleLabel(accessibleDate, holiday) ?? accessibleDate}
                       aria-pressed={selected || inRange}
@@ -736,7 +754,7 @@ export function SharedDateRangePicker({
                       disabled={disabled}
                       onBlur={holidayDetails.clearFocusedHoliday}
                       onClick={() => selectDay(date)}
-                      onFocus={() => holidayDetails.focusHoliday(holiday)}
+                      onFocus={() => { keyboard.dayProps(iso).onFocus(); holidayDetails.focusHoliday(holiday); }}
                       onMouseEnter={() => holidayDetails.hoverHoliday(holiday)}
                       onMouseLeave={holidayDetails.clearHoveredHoliday}
                       type="button"
@@ -750,6 +768,7 @@ export function SharedDateRangePicker({
                   </div>
                 );
               })}
+              </CalendarRows>
             </div>
           </section>
         ))}
@@ -866,6 +885,7 @@ export function SharedDateRangePicker({
       {isOpen && !openOnDialog && (portalTarget ? createPortal(pickerPanel, portalTarget) : pickerPanel)}
       {openOnDialog && (
         <KoochDialog
+          initialFocusRef={keyboard.initialFocusRef}
           id={popupId}
           contentClassName={dialogContentClassName}
           footerClassName={dialogFooterClassName}

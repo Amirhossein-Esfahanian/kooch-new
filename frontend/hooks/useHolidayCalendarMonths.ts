@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dayjs } from "dayjs";
+import { useShowsTwoCalendarMonths } from "@/hooks/useShowsTwoCalendarMonths";
 import {
   getHolidayCalendarDays,
   getVisibleMonthGregorianRange,
@@ -62,30 +63,6 @@ export function createHolidayCalendarRangeLoader(
 
 function isAbortError(error: unknown) {
   return error instanceof DOMException && error.name === "AbortError";
-}
-
-function useShowsTwoCalendarMonths(enabled: boolean) {
-  const [showsTwoMonths, setShowsTwoMonths] = useState(
-    () =>
-      enabled &&
-      typeof window !== "undefined" &&
-      window.matchMedia("(min-width: 640px)").matches,
-  );
-
-  useEffect(() => {
-    if (!enabled) {
-      setShowsTwoMonths(false);
-      return;
-    }
-
-    const media = window.matchMedia("(min-width: 640px)");
-    const update = () => setShowsTwoMonths(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, [enabled]);
-
-  return showsTwoMonths;
 }
 
 export function useHolidayCalendarMonths({

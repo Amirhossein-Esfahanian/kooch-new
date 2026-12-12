@@ -33,7 +33,7 @@ it("replaces only the day grid, highlights the visible month/year, and toggles w
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
   expect(screen.getByRole("button", { name: "ماه مارس" }).getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByRole("button", { name: "سال ۲۰۲۶" }).getAttribute("aria-pressed")).toBe("true");
-  expect(within(screen.getByRole("group", { name: "انتخاب ماه" })).getAllByRole("button")).toHaveLength(12);
+  expect(within(screen.getByRole("grid", { name: "انتخاب ماه" })).getAllByRole("button")).toHaveLength(12);
   fireEvent.click(view.header()); expect(day("2026-03-10")).toBeTruthy();
   expect(view.onChange).not.toHaveBeenCalled();
 });
@@ -180,6 +180,9 @@ it("keeps nested Escape and focus restoration with the inline panel open", async
   fireEvent.click(document.querySelector<HTMLButtonElement>('[aria-controls="nested-month-year"]')!);
   const year = screen.getByRole("button", { name: "سال ۱۴۰۵" }); year.focus();
   fireEvent.keyDown(year, { key: "Escape" });
+  expect(document.querySelector('[data-month-year-panel]')).toBeNull();
+  expect(document.getElementById("nested-popup")).not.toBeNull();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   await waitFor(() => expect(document.getElementById("nested-popup")).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(trigger));
   expect(parentChanged).not.toHaveBeenCalled(); expect(onChange).not.toHaveBeenCalled();

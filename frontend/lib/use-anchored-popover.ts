@@ -1,6 +1,12 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+
+/** Local fallback covers a dialog's asynchronous portal mount before capture listeners register. */
+export function handlePopoverEscape(event: ReactKeyboardEvent<HTMLElement>, dismiss: () => void) {
+  if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+  event.preventDefault(); event.stopPropagation(); dismiss();
+}
 
 type AnchoredPopoverOptions = {
   portal?: boolean | "dialog";
@@ -10,6 +16,8 @@ type AnchoredPopoverOptions = {
   maxHeight?: (viewportHeight: number) => number;
   dismissOnOutside?: boolean;
   onDismiss?: (reason: "escape" | "outside") => void;
+  /** Return true when an inner navigation layer consumed Escape. */
+  onEscape?: () => boolean;
 };
 const activePopovers: HTMLElement[] = [];
 
@@ -56,12 +64,13 @@ export function useAnchoredPopover(enabled: boolean,
       if (!path.includes(popup) && !path.includes(trigger)) optionsRef.current.onDismiss?.("outside");
     };
     const dismissEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || activePopovers.at(-1) !== popup) return;
+      if (event.key !== "Escape" || event.isComposing || activePopovers.at(-1) !== popup) return;
       const focusedDialog = (document.activeElement as HTMLElement | null)?.closest('[data-slot="dialog-content"]');
       if (focusedDialog && !focusedDialog.contains(popup) && !focusedDialog.contains(trigger) &&
         !focusedDialog.parentElement?.querySelector('[data-slot="dialog-overlays"]')?.contains(popup)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (optionsRef.current.onEscape?.()) return;
       optionsRef.current.onDismiss?.("escape");
     };
     if (registered) {

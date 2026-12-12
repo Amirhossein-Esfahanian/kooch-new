@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { useAnchoredPopover } from "@/lib/use-anchored-popover";
+import { handlePopoverEscape, useAnchoredPopover } from "@/lib/use-anchored-popover";
 import {
   isDateDisabled,
   type CalendarNavigationOptions,
@@ -35,6 +35,8 @@ import {
 } from "@/components/HolidayCalendarDayContent";
 import { useHolidayCalendarMonths } from "@/hooks/useHolidayCalendarMonths";
 import { useManualDateEntry } from "@/hooks/useManualDateEntry";
+import { useCalendarKeyboard } from "@/hooks/useCalendarKeyboard";
+import { CalendarRows } from "@/components/CalendarRows";
 import { KoochInput } from "@/components/KoochFormControls";
 
 export interface SharedSingleDateLabels {
@@ -174,6 +176,7 @@ export function SharedSingleDatePicker({
     portal, strategy: portal ? "fixed" : "absolute", gap: size === "compact" ? 8 : 12,
     maxHeight: size === "compact" ? viewportHeight => Math.min(viewportHeight * .72, 360) : undefined,
     onDismiss: reason => close(reason !== "outside", reason !== "outside"),
+    onEscape: () => { if (panelOpen && inlineNavigation) { closePanel(); return true; } return false; },
   });
   function close(restoreFocus = true, discardManual = true) {
     if (manualInput && discardManual) manual.reset();
@@ -217,7 +220,11 @@ export function SharedSingleDatePicker({
     visibleContextRef.current = month;
     setVisibleMonth(month);
   }
-  function closePanel() { setPanelOpen(false); window.requestAnimationFrame(() => monthHeaderRef.current?.focus()); }
+  function closePanel() { setPanelOpen(false); }
+  const keyboard = useCalendarKeyboard({ open, expanded: panelOpen && inlineNavigation, root: popoverRef,
+    calendarType: activeCalendar, visibleMonth, monthCount: 1, preferredDate: tempDate,
+    disabled: iso => isDateDisabled(iso, constraints) || (Boolean(yearRange) && isCalendarMonthOutsideBounds(dayjs(iso), activeCalendar, navigationBounds)),
+    navigate: navigateMonth });
 
   useEffect(() => {
     setActiveCalendar(calendarType);
@@ -313,6 +320,7 @@ export function SharedSingleDatePicker({
         <PopupHost target={portalTarget}>
         <div
           ref={popoverRef}
+          onKeyDown={event => handlePopoverEscape(event, () => { if (panelOpen && inlineNavigation) closePanel(); else close(); })}
           id={popupId}
           role="dialog"
           aria-label={text.title}
@@ -416,19 +424,22 @@ export function SharedSingleDatePicker({
               ‹
             </button>
           </div>
+          <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{monthTitle(calendarMonth, activeCalendar)}</p>
           {panelOpen && inlineNavigation ? <CalendarMonthYearPanel id={`${controlId}-month-year`} visibleMonth={calendarMonth}
-            calendarType={activeCalendar} {...navigationBounds} onNavigate={navigateMonth} onClose={closePanel} /> : <><div
+            calendarType={activeCalendar} {...navigationBounds} onNavigate={navigateMonth} onClose={closePanel} /> : <div role="grid" aria-label={monthTitle(calendarMonth, activeCalendar)}><div
+            role="row"
             className={`grid grid-cols-7 text-center font-bold text-muted-foreground ${
               size === "compact" ? "text-[11px]" : "text-xs"
             }`}
           >
             {weekdayLabels.map((weekday) => (
-              <span className="py-1" key={weekday}>
+              <span role="columnheader" className="py-1" key={weekday}>
                 {weekday}
               </span>
             ))}
           </div>
-          <div className="mt-1 grid grid-cols-7">
+          <div role="rowgroup" className="mt-1 grid grid-cols-7">
+            <CalendarRows columns={7}>
             {buildMonthDays(visibleMonth, activeCalendar).map((date, index) => {
               if (!date)
                 return (
@@ -451,6 +462,7 @@ export function SharedSingleDatePicker({
               const accessibleDate = `${fullDate.weekday}، ${fullDate.date}`;
               return (
                 <button
+                  {...keyboard.dayProps(iso)} data-calendar-selected={selected}
                   aria-label={holidayAccessibleLabel(accessibleDate, holiday) ?? accessibleDate}
                   aria-pressed={selected}
                   aria-current={today ? "date" : undefined}
@@ -483,7 +495,7 @@ export function SharedSingleDatePicker({
                       commit(iso);
                     }
                   }}
-                  onFocus={() => holidayDetails.focusHoliday(holiday)}
+                  onFocus={() => { keyboard.dayProps(iso).onFocus(); holidayDetails.focusHoliday(holiday); }}
                   onMouseEnter={() => holidayDetails.hoverHoliday(holiday)}
                   onMouseLeave={holidayDetails.clearHoveredHoliday}
                   type="button"
@@ -496,8 +508,9 @@ export function SharedSingleDatePicker({
                 </button>
               );
             })}
+            </CalendarRows>
           </div>
-          </>}
+          </div>}
           {!manualInput && validationMessage && <p id={errorId} role="alert" className="mt-2 text-sm text-destructive">{validationMessage}</p>}
           {!autoConfirmOnSelect && (
             <div

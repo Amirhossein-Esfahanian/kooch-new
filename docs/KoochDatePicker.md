@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-12 (6F-16H).
+Status: maintained component contract. Updated: 2026-12-12 (6F-16I).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -19,6 +19,7 @@ Paths below are relative to the repository root.
 | `frontend/components/DateRangePicker.tsx` | Range alias; same facade props without `mode`; no current application consumer |
 | `frontend/components/KoochCompactDateRangePicker.tsx` | Public booking preset over Shared range |
 | `frontend/components/CalendarMonthYearPanel.tsx` | Internal shared native selectors / inline numbered month grid and scrollable year grid; navigation callbacks only, no selection or popup ownership |
+| `frontend/components/CalendarRows.tsx` | Shared semantic row/gridcell grouping without replacing CSS grid layout or existing buttons; keeps selection separate from focus |
 | `frontend/components/KoochDialog.tsx` | Modal semantics, focus trap/restoration, scroll lock; optional `id` connects modal range triggers; dialog-owned overlay host is included in its focus scope and accessibility ownership |
 | `frontend/components/KoochFormControls.tsx` | `KoochField` supplies label, help/error IDs, invalid/required semantics |
 | `frontend/components/KoochDatePicker.module.css` | Scoped calendar focus/active/disabled states, transitions, touch sizing and narrow popup layout; does not change global form controls |
@@ -26,6 +27,8 @@ Paths below are relative to the repository root.
 | `frontend/lib/use-anchored-popover.ts` | Shared single/range collision positioning, anchor/content tracking, native top-layer / dialog-owned fallback targeting and active-popup dismissal |
 | `frontend/hooks/useHolidayCalendarMonths.ts` | Per-instance holiday cache, deduplication, abort and stale-response protection; optional explicit month count matches configured range view |
 | `frontend/hooks/useManualDateEntry.ts` | Opt-in text drafts, digit/caret editing, commit deduplication, controlled synchronization and stale-form guards; delegates eligibility/range policies to the existing picker validators |
+| `frontend/hooks/useCalendarKeyboard.ts` | Shared day/option roving focus, keyboard navigation, disabled-target checks and local year scrolling; modal initial focus delegates to KoochDialog |
+| `frontend/hooks/useShowsTwoCalendarMonths.ts` | Existing >=640px responsive month-count detection extracted from the holiday hook; reused for metadata and visible keyboard targets, one-month fallback without matchMedia |
 | `frontend/lib/holiday-calendar.ts` | Holiday metadata request/validation and visible month ranges |
 | `frontend/components/HolidayCalendarDayContent.tsx` | Holiday styles, names, markers and occasion footer |
 | `frontend/lib/date-utils.ts` | Shared calendar types/names/conversion/formatting/grid/navigation; existing local ISO/duration helpers, shared day constraints and opt-in range validation |
@@ -43,6 +46,7 @@ Libraries: Day.js 1.11.21 and Jalaliday 3.1.1 in the lockfile, React/ReactDOM po
 | `formatCalendarDate`, `getCalendarDateParts`, `getCalendarMonthTitle` | Existing Persian digit/date formats, full Persian weekday names in both calendars; raw placeholder is supplied by caller |
 | `getCalendarMonthLength`, `buildCalendarMonthDays` | Library month/leap rules, Saturday-first leading null cells, sequential dates, trailing null cells through a complete week; no forced six-week grid |
 | `shiftCalendarMonth` | Returns the first day of an offset visible month, crossing calendar-specific year boundaries without altering input |
+| `getCalendarGridOffset`, `getCalendarKeyboardDate` | Shared visual RTL grid offsets and calendar-aware day/week/month/year movement; short-month/leap clamping affects focus only, not committed dates |
 | `getCalendarNavigationBounds` | min/max visible months and year limits; inclusive overlap with bounds, existing fallback year 1 through current calendar year +100; optional today argument supports deterministic tests |
 | `isCalendarMonthOutsideBounds` | A month is outside only when it has no overlap with minDate/maxDate; navigation is not proof that every day is selectable |
 | `navigateCalendarTo` | Calendar-specific year and zero-based month; resets day before navigation, returns month start and clamps to min/max overlapping month. Does not commit a date or inspect availability |
@@ -146,7 +150,7 @@ Shared range also accepts the following props. They are **not exposed by the fac
 - Single days reuse range `displayDateParts`: full date/weekday name, optional holiday text, `aria-pressed`, `aria-current="date"` for today and native `disabled`.
 - Existing range day names/states and selection behavior remain unchanged; popup positioning was standardized separately in 16B.
 - Manual inputs reuse KoochInput and KoochField labels/help/errors, aria-invalid and aria-required; native required is enabled for true aria-required. Calendar buttons keep expanded/haspopup/controls semantics and unique IDs. Labels target the inputs, not their calendar icons. Local text errors are outside the popup so they remain visible when closed.
-- This is not a full ARIA calendar-grid implementation. Arrow-day navigation, roving tabindex, PageUp/PageDown and complete screen-reader/browser verification remain future work.
+- 16I adds grid/row/columnheader/gridcell semantics, roving day/option buttons and calendar-aware keyboard navigation. Date buttons retain full localized names, pressed/current/disabled states; cells expose selection independently of focus. Real browser/screen-reader certification remains pending.
 
 ```tsx
 <KoochField label="تاریخ پرداخت" required error={errors.paymentDate}>
@@ -186,7 +190,7 @@ Implemented means present in source, not a claim of live browser verification.
 | RTL | Implemented, forced | Implemented, forced |
 | Configurable LTR/locale | Not implemented | Not implemented |
 | Semantic Light/Dark surfaces | Implemented in 16D; generated CSS/token resolution tested, browser-unverified | Same, with shared scoped calendar states |
-| Keyboard/ARIA | Basic controls and 16A contract implemented; full grid partial | Same |
+| Keyboard/ARIA | 16A associations plus 16I roving grid navigation implemented; browser/screen-reader verification pending | Same, one roving day across visible months |
 | Reduced motion | Calendar button/select transitions disabled under reduced motion in 16D; existing shared controls/dialog rules retained | Same |
 
 ## Selection, validation and popup rules
@@ -233,7 +237,7 @@ These are API examples, not migrations of booking/business rules. Property/date 
 - Selecting a year preserves the visible month, selecting a month preserves its year, except when date-bound clamping requires the nearest valid boundary month. Months without minDate/maxDate overlap are disabled; partial boundary months remain navigable and existing day constraints apply. Arrows and Today cannot bypass an enabled navigation window. Invalid year windows have no navigable year and show feedback.
 - `yearRange.past/future` count calendar years relative to browser-local today, inclusive of the current year. With past=90/future=0 the normal list has 91 years, further intersected with date bounds. Explicit min/max override the corresponding relative side and refer to **active-calendar year numbers**, not Gregorian ISO bounds. Relative counts are preferable when allowing calendar switching. Unset sides retain existing defaults.
 - Navigation does not call onChange, modify the controlled value/draft, commit a date or invalidate an existing selection. An out-of-window saved year is shown as a highlighted disabled context item with an explanation; the saved date is not silently rewritten. Navigation-window constraints are not a new server birth/booking validity policy.
-- Header toggle or «نمایش روزها» returns to days without committing. The latter restores header focus. Existing date confirm/cancel/immediate selection and parent-dialog Escape handling remain in their current paths; full keyboard-grid navigation is deferred to 6F-16I.
+- Header toggle or «نمایش روزها» returns to days without committing. In 16I it restores an appropriate day-grid focus in the navigated month. Escape first closes this panel, then dismisses the picker on the next press; it does not dismiss the parent dialog. Existing date confirmation/immediate selection rules are unchanged.
 - Inline calendar switching preserves a separate underlying visible-date context, rather than resetting to the selected date. Round trips therefore keep the navigated month. Legacy native/arrow-only modes retain their prior calendar-switch behavior for compatibility.
 - Range headers target their own month; choosing the second month shifts the first accordingly and preserves chronological order. At a lower boundary the first month is clamped and the panel targets that first header. An unavoidable trailing month outside the navigation window is displayed disabled, not made bookable. Default auto month count/metadata scope remains responsive; forced counts fetch exactly those visible months.
 - Relative navigation years remain browser-local, while GuestCreateDialog's maxDate and backend birth validation retain Tehran-day semantics. No timezone policy is unified. Existing shared semantic colors, focus outlines, touch targets, reduced-motion rules, anchored positioning and content-resize tracking apply to the panel.
@@ -288,7 +292,7 @@ These are API examples, not migrations of booking/business rules. Property/date 
 - The owned host is a fixed sibling of the dialog content, outside its scrolling/clipping area, with `aria-owns` on the dialog. Its controls are included only in that dialog's focus loop. The host does not intercept pointer events; popup content does.
 - Positioning uses a 16px viewport gutter, RTL right alignment with horizontal clamping, automatic vertical flipping and side-specific maximum height. Content scrolls internally. Compact single retains its 72vh / 360px cap and 8px gap; other popup modes retain a 12px gap.
 - Scroll/resize listeners, ResizeObserver on popup/anchor ancestors and animation-frame anchor tracking cover content expansion, recentering and layout movement. Side hysteresis avoids needless flipping; expansion flips when the other side can accommodate it. No separate month/year panel is implemented.
-- Escape is handled by the active picker first, preventing parent-dialog dismissal. Explicit cancel, confirm and immediate commit close the picker and return focus to the originating trigger (including a separate range end trigger). Outside pointer dismissal discards drafts without moving focus away from the newly activated control. Parent modal-range backdrop handling stays in KoochDialog.
+- Escape is handled by the active picker first: its expanded month/year panel closes before the popup. The shared primitive has an opt-in inner Escape callback and local event fallback covering asynchronous dialog portal mounting. Explicit cancel, confirm and immediate calendar commit close the picker and return focus to the originating trigger (including a separate range end trigger). Manual blur does not steal focus. Outside pointer dismissal discards calendar drafts without moving focus away from the newly activated control; dirty manual text follows 16H protections. Parent modal-range backdrop handling stays in KoochDialog.
 - Calendar drafts reset to the controlled value on dismissal; manual text has the additional 16H stale-form protections below. Confirmation/immediate callbacks remain the commit boundary. This does not change business rules.
 - Native top-layer, fallback accessibility ownership, actual focus behavior, mobile keyboards/visual viewport and RTL geometry still require real-browser verification. Mocked DOM rectangles and Popover methods are not browser evidence.
 
@@ -317,12 +321,12 @@ Native date bypasses: GuestManagement editing birth date; Owner reservation filt
 
 ## Known limitations and compatibility boundaries
 
-1. Full keyboard-grid behavior remains unimplemented. 16D replaces single light-only colors and adds scoped touch/reduced-motion CSS, but actual contrast, very narrow day widths and browser rendering remain unverified.
+1. Keyboard-grid interaction is implemented in 16I. Semantic styling/focus rings are reused, but real screen-reader behavior, contrast, very narrow widths and browser rendering remain unverified.
 2. Inline popups can still clip under arbitrary ancestor overflow; identified modal consumers use opt-in portals. Actual viewport/native Popover/fallback outcomes remain browser-unverified.
 3. Standardized Escape and focus return have simulated DOM coverage only; real browser, screen reader and mobile keyboard coverage is pending.
 4. Interior-day and duration policies are opt-in; business-specific consumer adoption still needs review. Range scanning is linear; timezone policy changes and automatic overnight constraint refresh without interaction are not implemented. Manual text input is now opt-in; browser/IME/mobile caret behavior needs real-device verification.
 5. `dialogFooterClassName` does not style range's body-contained actions. Combined field ignores `controlClassName`, `labelsAbove` and `showFieldLabels`; use its dedicated props.
-6. Year lists are not virtualized; use a focused yearRange for large calendars. Browser scrolling, mobile fit and screen-reader interactions remain unverified; full panel/grid keyboard enhancements are deferred to 6F-16I.
+6. Year lists are not virtualized; use a focused yearRange for large calendars. Month/year keyboard grids and local focused-year scrolling are implemented in 16I; real-browser scrolling, mobile fit and screen-reader interactions remain unverified.
 7. Pure picker calendar helpers are shared, but wrapper APIs and single/range selection responsibilities intentionally remain separate. No native required input, form serialization, time selection, general disabled prop or custom locale/LTR API exists.
 8. Holiday coverage/loading/error is not surfaced by the calendar UI. Both pickers now support metadata opt-out; cache remains per-instance, not a global subsystem.
 
@@ -330,6 +334,7 @@ Native date bypasses: GuestManagement editing birth date; Owner reservation filt
 
 | Test file under `frontend/tests/` | Coverage |
 | --- | --- |
+| `date-picker-keyboard.test.tsx` | Both calendars, RTL arrows/week navigation, leap/month/year boundaries, roving/semantics, constraints, single/range selection, responsive months, month/year grids/local scrolling, modal focus, layered Escape, dialog Tab wrapping and manual-input IME isolation; simulated DOM |
 | `date-picker-clearing.test.tsx` | Opt-in/empty states, single/separate/combined/Compact clearing, exactly-once callbacks, accessible non-nested controls, focus/required semantics and stale draft/error removal |
 | `date-manual-input-utils.test.ts` | Both calendars/digit sets, strict leap/month boundaries, ISO round trips, automatic separators/caret positions and excess-input rejection |
 | `date-picker-manual-input.test.tsx` | Manual single/range lifecycle, paste/editing, constraints, immediate/explicit commit, deduplication, external values, calendar switching and stale-form protection; simulated DOM only |
@@ -378,7 +383,7 @@ Each item requires its own scoped implementation and tests. Listing it here is n
 
 | Workstream | Status / guardrail |
 | --- | --- |
-| Accessibility contract and permanent documentation | Implemented by 16A; full calendar keyboard/browser work remains planned |
+| Accessibility contract and permanent documentation | Implemented by 16A; shared calendar/grid keyboard work implemented by 16I, real-browser/screen-reader verification remains pending |
 | Shared popup/modal focus, Escape and collision behavior | Implemented by 16B with opt-in consumer migration; real browser/native/fallback checks remain pending |
 | Range commit/revalidation and controlled-draft policy | Implemented by 16C; consumer-specific adoption separate, no new global stay rule |
 | Single semantic theming, touch targets, reduced motion | Implemented by 16D in shared picker scope; browser visual verification remains pending, no public trigger redesign |
@@ -386,6 +391,7 @@ Each item requires its own scoped implementation and tests. Listing it here is n
 | Resolve facade gaps / ineffective footer styling API | Planned; migrate consumers without restoring parallel APIs |
 | Clear behavior and independent holiday metadata configuration | Implemented in 16G; only GuestCreateDialog migrated |
 | Optional manual date entry | Implemented in 16H; only GuestCreateDialog migrated. Native caret, mobile keyboards and screen-reader/browser verification pending |
+| Keyboard/focus navigation | Implemented in 16I with no new public configuration or consumer migration; keyboard focus does not change dates or booking rules |
 
 Manual entry was explicitly approved in 16H. Configurable locale/LTR and consumer-specific stay policies remain outside this task.
 
@@ -403,6 +409,7 @@ Manual entry was explicitly approved in 16H. Configurable locale/LTR and consume
 | 6F-16F | Shared opt-in inline month/year grid with scoped year scrolling, yearRange limits and range month count. Preserved native true/default false and reservation defaults; birth-date creation alone migrated to inline past=90/future=0. Navigation and date selection remain separate; no backend changes |
 | 6F-16G | Opt-in separate clear action for single/separate/combined range; independent holiday loading, visual highlighting and footer occasions exposed through facade/wrappers. Guest birth date alone enables clearing and disables all holiday options. Defaults, validation and booking rules unchanged |
 | 6F-16H | Opt-in shared manual date entry with localized masking/strict calendar parsing, existing eligibility/range validation, separate calendar controls, explicit/immediate commits and stale-form protection. Only GuestCreateDialog adopts it; no backend or booking-rule changes |
+| 6F-16I | Shared day/month/year roving grids, RTL/calendar-aware movement, focus initialization/restoration, selected/disabled semantics and live month announcements. Layered Escape reuses anchored-popover and KoochDialog focus ownership. Manual caret/IME isolated; no public props, consumer configuration, date-selection or business-rule changes |
 
 ## Clearing and holiday presentation (6F-16G)
 
@@ -456,3 +463,31 @@ Verification (2026-12-11): 24 unique focused cases passed across three sequentia
 ```
 
 Verification (2026-12-11/12): 75 unique focused cases passed across sequential filtered runs: 19 parsing/masking utility cases, 37 manual picker cases, 15 existing accessibility/popup/clearing regressions, and four relevant GuestCreateDialog cases. The initial text-draft regression exposed a dropped trailing slash during deletion/equivalent rerender; it was corrected and the affected case passed. Later checks cover avoiding blur-focus theft, required-after-clear feedback, and one null callback without committing the discarded draft. Runs include repeated cases and are not additive totals. Final TypeScript (`npm run typecheck -- --incremental false`) exited 0; whitespace checks cover tracked changes and the three new hook/test files. Existing Browserslist age and LF/CRLF notices remain unchanged. Real desktop/mobile RTL, Light/Dark, native caret/paste/IME, touch and screen-reader behavior remain browser-unverified. No full build or broad suite ran; no other production consumer, backend validator or booking policy is migrated.
+
+## Keyboard navigation and focus (6F-16I)
+
+No new public props or consumer migrations. Existing single/range modes, month counts, native/inline selectors, manualInput, confirmation, clear and holiday options keep their configuration.
+
+| Context/key | Behavior |
+| --- | --- |
+| Day grid: Tab/Shift+Tab | One enabled roving date button across all visible months; other calendar controls retain their normal Tab order |
+| Left / Right | Visual RTL: Left moves to the next chronological day; Right to the previous day |
+| Up / Down | Previous / next week, preserving weekday when skipping a disabled target |
+| Home / End | First / last eligible day within the Saturday–Friday week, including a month boundary; never skips outside that week |
+| PageUp / PageDown | Previous / next active-calendar month, clamping the focused day to month length |
+| Shift+PageUp / Shift+PageDown | Previous / next active-calendar year; Jalali Esfand and Gregorian February leap boundaries use shared library utilities |
+| Enter / Space on a day | Calls the existing valid-day selection handler once; explicit versus immediate commit and all range policies remain unchanged |
+| Inline month/year grids | Separate roving grids (3 month columns, 4 year columns); visual RTL arrows, vertical rows, Home/End within a row, Enter/Space activate navigation only |
+| Escape | Close expanded inline month/year panel first; a second press dismisses the picker and restores its originating trigger. Parent dialog remains open |
+| Manual text fields | Native arrows/Home/End, caret selection and deletion are not date-grid navigation. Existing 16H Enter/blur/Escape contracts remain; composing IME Enter/Escape do not commit, reset text or close the dialog |
+
+- Opening focuses the valid selected date, an available selected endpoint, today, or the first enabled visible date. If none are available, existing navigation controls remain reachable; disabled dates are never selected. Navigation and focus do not emit onChange or modify selected ranges.
+- Day movement reuses `isDateDisabled` and configured year limits; rendering and final selection continue through existing validators. Custom disabled predicates cannot be enumerated: skip searches are bounded to 366 days, or the current week for Home/End. If no eligible target is found, focus stays put; month/year controls and year jumps remain available. No availability/capacity meaning is inferred from focus.
+- Focus survives month/year navigation and changing bounds. If the focused day becomes disabled, the visible roving target is recomputed. Month/year changes preserve selected-value immutability; only calendar-day activation follows the existing commit rules.
+- One/two-month range layouts share a single day tab stop. The existing responsive breakpoint is shared with metadata loading; hidden second-month dates have tabIndex=-1 and their grid is aria-hidden. Crossing an edge shifts the visible month window while keeping chronological order.
+- Month/year panels pre-focus an enabled current-month option, retain visible-month/year pressed/selected indicators and scroll focused year buttons only inside their own year container. Returning via the header, «نمایش روزها» or Escape focuses an appropriate day in the navigated month, not an arbitrary date commit.
+- Grids expose rows, weekday column headers, cells and independent selected/disabled states. Buttons retain full localized date/month/year names, selected/pressed state, Today aria-current=date and existing semantic focus styling. A polite live region announces the visible month(s) and year after navigation/calendar switching.
+- Modal range initialization passes the chosen day through KoochDialog.initialFocusRef rather than focusing before the dialog records its origin. The existing trap excludes explicitly negative tabindex controls, so roving cells are not mistaken for first/last tab stops. No trap, portal, scroll lock or global dismissal behavior is replaced.
+- Anchored-popover consumes the active layer's Escape; a shared local fallback protects the asynchronous portal-mount interval. Input composition is normalized only after compositionEnd and never intercepted as calendar navigation. Pointer selection, popup collision/resize behavior, required/error associations and existing themes are retained.
+
+Verification (2026-12-12): the initial combined keyboard/accessibility/popup/panel run passed 69 of 71 cases. The two failures identified modal origin/focus timing and an old one-Escape expectation; the existing test was updated to assert both Escape layers, and all four targeted nested-Escape/panel checks passed. Subsequent coverage found the asynchronous modal registration window and corrected it with the shared local Escape fallback. The complete keyboard file then passed 25 cases; the final sequential targeted run passed 26 cases across keyboard, popup, manual-input and holiday files (77 unrelated cases filtered out). That final run includes three additional keyboard scenarios, bringing new keyboard coverage to 28 cases; runs contain repeats and counts must not be added as unique totals. Earlier fixture assumptions were also corrected for Esfand 1 (2021-02-19) and absent simulated matchMedia. No unrelated fixture or suite was changed. TypeScript (`npm run typecheck -- --incremental false`) exited 0; `git diff --check` reports no whitespace errors. Existing Browserslist age and LF/CRLF notices remain unchanged. No full build or backend checks ran. All keyboard/focus evidence is simulated DOM; actual browser/assistive-technology announcement ordering, native Tab flow, CSS display:contents row exposure, touch/IME behavior and Light/Dark focus contrast still require desktop/mobile RTL verification.

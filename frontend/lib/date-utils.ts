@@ -95,6 +95,30 @@ export function shiftCalendarMonth(month: Dayjs, calendarType: CalendarType, off
   return asCalendarDate(month, calendarType).startOf("month").add(offset, "month").startOf("month");
 }
 
+/** RTL grids start at the right: Left advances a cell, Right goes back. */
+export function getCalendarGridOffset(key: string, index: number, columns: number): number | null {
+  switch (key) {
+    case "ArrowLeft": return 1;
+    case "ArrowRight": return -1;
+    case "ArrowUp": return -columns;
+    case "ArrowDown": return columns;
+    case "Home": return -(index % columns);
+    case "End": return columns - 1 - index % columns;
+    default: return null;
+  }
+}
+
+export function getCalendarKeyboardDate(iso: string, calendarType: CalendarType, key: string, shift = false): string | null {
+  const date = asCalendarDate(dayjs(iso), calendarType);
+  if (key === "PageUp" || key === "PageDown") {
+    const offset = (key === "PageUp" ? -1 : 1) * (shift ? 12 : 1);
+    const month = shiftCalendarMonth(date, calendarType, offset);
+    return toCalendarIsoDate(month.date(Math.min(date.date(), getCalendarMonthLength(month, calendarType))));
+  }
+  const offset = getCalendarGridOffset(key, (date.calendar("gregory").day() + 1) % 7, 7);
+  return offset === null ? null : toCalendarIsoDate(date.add(offset, "day"));
+}
+
 export type CalendarYearRange = { past?: number; future?: number; min?: number; max?: number };
 export interface CalendarNavigationOptions {
   showMonthYearSelectors?: boolean | "inline";
