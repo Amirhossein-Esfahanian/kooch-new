@@ -15,6 +15,7 @@ import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { KoochDialog } from "@/components/KoochDialog";
 import { KoochDatePicker } from "@/components/KoochDatePicker";
+import { financialDateOptions } from "@/lib/financial-date-options";
 import { KoochTimeline } from "@/components/KoochTimeline";
 import { ManualOrderSettlement, type ManualOrderBalance } from "./ManualOrderSettlement";
 import { ManualPaymentPreparation } from "./ManualPaymentPreparation";
@@ -1304,7 +1305,7 @@ function ReservationRefundDialog({
         </KoochField>
         <div className="grid gap-3 sm:grid-cols-2">
           <KoochField label="تاریخ بازپرداخت" error={errors.refundedAt} required>
-            <KoochDatePicker mode="single" size="compact" label={null} autoConfirmOnSelect portal="dialog"
+            <KoochDatePicker mode="single" {...financialDateOptions} size="compact" label={null}
               value={refundDate} onChange={(value) => {
                 operationKeyRef.current = null; setRefundDate(value);
                 setErrors((current) => ({ ...current, refundedAt: "" }));
@@ -1475,7 +1476,7 @@ function ManualPaymentCreateDialog({
         </KoochField>
         <KoochField error={errors.paymentDate} label="تاریخ پرداخت" required>
           <KoochDatePicker
-            autoConfirmOnSelect
+            {...financialDateOptions}
             label={null}
             mode="single"
             portal="dialog"

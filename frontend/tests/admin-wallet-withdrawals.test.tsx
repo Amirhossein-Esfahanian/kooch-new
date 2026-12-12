@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { formatCalendarInput } from "@/lib/date-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { api, navigation } = vi.hoisted(() => ({ api: vi.fn(), navigation: { query: "" } }));
@@ -55,6 +56,34 @@ async function openDetails() {
 }
 
 describe("Admin wallet withdrawals", () => {
+  it("preserves local initialization and precise time across date edits without bypassing final review", async () => {
+    current = { ...pending, status: "Approved" };
+    const dialog = await openDetails();
+    fireEvent.click(within(dialog).getByRole("button", { name: "ثبت پرداخت" }));
+    const date = within(dialog).getByRole("textbox", { name: /تاریخ واقعی پرداخت/ }) as HTMLInputElement;
+    const time = within(dialog).getByLabelText(/زمان واقعی پرداخت/) as HTMLInputElement;
+    const now = new Date();
+    const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    expect(date.value).toBe(formatCalendarInput(localDate, "jalali"));
+    expect(time.value).toBe(`${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
+    fireEvent.change(within(dialog).getByRole("combobox", { name: /روش پرداخت/ }), { target: { value: "BankTransfer" } });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /شماره\/مرجع پرداخت/ }), { target: { value: "P-123" } });
+    fireEvent.change(time, { target: { value: "00:15:12.345" } });
+    fireEvent.change(date, { target: { value: formatCalendarInput("2026-01-01", "jalali") } });
+    fireEvent.keyDown(date, { key: "Enter" });
+    fireEvent.blur(date);
+    expect(time.value).toBe("00:15:12.345");
+    fireEvent.change(date, { target: { value: "۱۴۰۴/۱۰/" } });
+    fireEvent.submit(dialog.querySelector("form")!);
+    expect(screen.queryByRole("button", { name: "ثبت نهایی پرداخت" })).toBeNull();
+    expect(mutationCalls()).toHaveLength(0);
+    fireEvent.keyDown(date, { key: "Escape" });
+    fireEvent.submit(dialog.querySelector("form")!);
+    expect(mutationCalls()).toHaveLength(0);
+    fireEvent.click(await screen.findByRole("button", { name: "ثبت نهایی پرداخت" }));
+    await waitFor(() => expect(mutationCalls()).toHaveLength(1));
+    expect(JSON.parse(mutationCalls()[0][1].body).paidAtUtc).toBe(new Date("2026-01-01T00:15:12.345").toISOString());
+  });
   it("preselects the authoritative linked User and reuses the existing balance and creation form", async () => {
     navigation.query = "userId=7";
     render(<Page />);
@@ -158,7 +187,10 @@ describe("Admin wallet withdrawals", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "ثبت پرداخت" }));
     fireEvent.change(within(dialog).getByRole("combobox", { name: /روش پرداخت/ }), { target: { value: "BankTransfer" } });
     fireEvent.change(within(dialog).getByRole("textbox", { name: /شماره\/مرجع پرداخت/ }), { target: { value: "BANK-42" } });
-    fireEvent.change(within(dialog).getByLabelText(/زمان واقعی پرداخت/), { target: { value: "2026-10-03T10:00" } });
+    const date = within(dialog).getByRole("textbox", { name: /تاریخ واقعی پرداخت/ });
+    fireEvent.change(date, { target: { value: formatCalendarInput("2026-10-03", "jalali") } });
+    fireEvent.keyDown(date, { key: "Enter" });
+    fireEvent.change(within(dialog).getByLabelText(/زمان واقعی پرداخت/), { target: { value: "10:00" } });
     fireEvent.change(within(dialog).getByRole("textbox", { name: "یادداشت پرداخت" }), { target: { value: "ثبت شد" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "بررسی نهایی" }));
     expect(within(dialog).getByText(/مبلغ پرداختی:/)).not.toBeNull();

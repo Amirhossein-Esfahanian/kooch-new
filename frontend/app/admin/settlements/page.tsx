@@ -10,6 +10,8 @@ import { KoochBadge } from "@/components/KoochBadge";
 import { KoochPageHeader } from "@/components/KoochPageHeader";
 import { KoochField, KoochInput, KoochSelect, KoochSearchableSelect, KoochTextarea } from "@/components/KoochFormControls";
 import { KoochDialog } from "@/components/KoochDialog";
+import { KoochDatePicker } from "@/components/KoochDatePicker";
+import { financialDateOptions } from "@/lib/financial-date-options";
 import { KoochTable, KoochTableBody, KoochTableCell, KoochTableEmpty,
   KoochTableHead, KoochTableHeader, KoochTableRow, KoochTableFilterDialog } from "@/components/KoochTable";
 import { apiRequest } from "@/lib/owner-api";
@@ -469,10 +471,17 @@ function SettlementManagement() {
           <KoochInput value={paymentReference} dir="ltr" maxLength={200} disabled={paying}
             onChange={event => setPaymentReference(event.target.value)} />
         </KoochField>
-        <KoochField label="زمان پرداخت" required error={paymentErrors.paidAt}>
-          <KoochInput type="datetime-local" value={paymentPaidAt} disabled={paying}
-            onChange={event => setPaymentPaidAt(event.target.value)} />
-        </KoochField>
+        <fieldset disabled={paying} className="grid gap-3 sm:grid-cols-2">
+          <KoochField label="تاریخ پرداخت" required error={paymentErrors.paidAt}>
+            <KoochDatePicker mode="single" {...financialDateOptions} label={null} size="compact"
+              value={paymentPaidAt.split("T")[0] || null}
+              onChange={date => setPaymentPaidAt(current => `${date ?? ""}T${current.split("T")[1] ?? ""}`)} />
+          </KoochField>
+          <KoochField label="زمان پرداخت" required error={paymentErrors.paidAt}>
+            <KoochInput type="time" step="any" value={paymentPaidAt.split("T")[1] ?? ""}
+              onChange={event => setPaymentPaidAt(current => `${current.split("T")[0]}T${event.target.value}`)} />
+          </KoochField>
+        </fieldset>
         <KoochField label="توضیحات">
           <KoochTextarea value={paymentNote} rows={3} maxLength={2000} disabled={paying}
             onChange={event => setPaymentNote(event.target.value)} />

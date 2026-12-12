@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { formatCalendarInput } from "@/lib/date-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => vi.fn());
@@ -44,6 +45,32 @@ beforeEach(() => {
 });
 
 describe("Admin settlements", () => {
+  it("preserves local initialization, sub-minute precision and guards dirty payment dates", async () => {
+    render(<Page />);
+    fireEvent.click(await screen.findByRole("button", { name: "ثبت تسویه" }));
+    const dialog = await screen.findByRole("dialog", { name: "ثبت پرداخت تسویه" });
+    const date = within(dialog).getByRole("textbox", { name: /تاریخ پرداخت/ }) as HTMLInputElement;
+    const time = within(dialog).getByLabelText(/زمان پرداخت/) as HTMLInputElement;
+    const now = new Date();
+    const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    expect(date.value).toBe(formatCalendarInput(localDate, "jalali"));
+    expect(time.value).toBe(`${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
+    fireEvent.change(time, { target: { value: "00:15:12.345" } });
+    fireEvent.change(date, { target: { value: formatCalendarInput("2026-01-01", "jalali") } });
+    fireEvent.keyDown(date, { key: "Enter" });
+    fireEvent.blur(date);
+    expect(time.value).toBe("00:15:12.345");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /شماره پیگیری/ }), { target: { value: "P-123" } });
+    fireEvent.change(date, { target: { value: "۱۴۰۴/۱۰/" } });
+    fireEvent.submit(dialog.querySelector("form")!);
+    expect(mutations()).toHaveLength(0);
+    expect(date.validationMessage).not.toBe("");
+    fireEvent.keyDown(date, { key: "Escape" });
+    expect(date.value).toBe(formatCalendarInput("2026-01-01", "jalali"));
+    fireEvent.submit(dialog.querySelector("form")!);
+    await waitFor(() => expect(mutations()).toHaveLength(1));
+    expect(JSON.parse(mutations()[0][1].body).paidAtUtc).toBe(new Date("2026-01-01T00:15:12.345").toISOString());
+  });
   it("offers a receipt only when the server marks a paid settlement as historically complete", async () => {
     api.mockImplementation(async (path: string) => {
       if (path.includes("/properties?")) return paged([]);
@@ -297,7 +324,10 @@ describe("Admin settlements", () => {
     expect(mutations()).toHaveLength(0);
     fireEvent.change(within(dialog).getByRole("combobox", { name: /روش پرداخت/ }), { target: { value: "CardToCard" } });
     fireEvent.change(reference, { target: { value: "  0087453219  " } });
-    fireEvent.change(within(dialog).getByLabelText(/زمان پرداخت/), { target: { value: "2026-09-27T14:35" } });
+    const date = within(dialog).getByRole("textbox", { name: /تاریخ پرداخت/ });
+    fireEvent.change(date, { target: { value: formatCalendarInput("2026-09-27", "jalali") } });
+    fireEvent.keyDown(date, { key: "Enter" });
+    fireEvent.change(within(dialog).getByLabelText(/زمان پرداخت/), { target: { value: "14:35" } });
     fireEvent.change(within(dialog).getByRole("textbox", { name: "توضیحات" }), { target: { value: "  تأیید انتقال  " } });
     fireEvent.click(within(dialog).getByRole("button", { name: "ثبت تسویه" }));
     await waitFor(() => expect(mutations()).toHaveLength(1));

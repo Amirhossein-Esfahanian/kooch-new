@@ -8,6 +8,8 @@ import { KoochBadge } from "@/components/KoochBadge";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochDialog } from "@/components/KoochDialog";
+import { KoochDatePicker } from "@/components/KoochDatePicker";
+import { financialDateOptions } from "@/lib/financial-date-options";
 import { KoochField, KoochInput, KoochSelect, KoochTextarea } from "@/components/KoochFormControls";
 import { KoochPageHeader } from "@/components/KoochPageHeader";
 import { KoochTable, KoochTableBody, KoochTableCell, KoochTableEmpty, KoochTableHead, KoochTableHeader, KoochTableRow } from "@/components/KoochTable";
@@ -367,20 +369,30 @@ function WithdrawalManagement() {
         {step === "detail" && detail?.status === "Approved" && <KoochButton onClick={openPaidForm}>ثبت پرداخت</KoochButton>}
         {step === "approve" && <KoochButton loading={busy} onClick={() => void mutate("approve")}>تأیید درخواست</KoochButton>}
         {step === "reject" && <KoochButton variant="destructive" loading={busy} onClick={() => void mutate("reject")}>رد درخواست</KoochButton>}
-        {step === "paidForm" && <KoochButton onClick={reviewPaidForm}>بررسی نهایی</KoochButton>}
+        {step === "paidForm" && <KoochButton type="submit" form="withdrawal-payment-form">بررسی نهایی</KoochButton>}
         {step === "paidConfirm" && <KoochButton loading={busy} onClick={confirmPaid}>ثبت نهایی پرداخت</KoochButton>}
       </div>}>
       {detailLoading ? <p>در حال بارگذاری جزئیات…</p> : !detail ? <p role="alert">{detailError || "جزئیات در دسترس نیست."}</p> : <div className="space-y-4">
         {details}
         {step === "approve" && <p className="rounded-lg border border-border bg-muted p-3 text-sm">با تأیید این درخواست، وجه همچنان رزرو می‌ماند و هنوز پرداختی ثبت نمی‌شود.</p>}
         {step === "reject" && <p className="rounded-lg border border-border bg-muted p-3 text-sm">درخواست رد می‌شود و وجه رزروشده مطابق قوانین انقضای کیف پول آزاد می‌شود. هیچ برداشت یا پرداختی ثبت نمی‌شود.</p>}
-        {step === "paidForm" && <div className="grid gap-3">
+        {step === "paidForm" && <form id="withdrawal-payment-form" className="grid gap-3" onSubmit={event => { event.preventDefault(); reviewPaidForm(); }}>
           <KoochField label="روش پرداخت" required error={formError && !payoutMethod ? "روش پرداخت را انتخاب کنید." : undefined}><KoochSelect value={payoutMethod} onChange={event => setPayoutMethod(event.target.value as PayoutMethod | "")}><option value="">انتخاب کنید</option>{methods.map(method => <option key={method} value={method}>{methodLabels[method]}</option>)}</KoochSelect></KoochField>
           <KoochField label="شماره/مرجع پرداخت" required error={formError && !referenceNumber.trim() ? "مرجع پرداخت را وارد کنید." : undefined}><KoochInput value={referenceNumber} maxLength={200} onChange={event => setReferenceNumber(event.target.value)} /></KoochField>
-          <KoochField label="زمان واقعی پرداخت" required error={formError && (!paidAtLocal || Number.isNaN(new Date(paidAtLocal).getTime())) ? "زمان معتبر پرداخت را وارد کنید." : undefined}><KoochInput type="datetime-local" value={paidAtLocal} onChange={event => setPaidAtLocal(event.target.value)} /></KoochField>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <KoochField label="تاریخ واقعی پرداخت" required>
+              <KoochDatePicker mode="single" {...financialDateOptions} label={null} size="compact"
+                value={paidAtLocal.split("T")[0] || null}
+                onChange={date => setPaidAtLocal(current => `${date ?? ""}T${current.split("T")[1] ?? ""}`)} />
+            </KoochField>
+            <KoochField label="زمان واقعی پرداخت" required error={formError && (!paidAtLocal || Number.isNaN(new Date(paidAtLocal).getTime())) ? "زمان معتبر پرداخت را وارد کنید." : undefined}>
+              <KoochInput type="time" step="any" value={paidAtLocal.split("T")[1] ?? ""}
+                onChange={event => setPaidAtLocal(current => `${current.split("T")[0]}T${event.target.value}`)} />
+            </KoochField>
+          </div>
           <KoochField label="یادداشت پرداخت" error={formError && note.trim().length > 2000 ? "یادداشت نباید بیش از ۲۰۰۰ نویسه باشد." : undefined}><KoochTextarea value={note} maxLength={2000} onChange={event => setNote(event.target.value)} /></KoochField>
           {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
-        </div>}
+        </form>}
         {step === "paidConfirm" && <div className="space-y-2 rounded-lg border border-border bg-muted p-3 text-sm">
           <p>مبلغ پرداختی: {formatCurrency(detail.amount, { showCurrency: false })} <span>{currencyLabel}</span></p>
           <p>روش پرداخت: {payoutMethod && methodLabels[payoutMethod]}</p>

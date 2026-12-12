@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-12 (6F-16J4B).
+Status: maintained component contract. Updated: 2026-12-12 (6F-16J5).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -309,7 +309,9 @@ Paths are under `frontend/`. Counts exclude implementation wrappers and the gate
 | `components/guests/GuestManagement.tsx` | Optional editing birth date: same shared `guest-birth-date.tsx` preset as creation (6F-16J1). Saved ISO values, including historical dates outside navigation bounds, remain unchanged until edited. Manual dirty/invalid text blocks stale form submission through the existing picker contract |
 | `components/reservations/AdminReservationsWorkspace.tsx` | Six separate compact single filters using dateFilterOptions (16J2); draft-only until Apply. Existing check-in/out/creation query fields, pagination reset and other filters retained; no new bounds |
 | `app/owner/properties/[id]/reservations/page.tsx` | Two separate single check-in filters replace native dates (16J2). Standard sizing; draft-only until Apply; property-scoped query, other filters and pagination/reset unchanged; no new bounds |
-| `components/reservations/ReservationDetailsDialog.tsx` | Refund date migrated to dialog portal in 16B; manual receipt already uses dialog portal; compact/immediate; separate time fields |
+| `components/reservations/ReservationDetailsDialog.tsx` | Refund/manual receipt single dates use financialDateOptions (16J5), compact/immediate/dialog-aware; existing separate time controls and timestamp contracts retained |
+| `app/admin/wallet/withdrawals/page.tsx` | Payment timestamp: separate single date (financialDateOptions) and standard time input; both required, existing local-minute initialization and local → UTC conversion. Existing final review retained |
+| `app/admin/settlements/page.tsx` | Payment timestamp: separate single date (financialDateOptions) and standard time input; both required, existing local-minute initialization and local → UTC conversion |
 | `components/tasks/AdminTaskCreateDialog.tsx` | Optional compact single date/dialog portal; inline month/year, manual entry, clear/calendar icon, metadata enabled (16J4). Explicit confirmation and occasion defaults retained. Built-in clear resets both date and time through existing callback; local date/time → UTC unchanged |
 | `components/promotions/PromotionWorkspace.tsx` | Admin/Owner range, autoCommit, modal, labels above. campaignDateOptions (16J4), independentEndpoints, inclusive duration; same-day campaigns retained. Manual validity checked before leaving the date step |
 | `components/pricing/PricingBulkEditDialog.tsx` | Owner/Admin fallback range, dialog portal, past disabled/min local today, explicit confirm. independentEndpoints, same-day/inclusive UI (16J4B); manual/clear/panel off, holidays unchanged. Counts both boundaries and weekday-matching days; converts end once to the existing exclusive callback contract |
@@ -319,7 +321,7 @@ Paths are under `frontend/`. Counts exclude implementation wrappers and the gate
 
 There are 12 application consumer files / 21 JSX sites at the 16R baseline. `components/dev/DatePickerTestSurface.tsx` has five examples; `app/dev/date-picker-test/page.tsx` returns notFound in production. It can still load holiday metadata outside production.
 
-Native datetime-local: Admin withdrawals and settlements. Native time controls remain in checkout, property forms/wizard, tasks and receipt/refund forms; the shared picker does not support time. CalendarRangeGridEditor, RoomPricingMatrixEditor, RoomPricingCalendar, OwnerPricingGrid/OwnerInventoryGrid and PublicRoomTypeCalendarDialog are specialized inventory/pricing grids, not interchangeable form pickers.
+Native time controls remain in checkout, property forms/wizard, tasks and financial forms; the shared picker does not support time. Admin withdrawal/settlement datetime-local inputs were replaced by coordinated date/time fields in 16J5. CalendarRangeGridEditor, RoomPricingMatrixEditor, RoomPricingCalendar, OwnerPricingGrid/OwnerInventoryGrid and PublicRoomTypeCalendarDialog are specialized inventory/pricing grids, not interchangeable form pickers.
 
 ## Known limitations and compatibility boundaries
 
@@ -527,6 +529,25 @@ The existing integration contract is preserved: `PricingBulkEditPayload.endDate`
 Changelog: 6F-16J4B — complete inclusive UI validation/counting, weekday-aware count preview, one-time exclusive integration boundary conversion, and regression coverage for same-day through year/leap-month boundaries.
 
 Verification (2026-12-12): 12 focused cases passed, zero failed. Eight new inclusive bulk cases plus two existing real-picker bulk integration cases passed (two unrelated campaign cases skipped); two existing bulk amount/words regressions passed (two unrelated cases skipped). Coverage includes one-day/multi-day selection, month/year and leap-day boundaries, weekday counts matching expanded submitted dates, reversed/past rejection, explicit selection and suspicious-price confirmation without double conversion. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` exited 0. Existing Browserslist age and LF/CRLF notices remain. These are unit/simulated DOM and callback-contract tests, not live HTTP/browser verification. No full build or backend tests ran.
+
+## Financial date/time controls (6F-16J5)
+
+`lib/financial-date-options.ts` reuses dateFilterOptions with `clearable=false` and `portal="dialog"`: inline month/year, manual input, standard calendar icon, immediate selection; holiday loading/highlighting/occasions disabled. These options apply only to the four financial forms listed above. No new min/max dates, year limits or timezone policy are introduced. Existing refund submit-time rejection of future timestamps is retained; it is not replaced with a new picker-only restriction.
+
+| Form | Initialization / required state | Unchanged payload contract |
+| --- | --- | --- |
+| Admin withdrawal paid form | Current browser-local date/time at opening, truncated to minutes as before; date and time required | Compose existing local string, then `new Date(paidAtLocal).toISOString()` once as paidAtUtc. Existing final confirmation remains mandatory |
+| Admin settlement paid form | Current browser-local date/time at opening, minute precision as before; date and time required | `new Date(paymentPaidAt).toISOString()` once as paidAtUtc; existing method/reference/note and endpoint unchanged |
+| Reservation refund | Local today and local HH:mm, required | Existing `${refundDate}T${refundTime}:00` composition, then toISOString() as refundedAt. Existing future check, idempotency key rotation/retry and execution validation unchanged |
+| Reservation manual receipt | Local today, required; time initially empty and optional | paymentDate remains Gregorian ISO date; paymentTime remains the separate entered string or null. No UTC conversion is introduced |
+
+Withdrawal and settlement continue storing their composed local string. Date changes replace only its date segment; time changes replace only its time segment. Standard time inputs use step="any" so supported seconds/fractions are not truncated during editing; existing minute-only initialization is not changed. Receipt/refund time controls retain their original precision/behavior. This is browser-local interpretation, **not** a new Tehran-wide financial policy.
+
+All date controls reuse manual-input custom validity and capture-phase form submission protection. Withdrawal's formerly button-only review area now uses a form and its existing review button submits that form, so dirty/incomplete/uncommitted date text cannot move into final review with a previous timestamp. Failed validation retains text, date/time and all financial fields. Settlement's noValidate form remains protected by the shared capture guard; refund and receipt keep their existing forms and validators. Amounts, authorization, financial actions and confirmation logic are not changed.
+
+Changelog: 6F-16J5 — shared financial date preset; withdrawal/settlement coordinated date and time controls; receipt/refund preset adoption; withdrawal review wired through existing form-validity protection. No new DateTimePicker or backend changes.
+
+Verification (2026-12-12): 25 unique focused cases ultimately passed. Final targeted receipt/refund/withdrawal/settlement regression run: 20 passed, 94 unrelated cases filtered out. Explicit Asia/Tehran timezone run: five new initialization, date/time preservation, sub-minute precision, stale-input and UTC/date-boundary cases passed, 36 unrelated cases filtered out. The subprocess timezone was restored and no application configuration changed. An old receipt popup test initially failed because it assumed native Popover attributes and placement inside dialog content; it now verifies the actual dialog-owned overlay (including fallback), viewport flip/clamp, dismissal and asynchronous focus return without weakening those assertions. One new receipt test's optional-time label expectation was corrected. TypeScript (`npm run typecheck -- --incremental false`) and git diff --check exited 0. Existing Browserslist age and LF/CRLF notices remain. All results are simulated DOM; actual browser/mobile RTL, native time precision/editor behavior, themes and assistive technology remain unverified. No backend validation audit or backend tests ran; no new backend gap is asserted from these frontend checks.
 
 ## Keyboard navigation and focus (6F-16I)
 

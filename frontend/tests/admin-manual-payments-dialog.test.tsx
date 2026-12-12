@@ -82,33 +82,34 @@ describe("Admin manual payment reservation UI", () => {
 
   it("floats the payment calendar within dialog focus scope, flips upward and clamps horizontal position", async () => {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      return this.hasAttribute("popover")
+      return this.hasAttribute("data-single-density")
         ? { top: 0, right: 300, bottom: 320, left: 0, width: 300, height: 320 } as DOMRect
         : { top: window.innerHeight - 80, right: 220, bottom: window.innerHeight - 40, left: 20, width: 200, height: 40 } as DOMRect;
     });
     renderDialog({ onCreateManualPayment: vi.fn() });
     fireEvent.click(await screen.findByRole("button", { name: "ثبت پرداخت دستی" }));
     const dialog = await screen.findByRole("dialog", { name: "ثبت پرداخت دستی" });
-    const trigger = within(dialog).getByText("تاریخ پرداخت").closest("div")!.querySelector("button")!;
+    const trigger = within(dialog).getByRole("button", { name: /^تاریخ پرداخت/ });
     fireEvent.click(trigger);
-    const popup = dialog.querySelector<HTMLElement>('[popover="manual"]')!;
-    expect(popup).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('[data-single-density]')).toBeTruthy());
+    const popup = document.querySelector<HTMLElement>('[data-single-density]')!;
+    expect(dialog.closest('[data-slot="dialog-root"]')?.querySelector('[data-slot="dialog-overlays"]')?.contains(popup)).toBe(true);
     await waitFor(() => expect(popup.style.visibility).toBe("visible"));
     expect(popup.style.left).toBe("16px");
     expect(Number.parseFloat(popup.style.top)).toBeLessThan(window.innerHeight - 80);
     expect(popup.className).toContain("fixed");
     expect(popup.getAttribute("dir")).toBe("rtl");
     fireEvent.keyDown(popup, { key: "Escape" });
-    expect(dialog.querySelector('[popover="manual"]')).toBeNull();
+    expect(document.querySelector('[data-single-density]')).toBeNull();
     expect(screen.getByRole("dialog", { name: "ثبت پرداخت دستی" })).toBeTruthy();
-    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
     fireEvent.click(trigger);
     fireEvent.pointerDown(within(dialog).getByLabelText(/^مبلغ/));
-    expect(dialog.querySelector('[popover="manual"]')).toBeNull();
+    expect(document.querySelector('[data-single-density]')).toBeNull();
     fireEvent.click(trigger);
-    const day = dialog.querySelector<HTMLButtonElement>('button[data-calendar-date]:not([disabled])')!;
+    const day = document.querySelector<HTMLButtonElement>('button[data-calendar-date]:not([disabled])')!;
     fireEvent.click(day);
-    expect(dialog.querySelector('[popover="manual"]')).toBeNull();
+    expect(document.querySelector('[data-single-density]')).toBeNull();
   });
 
   it("does not show create for an ineligible reservation", async () => {
