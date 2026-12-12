@@ -11,9 +11,10 @@ import { KoochAmountInWords } from "@/components/KoochAmountInWords";
 import { KoochWeekdaySelector } from "@/components/KoochWeekdaySelector";
 import {
   formatLocalIsoDate,
-  getExclusiveRangeLength,
+  addLocalDays,
+  parseLocalIsoDate,
+  getCheckInCheckoutDates,
   isBeforeLocalIsoDate,
-  isSameOrAfterLocalIsoDate,
 } from "@/lib/date-utils";
 import { defaultCurrencyLabel } from "@/lib/currency";
 import { numberToPersianWords } from "@/lib/number-to-persian-words";
@@ -44,6 +45,7 @@ export type PricingBulkRoomPrice = {
 
 export type PricingBulkEditPayload = {
   startDate: string;
+  /** Exclusive boundary expected by the existing bulk-pricing integration. */
   endDate: string;
   weekdays: PricingBulkWeekday[];
   roomPrices: PricingBulkRoomPrice[];
@@ -208,9 +210,6 @@ function fallbackDateFields({
   onStartDateChange,
   onEndDateChange,
 }: PricingBulkDateRangeRenderProps) {
-  const selectedNights = getExclusiveRangeLength(startDate, endDate);
-  const selectedNightsLabel = selectedNights.toLocaleString("fa-IR");
-
   return (
     <div className="grid gap-2 text-sm font-bold text-foreground">
       <span>
@@ -236,15 +235,15 @@ function fallbackDateFields({
             onEndDateChange(value.endDate ?? "");
           }}
           labels={{
-            start: "ورود",
-            end: "خروج",
+            start: "از تاریخ",
+            end: "تا تاریخ",
             rangeTitle: "انتخاب بازه قیمت‌گذاری",
             today: "برو به امروز",
             gregorian: "تقویم میلادی",
             jalali: "تقویم شمسی",
           }}
-          placeholderStart="تاریخ ورود"
-          placeholderEnd="تاریخ خروج"
+          placeholderStart="تاریخ شروع"
+          placeholderEnd="تاریخ پایان"
           confirmText="تایید بازه"
           cancelText="انصراف"
           calendarType="jalali"
@@ -256,11 +255,6 @@ function fallbackDateFields({
         />
       </div>
 
-      {startDate && endDate && selectedNights > 0 && (
-        <p className="text-xs font-medium text-muted-foreground">
-          {selectedNightsLabel} شب انتخاب شده است. تاریخ خروج محاسبه نمی‌شود.
-        </p>
-      )}
     </div>
   );
 }
@@ -303,6 +297,12 @@ export function PricingBulkEditDialog({
   const [pendingPayload, setPendingPayload] =
     useState<PricingBulkEditPayload | null>(null);
   const [outlierMessages, setOutlierMessages] = useState<string[]>([]);
+  const endDateExclusive = endDate
+    ? formatLocalIsoDate(addLocalDays(parseLocalIsoDate(endDate), 1))
+    : "";
+  const selectedDates = getCheckInCheckoutDates(startDate, endDateExclusive);
+  const applicableDates = selectedDates.filter(date =>
+    selectedWeekdays.includes(weekdayOptions[(parseLocalIsoDate(date).getDay() + 1) % 7].value));
 
   useEffect(() => {
     setMounted(true);
@@ -474,10 +474,10 @@ export function PricingBulkEditDialog({
   }
 
   function validate() {
-    if (!startDate) return "تاریخ ورود را انتخاب کنید.";
-    if (!endDate) return "تاریخ خروج را انتخاب کنید.";
-    if (isSameOrAfterLocalIsoDate(startDate, endDate)) {
-      return "تاریخ خروج باید بعد از تاریخ ورود باشد.";
+    if (!startDate) return "تاریخ شروع را انتخاب کنید.";
+    if (!endDate) return "تاریخ پایان را انتخاب کنید.";
+    if (isBeforeLocalIsoDate(endDate, startDate)) {
+      return "تاریخ پایان نباید پیش از تاریخ شروع باشد.";
     }
     const today = formatLocalIsoDate(new Date());
     if (isBeforeLocalIsoDate(startDate, today)) {
@@ -511,7 +511,7 @@ export function PricingBulkEditDialog({
 
     const payload: PricingBulkEditPayload = {
       startDate,
-      endDate,
+      endDate: endDateExclusive,
       weekdays: selectedWeekdays,
       roomPrices: selectedRooms.map((room) => ({
         roomId: room.id,
@@ -617,6 +617,11 @@ export function PricingBulkEditDialog({
               required
               value={selectedWeekdays}
             />
+            {startDate && endDate && !isBeforeLocalIsoDate(endDate, startDate) && (
+              <p aria-label="روزهای قابل اعمال" className="text-xs font-medium text-muted-foreground">
+                {toPersianNumber(applicableDates.length)} روز از {toPersianNumber(selectedDates.length)} روز بازه مطابق روزهای هفته انتخاب‌شده است؛ هر دو تاریخ شروع و پایان محاسبه می‌شوند.
+              </p>
+            )}
           </div>
 
           {selectedRooms.length > 0 && (

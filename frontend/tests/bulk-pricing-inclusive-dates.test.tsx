@@ -1,0 +1,68 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { PricingBulkEditDialog, type PricingBulkEditPayload } from "@/components/pricing/PricingBulkEditDialog";
+import { getCheckInCheckoutDates, parseLocalIsoDate } from "@/lib/date-utils";
+vi.mock("@/hooks/useHolidayCalendarMonths", () => ({ useHolidayCalendarMonths: () => ({ holidayByDate: new Map() }) }));
+
+async function open(start: string, end: string) {
+  const submit = vi.fn();
+  render(<PricingBulkEditDialog open rooms={[{ id: 1, label: "دبل", basePrice: 1000 }]} initialSelectedRoomIds={[1]}
+    initialStartDate={start} initialEndDate={end} onOpenChange={vi.fn()} onSubmit={submit} />);
+  await screen.findByRole("textbox", { name: "اتاق دبل" });
+  return submit;
+}
+// Match the existing integration: expand exclusive boundaries, then select weekdays.
+function submittedDays(payload: PricingBulkEditPayload) {
+  const names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+  return getCheckInCheckoutDates(payload.startDate, payload.endDate)
+    .filter(date => payload.weekdays.includes(names[parseLocalIsoDate(date).getDay()]));
+}
+it.each([
+  ["2030-08-24", "2030-08-24", "2030-08-25", ["2030-08-24"]],
+  ["2030-08-24", "2030-08-26", "2030-08-27", ["2030-08-24", "2030-08-25", "2030-08-26"]],
+  ["2030-12-31", "2031-01-01", "2031-01-02", ["2030-12-31", "2031-01-01"]],
+  ["2032-02-28", "2032-03-01", "2032-03-02", ["2032-02-28", "2032-02-29", "2032-03-01"]],
+] as const)("previews and submits both inclusive boundaries %s to %s", async (start, end, exclusive, days) => {
+  const submit = await open(start, end);
+  const count = days.length.toLocaleString("fa-IR");
+  expect(screen.getByLabelText("روزهای قابل اعمال").textContent).toContain(`${count} روز از ${count} روز`);
+  fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  const payload = submit.mock.calls[0][0] as PricingBulkEditPayload;
+  expect(payload).toMatchObject({ startDate: start, endDate: exclusive, roomPrices: [{ roomId: 1, roomLabel: "دبل", basePrice: 1000 }] });
+  expect(submittedDays(payload)).toEqual(days);
+});
+it("keeps weekday filtering consistent between the count and existing exclusive callback", async () => {
+  const submit = await open("2030-08-24", "2030-08-26");
+  const group = screen.getByRole("group", { name: /روزهای هفته/ });
+  fireEvent.click(within(group).getByRole("button", { name: "حذف همه" }));
+  fireEvent.click(within(group).getByRole("checkbox", { name: "شنبه‌ها" }));
+  expect(screen.getByLabelText("روزهای قابل اعمال").textContent).toContain("۱ روز از ۳ روز");
+  fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit.mock.calls[0][0].weekdays).toEqual(["Saturday"]);
+  expect(submittedDays(submit.mock.calls[0][0])).toEqual(["2030-08-24"]);
+});
+it("rejects reversed dates without submitting", async () => {
+  const submit = await open("2030-08-26", "2030-08-24");
+  fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
+  expect(screen.getByText("تاریخ پایان نباید پیش از تاریخ شروع باشد.")).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText("روزهای قابل اعمال")).toBeNull();
+});
+it("preserves past-date restrictions", async () => {
+  const submit = await open("2000-01-01", "2000-01-01");
+  fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
+  expect(screen.getByText("امکان تغییر قیمت روزهای گذشته وجود ندارد.")).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+});
+it("converts the end only once through suspicious-price confirmation", async () => {
+  const submit = await open("2030-12-31", "2030-12-31");
+  fireEvent.change(screen.getByRole("textbox", { name: "اتاق دبل" }), { target: { value: "5000" } });
+  fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "بله، ثبت شود" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit.mock.calls[0][0]).toMatchObject({ startDate: "2030-12-31", endDate: "2031-01-01" });
+  expect(submittedDays(submit.mock.calls[0][0])).toEqual(["2030-12-31"]);
+});

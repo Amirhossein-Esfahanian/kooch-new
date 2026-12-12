@@ -57,9 +57,10 @@ it("protects welcome-gift submission from incomplete dates and preserves its ISO
   expect(body).toMatchObject({ startDate: "2030-03-21", endDate: campaign.endDate, amount: 1000, title: campaign.title });
 });
 it.each([false, true])("bulk fallback keeps explicit confirmation and independent endpoints (same day=%s)", async sameDay => {
+  const submit = vi.fn();
   render(<PricingBulkEditDialog open rooms={[{ id: 1, label: "دبل", basePrice: 1000 }]} initialSelectedRoomIds={[1]}
-    initialStartDate="2030-08-24" initialEndDate="2030-08-26" onOpenChange={vi.fn()} onSubmit={vi.fn()} />);
-  const end = await screen.findByRole("button", { name: /خروج:/ });
+    initialStartDate="2030-08-24" initialEndDate="2030-08-26" onOpenChange={vi.fn()} onSubmit={submit} />);
+  const end = await screen.findByRole("button", { name: /تا تاریخ:/ });
   fireEvent.click(end);
   const selected = sameDay ? "2030-08-24" : "2030-08-25";
   fireEvent.click(day(selected));
@@ -69,6 +70,7 @@ it.each([false, true])("bulk fallback keeps explicit confirmation and independen
   expect(end.textContent).toContain(formatCalendarInput(selected, "jalali"));
   if (sameDay) {
     fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
-    expect(await screen.findByText("تاریخ خروج باید بعد از تاریخ ورود باشد.")).toBeTruthy();
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0][0]).toMatchObject({ startDate: "2030-08-24", endDate: "2030-08-25" });
   }
 });
