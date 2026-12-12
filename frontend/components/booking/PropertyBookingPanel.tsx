@@ -10,6 +10,7 @@ import {
 import { KoochAlert } from "@/components/KoochAlert";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochCompactDateRangePicker } from "@/components/KoochCompactDateRangePicker";
+import { reservationDateOptions } from "@/lib/reservation-date-options";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import {
   BookingCartMobileActionBar,
@@ -677,6 +678,7 @@ function PropertyBookingPanelContent({
             <div className={entryKind === "book" ? "grid min-w-0 gap-1.5 sm:col-span-2 lg:col-span-1" : "col-span-2 grid min-w-0 gap-1.5 text-sm font-bold text-foreground sm:col-span-1"}>
               {/* <span>تاریخ اقامت</span> */}
               <KoochCompactDateRangePicker
+                {...reservationDateOptions}
                 combinedField={entryKind !== "book"}
                 calendarType="jalali"
                 daySpacing="compact"

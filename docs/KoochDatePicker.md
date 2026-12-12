@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-12 (6F-16J2).
+Status: maintained component contract. Updated: 2026-12-12 (6F-16J3).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -302,9 +302,9 @@ Paths are under `frontend/`. Counts exclude implementation wrappers and the gate
 
 | File | Purpose / configured behavior |
 | --- | --- |
-| `components/AccommodationSearchBox.tsx` | Home/results; Compact, Jalali, disablePastDates; density varies by search variant |
-| `components/booking/PropertyBookingPanel.tsx` | Marketplace/Direct; Compact, past disabled, compact spacing; Direct book entry uses separate fields |
-| `components/reservations/ManualReservationDialog.tsx` | Stay range, shared modal, min today on create, explicit confirm; wizard combined labels |
+| `components/AccommodationSearchBox.tsx` | Home/results; Compact, Jalali, disablePastDates; density varies by search variant. reservationDateOptions (16J3), immediate valid-range commit |
+| `components/booking/PropertyBookingPanel.tsx` | Marketplace/Direct; Compact, past disabled, compact spacing; Direct book entry uses separate fields. reservationDateOptions (16J3), immediate valid-range commit |
+| `components/reservations/ManualReservationDialog.tsx` | Stay range, shared modal, min browser-local today on create, existing edit constraints; explicit confirm and wizard combined labels. reservationDateOptions (16J3) |
 | `components/guests/GuestCreateDialog.tsx` | Birth date, manualInput=true, immediate commit, inline panel, past=90/future=0, max Tehran today, existing icon/dialog portal; clearable=true and all three holiday options=false; server validation unchanged |
 | `components/guests/GuestManagement.tsx` | Optional editing birth date: same shared `guest-birth-date.tsx` preset as creation (6F-16J1). Saved ISO values, including historical dates outside navigation bounds, remain unchanged until edited. Manual dirty/invalid text blocks stale form submission through the existing picker contract |
 | `components/reservations/AdminReservationsWorkspace.tsx` | Six separate compact single filters using dateFilterOptions (16J2); draft-only until Apply. Existing check-in/out/creation query fields, pagination reset and other filters retained; no new bounds |
@@ -491,6 +491,20 @@ Reservation lists and reports keep separate single fields and existing Apply for
 Changelog: 6F-16J2 — adopt the shared opt-in filter preset across Admin reservations, Owner property reservations, Admin reports and activity history; native Owner date fields removed. Booking/transaction/campaign consumers and picker defaults remain unchanged.
 
 Verification (2026-12-12): six new integration cases with real pickers passed in sequential runs, covering all four consumers, localized manual entry, invalid/stale submission guards, clearing, historical dates, report bounds, property scope, unchanged ISO/Tehran query boundaries and Enter+blur request counts. The three existing focused reservation-filter/report/activity test files passed all 41 cases. TypeScript (`npm run typecheck -- --incremental false`) exited 0. Existing Browserslist age and LF/CRLF notices remain unchanged; no full build or backend tests ran. Tests use simulated DOM; actual browser RTL/mobile/theme/portal rendering and assistive technology remain unverified.
+
+## Reservation range adoption (6F-16J3)
+
+`lib/reservation-date-options.ts` supplies the three reservation consumers above with `showMonthYearSelectors=false`, `manualInput=false`, `clearable=false`, `independentEndpoints=true`, `allowSameDay=false`, `minRangeLength=1`, `rangeDurationMode="exclusive"`, `validateInteriorDates=false`, `visibleMonthCount="auto"`. Holiday loading/highlighting/occasion settings are not overridden: public Compact continues its existing occasions=false behavior; Admin keeps its existing presentation. No new min/max date, year restriction or booking horizon is introduced. Existing browser-local today and Gregorian ISO contracts remain unchanged.
+
+Public Compact selection commits immediately only when both dates form a valid range. Admin modal requires its existing explicit confirmation. Editing checkout retains check-in; editing check-in retains a valid checkout, otherwise clears only the draft checkout and requires a new one. Incomplete/invalid drafts emit no onChange and therefore do not trigger availability or pricing through changed criteria. Cancel/dismiss retains the committed stay. A complete valid retained range can auto-commit on the first edited endpoint; this is intentional independent editing.
+
+Combined-trigger compatibility fix: in independent mode, clicking the existing checkout segment opens checkout editing instead of always restarting at check-in. With focus on the combined button, RTL ArrowLeft opens checkout and ArrowRight opens check-in; Enter/Space keeps the existing check-in entry. No nested interactive elements, new controls or visual layout changes are introduced. Separate Direct fields retain their existing trigger behavior. Non-independent shared consumers are unchanged.
+
+Checkout is exclusive for stay duration: arrival on one day and departure the next is one night. The last occupied night is the day before checkout. No interior disabled-day scan is enabled. None of these three consumers passes nightly availability through disabledDates; server availability/pricing stays authoritative. **Limitation:** the shared disabledDates array/predicate disables either calendar endpoint, including checkout; it cannot represent a stay-night-only restriction or different check-in/check-out rules. Do not feed nightly sold-out dates into it without a separate approved endpoint-aware contract. No such restriction or inventory policy was added here.
+
+Changelog: 6F-16J3 — opt-in reservation selection policy at the three existing consumers, preserving public immediate/Admin explicit confirmation, existing holidays, responsive month count and search/state/request infrastructure; combined endpoint routing corrected only for independent editing.
+
+Verification (2026-12-12): 32 focused cases passed sequentially: 22 across reservation-date-configuration, homepage-search and real Admin stay-control integration; seven selected public-property-booking regressions for Direct/Marketplace controls, criteria transfer, request deduplication, incomplete contexts and stale availability/quote responses; three selected Admin manual-booking regressions for guest/room state preservation and stale response/re-evaluation. New policy tests cover combined/separate independent endpoints, invalidated checkout, same-day rejection/one-night minimum, checkout-exclusive semantics, explicit confirmation and button-only contracts. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` exited 0. Existing Browserslist age and LF/CRLF notices remain. These are unit/simulated DOM checks, not real browser/mobile/theme or screen-reader verification. No backend tests, full build, API or inventory changes occurred.
 
 ## Keyboard navigation and focus (6F-16I)
 

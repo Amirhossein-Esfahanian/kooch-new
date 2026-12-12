@@ -5,6 +5,7 @@ import { getPublicSearchDateError } from "@/lib/public-search-dates";
 import { useRouter } from "next/navigation";
 import { GuestSelector, GuestSelectorValue } from "@/components/GuestSelector";
 import { KoochCompactDateRangePicker } from "@/components/KoochCompactDateRangePicker";
+import { reservationDateOptions } from "@/lib/reservation-date-options";
 import { KoochSvgIcon } from "@/components/KoochSvgIcon";
 
 export type AccommodationSearchValues = {
@@ -311,6 +312,7 @@ export function AccommodationSearchBox({
       aria-describedby={dateError ? dateErrorId : undefined}
     >
       <KoochCompactDateRangePicker
+      {...reservationDateOptions}
       calendarType="jalali"
       disablePastDates
       fieldSize={variant === "band" ? "compact" : "standard"}

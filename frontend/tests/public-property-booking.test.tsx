@@ -58,6 +58,10 @@ vi.mock("@/components/KoochCompactDateRangePicker", () => ({
     daySpacing,
     disablePastDates,
     fieldSize,
+    independentEndpoints,
+    allowSameDay,
+    minRangeLength,
+    rangeDurationMode,
     onChange,
     value,
   }: {
@@ -65,6 +69,10 @@ vi.mock("@/components/KoochCompactDateRangePicker", () => ({
     daySpacing: string;
     disablePastDates: boolean;
     fieldSize: string;
+    independentEndpoints?: boolean;
+    allowSameDay?: boolean;
+    minRangeLength?: number;
+    rangeDurationMode?: string;
     onChange: (value: {
       startDate: string | null;
       endDate: string | null;
@@ -76,6 +84,7 @@ vi.mock("@/components/KoochCompactDateRangePicker", () => ({
       data-day-spacing={daySpacing}
       data-disable-past-dates={String(disablePastDates)}
       data-field-size={fieldSize}
+      data-stay-rules={JSON.stringify({ independentEndpoints, allowSameDay, minRangeLength, rangeDurationMode })}
       data-testid="booking-date-picker"
     >
       انتخاب تاریخ اقامت
@@ -473,6 +482,9 @@ describe("public property booking integration", () => {
   it("reuses the real single-room booking controls from the branded landing without adding the preview", async () => {
     render(<PropertyBookingLanding />);
     const card = await screen.findByTestId("room-type-card-10");
+    expect(JSON.parse(screen.getByTestId("booking-date-picker").getAttribute("data-stay-rules")!)).toEqual({
+      independentEndpoints: true, allowSameDay: false, minRangeLength: 1, rangeDurationMode: "exclusive",
+    });
     expect(screen.queryByTestId("property-search-context")).toBeNull();
     expect(api.fetchOptions).not.toHaveBeenCalled();
     expect(sessionStorage.getItem(bookingCartStorageKey)).toBeNull();

@@ -432,8 +432,13 @@ export function SharedDateRangePicker({
         data-control-active={isOpen ? "true" : undefined}
         data-combined-date-field="true"
         data-field-size={fieldSize}
-        onClick={() => open("startDate")}
+        onClick={(event) => open(independentEndpoints && event.target instanceof Element && event.target.closest('[data-date-endpoint="endDate"]') ? "endDate" : "startDate")}
         onKeyDown={(event) => {
+          if (independentEndpoints && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+            event.preventDefault();
+            open(event.key === "ArrowLeft" ? "endDate" : "startDate");
+            return;
+          }
           if (event.key !== "Enter" && event.key !== " ") return;
           event.preventDefault();
           open("startDate");
@@ -479,6 +484,7 @@ export function SharedDateRangePicker({
 
         <span
           className={`flex min-w-0 items-center ${compact ? "gap-2 pe-3" : "gap-3 pe-4"}`}
+          data-date-endpoint="endDate"
         >
           <CalendarFieldIcon type="out" />
           <span className={`grid min-w-0 ${compact ? "gap-0" : "gap-0.5"}`}>

@@ -41,6 +41,7 @@ import { cancellationPolicyChangedMessage, type CancellationPolicyOption } from 
 import { ReservationCancellationTerms } from "./ReservationCancellationTerms";
 import { toPersianDigits } from "@/lib/persian-digits";
 import { KoochDatePicker } from "../KoochDatePicker";
+import { reservationDateOptions } from "@/lib/reservation-date-options";
 import { displayDateParts } from "../SharedDateRangePicker";
 import type {
   ReservationTableItem,
@@ -1143,6 +1144,7 @@ export function ManualReservationDialog({
     requiredMarkAtStart={isWizard}
   >
     <KoochDatePicker
+      {...reservationDateOptions}
       {...(isWizard ? { combinedField: true, showCombinedFieldLabels: true, fieldSize: "compact" as const } : {})}
       labels={{ start: "ورود", end: "خروج" }}
       mode="range"
