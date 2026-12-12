@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-12 (6F-16J1B).
+Status: maintained component contract. Updated: 2026-12-12 (6F-16J2).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -307,18 +307,19 @@ Paths are under `frontend/`. Counts exclude implementation wrappers and the gate
 | `components/reservations/ManualReservationDialog.tsx` | Stay range, shared modal, min today on create, explicit confirm; wizard combined labels |
 | `components/guests/GuestCreateDialog.tsx` | Birth date, manualInput=true, immediate commit, inline panel, past=90/future=0, max Tehran today, existing icon/dialog portal; clearable=true and all three holiday options=false; server validation unchanged |
 | `components/guests/GuestManagement.tsx` | Optional editing birth date: same shared `guest-birth-date.tsx` preset as creation (6F-16J1). Saved ISO values, including historical dates outside navigation bounds, remain unchanged until edited. Manual dirty/invalid text blocks stale form submission through the existing picker contract |
-| `components/reservations/AdminReservationsWorkspace.tsx` | Six single, compact, immediate date filters |
+| `components/reservations/AdminReservationsWorkspace.tsx` | Six separate compact single filters using dateFilterOptions (16J2); draft-only until Apply. Existing check-in/out/creation query fields, pagination reset and other filters retained; no new bounds |
+| `app/owner/properties/[id]/reservations/page.tsx` | Two separate single check-in filters replace native dates (16J2). Standard sizing; draft-only until Apply; property-scoped query, other filters and pagination/reset unchanged; no new bounds |
 | `components/reservations/ReservationDetailsDialog.tsx` | Refund date migrated to dialog portal in 16B; manual receipt already uses dialog portal; compact/immediate; separate time fields |
 | `components/tasks/AdminTaskCreateDialog.tsx` | Due date, compact dialog portal (16B migration), explicit confirm; caller combines local date/time and supplies clear |
 | `components/promotions/PromotionWorkspace.tsx` | Admin/Owner range, autoCommit, modal, labels above |
 | `components/pricing/PricingBulkEditDialog.tsx` | Owner/Admin bulk-pricing fallback range; dialog portal (16B opt-in), past disabled, explicit confirm |
-| `app/admin/reports/page.tsx` | Two immediate single filters, start max today, end min start; caller clear |
-| `app/admin/activity-history/page.tsx` | Two compact immediate single filters |
+| `app/admin/reports/page.tsx` | Two standard single filters using dateFilterOptions (16J2); start max browser-local today, end min start and disabled until start exists. Built-in start clear also clears end; missing end still defaults to today on Apply |
+| `app/admin/activity-history/page.tsx` | Two compact single filters using dateFilterOptions (16J2); valid commits auto-apply through existing debounce, invalid text never changes applied filters. Existing Tehran inclusive-day/exclusive-next-day UTC query boundaries retained |
 | `app/admin/welcome-gifts/page.tsx` | Two compact immediate single dates, migrated from body to dialog-aware portal in 16B |
 
 There are 12 application consumer files / 21 JSX sites at the 16R baseline. `components/dev/DatePickerTestSurface.tsx` has five examples; `app/dev/date-picker-test/page.tsx` returns notFound in production. It can still load holiday metadata outside production.
 
-Native date bypasses: Owner reservation filters. Native datetime-local: Admin withdrawals and settlements. Native time controls remain in checkout, property forms/wizard, tasks and receipt/refund forms; the shared picker does not support time. CalendarRangeGridEditor, RoomPricingMatrixEditor, RoomPricingCalendar, OwnerPricingGrid/OwnerInventoryGrid and PublicRoomTypeCalendarDialog are specialized inventory/pricing grids, not interchangeable form pickers.
+Native datetime-local: Admin withdrawals and settlements. Native time controls remain in checkout, property forms/wizard, tasks and receipt/refund forms; the shared picker does not support time. CalendarRangeGridEditor, RoomPricingMatrixEditor, RoomPricingCalendar, OwnerPricingGrid/OwnerInventoryGrid and PublicRoomTypeCalendarDialog are specialized inventory/pricing grids, not interchangeable form pickers.
 
 ## Known limitations and compatibility boundaries
 
@@ -480,6 +481,16 @@ GuestService now shares one `ValidateBirthDate(DateOnly?)` helper between Create
 Changelog: 6F-16J1B — shared server birth-date validation applied to guest updates as well as creation.
 
 Verification (2026-12-12): eight focused backend cases passed (five update boundary/null cases and three existing creation regressions), with zero failures/skips. Update cases verify persisted unrelated fields and no changes after rejection; a date more than 90 years old remains valid. API compilation succeeded as part of the test run using a separate BaseOutputPath after the first default-output run was blocked by the running API executable. No service was stopped. Existing ImageSharp Debug license and unrelated compiler/analyzer warnings remain. `git diff --check` passed. Tests use the existing isolated InMemory fixture; no application database or HTTP integration test was used.
+
+## Filter and report adoption (6F-16J2)
+
+`lib/date-filter-options.ts` supplies a presentation-only preset: `showMonthYearSelectors="inline"`, `manualInput`, `clearable`, `showCalendarIcon`, `autoConfirmOnSelect` all enabled; `loadHolidayData`, `highlightHolidays`, `showOccasions` disabled. Each consumer retains its own value, callbacks, labels, size and date constraints. No `yearRange` is supplied: no new date-validation year restriction is added. The existing inline panel's finite year grid remains a navigation affordance; valid historical dates outside that grid can be entered manually without clamping their ISO values.
+
+Reservation lists and reports keep separate single fields and existing Apply forms. Existing manual-entry custom validity and form-capture guards block dirty/uncommitted/invalid text from submitting stale filters. Enter commits only the input; blur does not commit twice. Clearing updates the existing draft and still requires Apply. Activity history remains auto-applied: incomplete/invalid text does not emit a filter change, and valid commit/clear follows existing debounce and page reset. No new timezone conversion or date-bound relationship is introduced. Reports preserve their browser-local start maximum and start-dependent end minimum; clearing start clears both endpoints through the existing callback, replacing redundant external clear buttons. Backend filtering/export calculations are untouched.
+
+Changelog: 6F-16J2 — adopt the shared opt-in filter preset across Admin reservations, Owner property reservations, Admin reports and activity history; native Owner date fields removed. Booking/transaction/campaign consumers and picker defaults remain unchanged.
+
+Verification (2026-12-12): six new integration cases with real pickers passed in sequential runs, covering all four consumers, localized manual entry, invalid/stale submission guards, clearing, historical dates, report bounds, property scope, unchanged ISO/Tehran query boundaries and Enter+blur request counts. The three existing focused reservation-filter/report/activity test files passed all 41 cases. TypeScript (`npm run typecheck -- --incremental false`) exited 0. Existing Browserslist age and LF/CRLF notices remain unchanged; no full build or backend tests ran. Tests use simulated DOM; actual browser RTL/mobile/theme/portal rendering and assistive technology remain unverified.
 
 ## Keyboard navigation and focus (6F-16I)
 

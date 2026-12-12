@@ -9,6 +9,7 @@ import { KoochAlert } from "@/components/KoochAlert";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochDatePicker } from "@/components/KoochDatePicker";
+import { dateFilterOptions } from "@/lib/date-filter-options";
 import { KoochField, KoochSearchableSelect, KoochSelect } from "@/components/KoochFormControls";
 import { KoochPageHeader } from "@/components/KoochPageHeader";
 import { KoochTable, KoochTableBody, KoochTableCell, KoochTableEmpty, KoochTableHead, KoochTableHeader, KoochTableRow } from "@/components/KoochTable";
@@ -158,8 +159,8 @@ export default function AdminActivityHistoryPage() {
             <KoochField label="عملیات"><KoochSelect value={filters.action} onChange={(event) => changeFilters({ action: event.target.value })}>
               <option value="">همه عملیات</option>{Object.entries(auditActionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </KoochSelect></KoochField>
-            <KoochDatePicker mode="single" label="از تاریخ" size="compact" autoConfirmOnSelect value={filters.from} onChange={(from) => changeFilters({ from })} />
-            <KoochDatePicker mode="single" label="تا تاریخ" size="compact" autoConfirmOnSelect value={filters.to} onChange={(to) => changeFilters({ to })} />
+            <KoochDatePicker mode="single" {...dateFilterOptions} label="از تاریخ" size="compact" value={filters.from} onChange={(from) => changeFilters({ from })} />
+            <KoochDatePicker mode="single" {...dateFilterOptions} label="تا تاریخ" size="compact" value={filters.to} onChange={(to) => changeFilters({ to })} />
             <KoochButton type="button" variant="outline" size="icon" aria-label="پاک کردن فیلترها" title="پاک کردن فیلترها" disabled={!hasFilters}
               onClick={() => changeFilters(emptyAuditFilters)} className="sm:justify-self-start xl:justify-self-auto">
               <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" data-lucide="eraser">

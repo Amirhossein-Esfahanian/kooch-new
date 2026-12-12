@@ -6,6 +6,8 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { OwnerLayout } from "@/components/dashboard/DashboardLayouts";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { KoochButton } from "@/components/KoochButton";
+import { KoochDatePicker } from "@/components/KoochDatePicker";
+import { dateFilterOptions } from "@/lib/date-filter-options";
 import { KoochCard } from "@/components/KoochCard";
 import {
   KoochField,
@@ -297,28 +299,26 @@ export default function OwnerReservationsPage() {
             </KoochField>
 
             <KoochField label="تاریخ ورود از">
-              <KoochInput
-                onChange={(event) =>
+              <KoochDatePicker mode="single" {...dateFilterOptions} label={null}
+                onChange={(value) =>
                   setDraftFilters((current) => ({
                     ...current,
-                    checkInFrom: event.target.value,
+                    checkInFrom: value ?? "",
                   }))
                 }
-                type="date"
-                value={draftFilters.checkInFrom}
+                value={draftFilters.checkInFrom || null}
               />
             </KoochField>
 
             <KoochField label="تاریخ ورود تا">
-              <KoochInput
-                onChange={(event) =>
+              <KoochDatePicker mode="single" {...dateFilterOptions} label={null}
+                onChange={(value) =>
                   setDraftFilters((current) => ({
                     ...current,
-                    checkInTo: event.target.value,
+                    checkInTo: value ?? "",
                   }))
                 }
-                type="date"
-                value={draftFilters.checkInTo}
+                value={draftFilters.checkInTo || null}
               />
             </KoochField>
 

@@ -16,6 +16,7 @@ import {
 } from "@/components/KoochFormControls";
 import { KoochPageHeader } from "@/components/KoochPageHeader";
 import { KoochDatePicker } from "@/components/KoochDatePicker";
+import { dateFilterOptions } from "@/lib/date-filter-options";
 import {
   ReservationTable,
   type ReservationCancellationPayload,
@@ -1123,7 +1124,7 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
                   <KoochDatePicker
                     mode="single"
                     size="compact"
-                    autoConfirmOnSelect
+                    {...dateFilterOptions}
                     label={null}
                     placeholder="انتخاب تاریخ"
                     value={draftFilters.checkInFrom || null}
@@ -1140,7 +1141,7 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
                   <KoochDatePicker
                     mode="single"
                     size="compact"
-                    autoConfirmOnSelect
+                    {...dateFilterOptions}
                     label={null}
                     placeholder="انتخاب تاریخ"
                     value={draftFilters.checkInTo || null}
@@ -1157,7 +1158,7 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
                   <KoochDatePicker
                     mode="single"
                     size="compact"
-                    autoConfirmOnSelect
+                    {...dateFilterOptions}
                     label={null}
                     placeholder="انتخاب تاریخ"
                     value={draftFilters.checkOutFrom || null}
@@ -1174,7 +1175,7 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
                   <KoochDatePicker
                     mode="single"
                     size="compact"
-                    autoConfirmOnSelect
+                    {...dateFilterOptions}
                     label={null}
                     placeholder="انتخاب تاریخ"
                     value={draftFilters.checkOutTo || null}
@@ -1191,7 +1192,7 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
                   <KoochDatePicker
                     mode="single"
                     size="compact"
-                    autoConfirmOnSelect
+                    {...dateFilterOptions}
                     label={null}
                     placeholder="انتخاب تاریخ"
                     value={draftFilters.createdFrom || null}
@@ -1208,7 +1209,7 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
                   <KoochDatePicker
                     mode="single"
                     size="compact"
-                    autoConfirmOnSelect
+                    {...dateFilterOptions}
                     label={null}
                     placeholder="انتخاب تاریخ"
                     value={draftFilters.createdTo || null}

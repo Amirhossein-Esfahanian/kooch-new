@@ -12,14 +12,16 @@ vi.mock("@/components/dashboard/DashboardLayouts", () => ({
   },
 }));
 vi.mock("@/components/KoochDatePicker", () => ({
-  KoochDatePicker: ({ value, onChange, label, minDate, maxDate }: {
+  KoochDatePicker: ({ value, onChange, label, minDate, maxDate, clearable }: {
     value: string | null;
     onChange: (value: string | null) => void;
     label: string;
     minDate?: string;
     maxDate?: string;
-  }) => <input aria-label={label} data-min-date={minDate} data-max-date={maxDate}
-    value={value ?? ""} onChange={(event) => onChange(event.target.value || null)} />,
+    clearable?: boolean;
+  }) => <><input aria-label={label} data-min-date={minDate} data-max-date={maxDate}
+    value={value ?? ""} onChange={(event) => onChange(event.target.value || null)} />
+    {clearable && value && <button type="button" aria-label={`پاک کردن ${label}`} onClick={() => onChange(null)}>پاک کردن تاریخ</button>}</>,
 }));
 
 import AdminReportsPage from "@/app/admin/reports/page";

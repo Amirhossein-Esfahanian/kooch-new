@@ -9,6 +9,7 @@ import { KoochButton } from "@/components/KoochButton";
 import { KoochAlert } from "@/components/KoochAlert";
 import { KoochInfoHint } from "@/components/KoochInfoHint";
 import { KoochDatePicker } from "@/components/KoochDatePicker";
+import { dateFilterOptions } from "@/lib/date-filter-options";
 import { KoochField, KoochMultiSelect, KoochSelect } from "@/components/KoochFormControls";
 import { KoochTable, KoochTableHeader, KoochTableHead, KoochTableBody, KoochTableRow, KoochTableCell } from "@/components/KoochTable";
 import { AdminReportChart } from "@/components/admin/AdminReportChart";
@@ -151,7 +152,7 @@ function ReservationReport() {
         }}>
           <div className="grid min-w-0 items-start gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <div className="flex min-w-0 flex-col">
-              <KoochDatePicker mode="single" autoConfirmOnSelect
+              <KoochDatePicker mode="single" {...dateFilterOptions}
                 controlClassName="grid h-10 w-full min-w-0 max-w-full px-3 py-2 text-right text-sm transition"
                 value={draft.startDate} maxDate={today} label="از تاریخ"
                 placeholder="انتخاب تاریخ شروع" labels={{ title: "انتخاب تاریخ شروع" }}
@@ -163,27 +164,15 @@ function ReservationReport() {
                       ? previous.endDate
                       : null,
                 }))} />
-              {draft.startDate && (
-                <KoochButton type="button" size="sm" variant="ghost" className="mt-1 px-1"
-                  onClick={() => setDraft((previous) => ({ ...previous, startDate: null, endDate: null }))}>
-                  پاک کردن از تاریخ
-                </KoochButton>
-              )}
             </div>
             <fieldset className="flex min-w-0 flex-col disabled:opacity-60" disabled={!draft.startDate}>
-              <KoochDatePicker mode="single" autoConfirmOnSelect
+              <KoochDatePicker mode="single" {...dateFilterOptions}
                 controlClassName="grid h-10 w-full min-w-0 max-w-full px-3 py-2 text-right text-sm transition"
                 value={draft.endDate} minDate={draft.startDate ?? undefined}
                 label="تا تاریخ"
                 placeholder={draft.startDate ? "انتخاب تاریخ پایان" : "ابتدا تاریخ شروع را انتخاب کنید"}
                 labels={{ title: "انتخاب تاریخ پایان" }}
                 onChange={(endDate) => setDraft((previous) => ({ ...previous, endDate }))} />
-              {draft.endDate && (
-                <KoochButton type="button" size="sm" variant="ghost" className="mt-1 px-1"
-                  onClick={() => setDraft((previous) => ({ ...previous, endDate: null }))}>
-                  پاک کردن تا تاریخ
-                </KoochButton>
-              )}
             </fieldset>
             <KoochField label="اقامتگاه">
               <KoochMultiSelect value={draft.propertyIds} placeholder="همه اقامتگاه‌های مجاز"
