@@ -76,7 +76,7 @@ describe("shared Admin task creation", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "انتخاب تاریخ سررسید" }));
     chooseDay(1);
     fireEvent.change(within(dialog).getByLabelText("ساعت سررسید"), { target: { value: "09:15" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "پاک کردن سررسید" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "پاک کردن تاریخ" }));
     const time = within(dialog).getByLabelText("ساعت سررسید") as HTMLInputElement;
     expect(time.value).toBe("");
     expect(time.disabled).toBe(true);
@@ -85,6 +85,32 @@ describe("shared Admin task creation", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "ایجاد کار" }));
     await waitFor(() => expect(createCalls()).toHaveLength(1));
     expect(JSON.parse(createCalls()[0][1].body).dueAtUtc).toBeNull();
+  });
+
+  it("requires explicit confirmation of typed due dates and preserves the local time UTC payload", async () => {
+    render(<AdminTaskCreateDialog assigneeResource={resource} onClose={vi.fn()} onCreated={vi.fn()} />);
+    const dialog = await readyForm();
+    const input = within(dialog).getByRole("textbox", { name: "انتخاب تاریخ سررسید" });
+    fireEvent.change(input, { target: { value: "۱۴۱۰/۰۱/۰۱" } });
+    fireEvent.submit(dialog.querySelector("form")!);
+    expect(createCalls()).toHaveLength(0);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(createCalls()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "تایید" }));
+    fireEvent.change(within(dialog).getByLabelText("ساعت سررسید"), { target: { value: "14:30" } });
+    fireEvent.submit(dialog.querySelector("form")!);
+    await waitFor(() => expect(createCalls()).toHaveLength(1));
+    expect(JSON.parse(createCalls()[0][1].body).dueAtUtc).toBe(new Date("2031-03-21T14:30").toISOString());
+  });
+
+  it("blocks incomplete manual due dates rather than submitting the previous date", async () => {
+    render(<AdminTaskCreateDialog assigneeResource={resource} onClose={vi.fn()} onCreated={vi.fn()} />);
+    const dialog = await readyForm();
+    const input = within(dialog).getByRole("textbox", { name: "انتخاب تاریخ سررسید" });
+    fireEvent.change(input, { target: { value: "۱۴۱۰/۰۱/" } });
+    fireEvent.submit(dialog.querySelector("form")!);
+    expect(createCalls()).toHaveLength(0);
+    expect((input as HTMLInputElement).validationMessage).not.toBe("");
   });
 
   it("rejects a missing time for a selected date even if native form validation is bypassed", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import {
@@ -15,6 +15,7 @@ import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { KoochDatePicker } from "@/components/KoochDatePicker";
+import { campaignDateOptions } from "@/lib/campaign-date-options";
 import { KoochDialog } from "@/components/KoochDialog";
 import { KoochInfoHint } from "@/components/KoochInfoHint";
 import {
@@ -273,6 +274,11 @@ export function PromotionWorkspace({
   admin?: boolean;
 }) {
   const currencyLabel = useSiteCurrencyLabel();
+  const dateInputsRef = useRef<HTMLDivElement>(null);
+  function validateDateInputs() {
+    return Array.from(dateInputsRef.current?.querySelectorAll("input") ?? [])
+      .every(input => input.reportValidity());
+  }
   const [promotions, setPromotions] = useState<PromotionResponse[]>([]);
   const [properties, setProperties] = useState<PropertyResponse[]>([]);
   const [rooms, setRooms] = useState<RoomTypeResponse[]>([]);
@@ -565,6 +571,7 @@ export function PromotionWorkspace({
   }
 
   function goToNextStep() {
+    if (!validateDateInputs()) return;
     const errors = validateStep(currentStep);
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
@@ -580,11 +587,13 @@ export function PromotionWorkspace({
   }
 
   function goToPreviousStep() {
+    if (!validateDateInputs()) return;
     setFieldErrors({});
     setCurrentStep((step) => Math.max(1, step - 1) as WizardStep);
   }
 
   function goToWizardStep(step: WizardStep) {
+    if (!validateDateInputs()) return;
     const canNavigate = editing !== null || step <= maxReachedStep;
     if (!canNavigate || step === currentStep) return;
 
@@ -603,6 +612,7 @@ export function PromotionWorkspace({
   }
 
   async function savePromotion() {
+    if (!validateDateInputs()) return;
     const validationErrors = validate();
     if (Object.keys(validationErrors).length > 0) {
       const invalidStep = firstInvalidStep(validationErrors);
@@ -1593,8 +1603,11 @@ export function PromotionWorkspace({
                 </p>
               </div>
 
-              <div>
+              <div ref={dateInputsRef}>
                 <KoochDatePicker
+                  {...campaignDateOptions}
+                  independentEndpoints
+                  rangeDurationMode="inclusive"
                   calendarType="jalali"
                   controlClassName={dateControlClass}
                   labels={{

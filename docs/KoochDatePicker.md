@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-12 (6F-16J3).
+Status: maintained component contract. Updated: 2026-12-12 (6F-16J4).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -310,12 +310,12 @@ Paths are under `frontend/`. Counts exclude implementation wrappers and the gate
 | `components/reservations/AdminReservationsWorkspace.tsx` | Six separate compact single filters using dateFilterOptions (16J2); draft-only until Apply. Existing check-in/out/creation query fields, pagination reset and other filters retained; no new bounds |
 | `app/owner/properties/[id]/reservations/page.tsx` | Two separate single check-in filters replace native dates (16J2). Standard sizing; draft-only until Apply; property-scoped query, other filters and pagination/reset unchanged; no new bounds |
 | `components/reservations/ReservationDetailsDialog.tsx` | Refund date migrated to dialog portal in 16B; manual receipt already uses dialog portal; compact/immediate; separate time fields |
-| `components/tasks/AdminTaskCreateDialog.tsx` | Due date, compact dialog portal (16B migration), explicit confirm; caller combines local date/time and supplies clear |
-| `components/promotions/PromotionWorkspace.tsx` | Admin/Owner range, autoCommit, modal, labels above |
-| `components/pricing/PricingBulkEditDialog.tsx` | Owner/Admin bulk-pricing fallback range; dialog portal (16B opt-in), past disabled, explicit confirm |
+| `components/tasks/AdminTaskCreateDialog.tsx` | Optional compact single date/dialog portal; inline month/year, manual entry, clear/calendar icon, metadata enabled (16J4). Explicit confirmation and occasion defaults retained. Built-in clear resets both date and time through existing callback; local date/time → UTC unchanged |
+| `components/promotions/PromotionWorkspace.tsx` | Admin/Owner range, autoCommit, modal, labels above. campaignDateOptions (16J4), independentEndpoints, inclusive duration; same-day campaigns retained. Manual validity checked before leaving the date step |
+| `components/pricing/PricingBulkEditDialog.tsx` | Owner/Admin fallback range, dialog portal, past disabled/min local today, explicit confirm. independentEndpoints, same-day/inclusive picker configuration (16J4); manual/clear/panel off, holidays unchanged. Existing parent submission remains exclusive and rejects same-day; see limitation below |
 | `app/admin/reports/page.tsx` | Two standard single filters using dateFilterOptions (16J2); start max browser-local today, end min start and disabled until start exists. Built-in start clear also clears end; missing end still defaults to today on Apply |
 | `app/admin/activity-history/page.tsx` | Two compact single filters using dateFilterOptions (16J2); valid commits auto-apply through existing debounce, invalid text never changes applied filters. Existing Tehran inclusive-day/exclusive-next-day UTC query boundaries retained |
-| `app/admin/welcome-gifts/page.tsx` | Two compact immediate single dates, migrated from body to dialog-aware portal in 16B |
+| `app/admin/welcome-gifts/page.tsx` | Two compact immediate single dates/dialog portal; campaignDateOptions (16J4), no clear action. Required start/end, existing ordering validation and payload unchanged |
 
 There are 12 application consumer files / 21 JSX sites at the 16R baseline. `components/dev/DatePickerTestSurface.tsx` has five examples; `app/dev/date-picker-test/page.tsx` returns notFound in production. It can still load holiday metadata outside production.
 
@@ -505,6 +505,18 @@ Checkout is exclusive for stay duration: arrival on one day and departure the ne
 Changelog: 6F-16J3 — opt-in reservation selection policy at the three existing consumers, preserving public immediate/Admin explicit confirmation, existing holidays, responsive month count and search/state/request infrastructure; combined endpoint routing corrected only for independent editing.
 
 Verification (2026-12-12): 32 focused cases passed sequentially: 22 across reservation-date-configuration, homepage-search and real Admin stay-control integration; seven selected public-property-booking regressions for Direct/Marketplace controls, criteria transfer, request deduplication, incomplete contexts and stale availability/quote responses; three selected Admin manual-booking regressions for guest/room state preservation and stale response/re-evaluation. New policy tests cover combined/separate independent endpoints, invalidated checkout, same-day rejection/one-night minimum, checkout-exclusive semantics, explicit confirmation and button-only contracts. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` exited 0. Existing Browserslist age and LF/CRLF notices remain. These are unit/simulated DOM checks, not real browser/mobile/theme or screen-reader verification. No backend tests, full build, API or inventory changes occurred.
+
+## Campaign, task and bulk-pricing adoption (6F-16J4)
+
+`lib/campaign-date-options.ts` shares inline navigation, manual entry and standard calendar icon, with clearable=false and holiday metadata/highlighting/occasion presentation enabled. PromotionWorkspace retains autoCommit and the existing modal; independent endpoints and inclusive calendar-day duration allow its already-supported same-day campaigns. Welcome gifts retain two separate immediate single-date fields and existing form validation. No new bounds, year limits, timezone conversion, campaign eligibility or permissions are added.
+
+Promotion's dates are mounted only during step two and navigation uses buttons rather than form submission. A local date-area ref reuses the manual controls' existing native validity (`reportValidity`) before Next/Back/direct step navigation or Save, so invalid/uncommitted text cannot disappear and silently leave an old committed range. This adds no parsing or business-rule validator. Welcome gifts and tasks reuse the existing picker form-submit guard. Task manual entry still requires explicit calendar confirmation; clearing also clears the optional time via its existing onChange(null) path, replacing the redundant external clear button. Task UTC serialization is unchanged.
+
+**Bulk-pricing limitation / partial adoption:** the fallback picker is configured for independent inclusive selection including same-day, with manual entry/clear/month-year panel disabled. Its trigger styles, holiday behavior and explicit confirmation are unchanged. However the existing parent `PricingBulkEditDialog.validate()` rejects start >= end; its selected-night summary uses getExclusiveRangeLength and explicitly excludes checkout. Therefore same-day selection works in the picker but cannot be submitted, and the final pricing operation still uses its existing exclusive payload semantics. Changing that operation or its summary/calculations would exceed this task's prohibition on pricing-rule/calculation changes. A separately scoped decision/change is required to make bulk pricing truly inclusive end-to-end. Operational calendars and custom renderDateRangeFields consumers were not migrated.
+
+Changelog: 6F-16J4 — campaign preset, task manual/clear configuration, promotion step validity protection, and bulk fallback picker configuration; no backend or pricing calculation changes.
+
+Verification (2026-12-12): 31 unique focused cases ultimately passed across sequential filtered runs. Initial existing task/welcome/promotion run: 23 passed, two failed because October 2026 campaign fixtures were evaluated after their period. Pinning only the test file's Date clock to the fixture execution period corrected both without changing assertions or production status logic. Four subsequent targeted cases passed (two corrected fixtures and two new task manual-input/UTC cases; 17 unrelated cases skipped in that run). Four new real-picker integration cases passed across follow-up runs (promotion same-day/manual validity, welcome ISO payload/invalid text, bulk multi-day/same-day explicit selection and existing same-day submission block). New test setup was corrected for asynchronous dialog mounting, required-label names, localized numeric display and a Jalali month boundary; no production date conversion was altered. Latest filtered integration run: three passed, one already-passed case skipped. TypeScript (`npm run typecheck -- --incremental false`) exited 0; `git diff --check` passed. Existing Browserslist age and LF/CRLF notices remain. These are simulated DOM tests; actual browser/mobile RTL/theme, native manual editing and screen-reader verification remain pending. No full build or backend tests ran.
 
 ## Keyboard navigation and focus (6F-16I)
 

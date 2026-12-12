@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
@@ -44,7 +44,11 @@ const campaign = {
 };
 
 describe("Admin Welcome Gift campaigns", () => {
+  afterEach(() => vi.useRealTimers());
   beforeEach(() => {
+    // The active/capacity fixtures intentionally cover this campaign's execution period.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-18T12:00:00Z"));
     mocks.request.mockReset();
     mocks.success.mockReset();
     mocks.session.platformRole = "SuperAdmin";
