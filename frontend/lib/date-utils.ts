@@ -1,7 +1,7 @@
 import dayjs, { type Dayjs } from "dayjs";
 import jalaliday from "jalaliday/dayjs";
 import "dayjs/locale/fa";
-import { toPersianDigits } from "@/lib/persian-digits";
+import { toLatinDigits, toPersianDigits } from "@/lib/persian-digits";
 
 dayjs.extend(jalaliday);
 
@@ -20,6 +20,41 @@ export function asCalendarDate(date: Dayjs, calendarType: CalendarType): Dayjs {
 
 export function toCalendarIsoDate(date: Dayjs): string {
   return date.calendar("gregory").format(calendarIsoFormat);
+}
+
+/** Fixed-width editable dates use slashes in both calendars; persisted dates remain Gregorian ISO. */
+export function formatCalendarInput(iso: string | null, calendarType: CalendarType): string {
+  return iso ? toPersianDigits(asCalendarDate(dayjs(iso), calendarType).format("YYYY/MM/DD")) : "";
+}
+
+export function parseCalendarInput(text: string, calendarType: CalendarType): string | null {
+  const match = /^(\d{4})\/(\d{2})\/(\d{2})$/.exec(toLatinDigits(text));
+  if (!match) return null;
+  const [, y, m, d] = match;
+  const year = Number(y), month = Number(m), day = Number(d);
+  if (year < 1 || month < 1 || month > 12 || day < 1) return null;
+  const first = asCalendarDate(dayjs("2000-01-01"), calendarType).date(1).year(year).month(month - 1).date(1);
+  if (day > getCalendarMonthLength(first, calendarType)) return null;
+  const date = first.date(day);
+  // Round-trip fields, never accept a library-normalized overflow or invalid leap day.
+  if (date.year() !== year || date.month() !== month - 1 || date.date() !== day) return null;
+  const iso = toCalendarIsoDate(date);
+  return isDateDisabled(iso, {}) ? null : iso;
+}
+
+/** Map caret by digit position rather than jumping to the end after inserting separators. */
+export function maskCalendarInput(raw: string, caret: number, previous = "") {
+  const latin = toLatinDigits(raw);
+  const digits = latin.replace(/\D/g, "");
+  const deleting = raw.length < previous.length;
+  let text = digits.slice(0, 4);
+  if (digits.length > 4 || (digits.length === 4 && (!deleting || latin.endsWith("/")))) text += "/" + digits.slice(4, 6);
+  if (digits.length > 6 || (digits.length === 6 && (!deleting || latin.endsWith("/")))) text += "/" + digits.slice(6);
+  const before = latin.slice(0, caret).replace(/\D/g, "").length;
+  let position = 0, seen = 0;
+  while (position < text.length && seen < before) { if (/\d/.test(text[position])) seen++; position++; }
+  if (!deleting && text[position] === "/") position++;
+  return { text: toPersianDigits(text), caret: position };
 }
 
 /** Callers retain their existing placeholder localization policy. */

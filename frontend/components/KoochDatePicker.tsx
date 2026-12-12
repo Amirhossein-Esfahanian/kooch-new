@@ -30,6 +30,7 @@ type BaseDatePickerProps = DatePickerAccessibilityProps & CalendarNavigationOpti
   showCalendarIcon?: boolean;
   triggerIcon?: ReactNode;
   clearable?: boolean;
+  manualInput?: boolean;
   loadHolidayData?: boolean;
   highlightHolidays?: boolean;
   showOccasions?: boolean;

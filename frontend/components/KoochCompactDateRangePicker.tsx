@@ -30,6 +30,7 @@ export type KoochCompactDateRangePickerProps = DatePickerAccessibilityProps & Da
   showCalendarIcon?: boolean;
   triggerIcon?: ReactNode;
   clearable?: boolean;
+  manualInput?: boolean;
   loadHolidayData?: boolean;
   highlightHolidays?: boolean;
   showOccasions?: boolean;

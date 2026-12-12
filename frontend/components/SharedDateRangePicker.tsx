@@ -27,6 +27,8 @@ import {
   useHolidayCalendarDetails,
 } from "@/components/HolidayCalendarDayContent";
 import { useHolidayCalendarMonths } from "@/hooks/useHolidayCalendarMonths";
+import { useManualDateEntry } from "@/hooks/useManualDateEntry";
+import { KoochInput } from "@/components/KoochFormControls";
 
 export type { CalendarType } from "@/lib/date-utils";
 export { getCalendarDateParts as displayDateParts } from "@/lib/date-utils";
@@ -92,6 +94,7 @@ export interface SharedDateRangePickerProps extends DatePickerAccessibilityProps
   triggerIcon?: ReactNode;
   showCalendarIcon?: boolean;
   clearable?: boolean;
+  manualInput?: boolean;
   highlightHolidays?: boolean;
   /** Open the calendar panel inside KoochDialog instead of the inline popover. */
   openOnDialog?: boolean;
@@ -188,6 +191,7 @@ export function SharedDateRangePicker({
   triggerIcon,
   showCalendarIcon = false,
   clearable = false,
+  manualInput = false,
   highlightHolidays = true,
   openOnDialog = false,
   portal = false,
@@ -232,8 +236,7 @@ export function SharedDateRangePicker({
   const constraints = { disablePastDates, minDate, maxDate, disabledDates,
     allowSameDay, minRangeLength, maxRangeLength, rangeDurationMode, validateInteriorDates };
   const draftError = activeField ? getDateRangeValidationError({ startDate: tempStartDate, endDate: tempEndDate }, constraints) : null;
-  const validationMessage = activeField ? selectionError ?? ((tempStartDate || tempEndDate) ? draftError : null) : null;
-  const describedBy = [ariaDescribedBy, validationMessage ? errorId : null].filter(Boolean).join(" ") || undefined;
+  const calendarValidationMessage = activeField ? selectionError ?? ((tempStartDate || tempEndDate) ? draftError : null) : null;
   const [visibleMonth, setVisibleMonth] = useState(() =>
     asCalendar(dayjs(), calendarType).startOf("month"),
   );
@@ -241,6 +244,28 @@ export function SharedDateRangePicker({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const combinedTriggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
+  const manual = useManualDateEntry({ enabled: manualInput, values: [value.startDate, value.endDate], calendarType: activeCalendar, immediate: autoCommit,
+    validate: dates => {
+      if (yearRange && dates.some(date => date && isCalendarMonthOutsideBounds(dayjs(date), activeCalendar, { ...constraints, yearRange })))
+        return "تاریخ واردشده خارج از سال‌های مجاز است.";
+      return getDateRangeValidationError({ startDate: dates[0], endDate: dates[1] }, constraints);
+    },
+    onDraft: (dates, index) => {
+      let end = dates[1];
+      if (index === 0 && dates[0] && end && (!independentEndpoints || getDateRangeValidationError({ startDate: dates[0], endDate: end }, constraints))) {
+        end = null; manual.stage([dates[0], null]);
+      }
+      setTempStartDate(dates[0]); setTempEndDate(end); setSelectionError(null);
+    },
+    onCommit: (dates, restoreFocus) => commit({ startDate: dates[0], endDate: dates[1] }, restoreFocus),
+    onConfirm: index => {
+      const field = index === 0 ? "startDate" : "endDate";
+      combinedTriggerRef.current = wrapperRef.current?.querySelector<HTMLButtonElement>(`[data-manual-calendar="${field}"]`) ?? null;
+      open(field);
+    }, onEscape: () => close(false),
+  });
+  const validationMessage = manual.error ?? calendarValidationMessage;
+  const describedBy = [ariaDescribedBy, validationMessage ? errorId : null].filter(Boolean).join(" ") || undefined;
   const dateButtonBase = `kooch-form-control ${
     controlClassName ?? (size === "compact" ? "grid min-h-10 w-full min-w-0 px-3 py-2 text-right text-sm transition" : "grid px-4 py-3 text-right text-sm transition")
   }`;
@@ -248,9 +273,10 @@ export function SharedDateRangePicker({
   const isOpen = activeField !== null;
   const [position, , portalTarget, nativePopover] = useAnchoredPopover(isOpen, combinedTriggerRef, popupRef, false, {
     portal: openOnDialog ? false : portal, strategy: portal ? "fixed" : "absolute", position: !openOnDialog,
-    dismissOnOutside: !openOnDialog, onDismiss: reason => close(reason !== "outside"),
+    dismissOnOutside: !openOnDialog, onDismiss: reason => close(reason !== "outside", reason !== "outside"),
   });
-  function close(restoreFocus = true) {
+  function close(restoreFocus = true, discardManual = true) {
+    if (manualInput && discardManual) manual.reset();
     setTempStartDate(value.startDate);
     setTempEndDate(value.endDate);
     setActiveField(null);
@@ -312,21 +338,21 @@ export function SharedDateRangePicker({
   function open(field: ActiveField) {
     setPanelIndex(null);
     setActiveField(field);
-    setEditingEndpoint(field === "endDate" && !value.startDate ? "startDate" : field);
+    setEditingEndpoint(field === "endDate" && !(manualInput && manual.dirty ? manual.parsed[0] : value.startDate) ? "startDate" : field);
     setSelectionError(null);
-    setTempStartDate(value.startDate);
-    setTempEndDate(value.endDate);
-    const visibleDate = independentEndpoints && field === "endDate" ? value.endDate ?? value.startDate : value.startDate;
+    setTempStartDate(manualInput && manual.dirty ? manual.parsed[0] : value.startDate);
+    setTempEndDate(manualInput && manual.dirty ? manual.parsed[1] : value.endDate);
+    const visibleDate = manualInput && manual.dirty ? manual.parsed[field === "endDate" ? 1 : 0] : independentEndpoints && field === "endDate" ? value.endDate ?? value.startDate : value.startDate;
     visibleContextRef.current = visibleDate ? dayjs(visibleDate) : dayjs();
     setVisibleMonth(asCalendar(visibleDate ? dayjs(visibleDate) : dayjs(), activeCalendar).startOf("month"));
   }
 
-  function commit(range: SharedDateRangeValue) {
+  function commit(range: SharedDateRangeValue, restoreFocus = true) {
     const error = getDateRangeValidationError(range, constraints);
     setSelectionError(error);
     if (error) return;
     onChange(range);
-    close();
+    close(restoreFocus);
   }
 
   function selectDay(date: Dayjs) {
@@ -364,6 +390,7 @@ export function SharedDateRangePicker({
 
     setTempStartDate(nextStartDate);
     setTempEndDate(nextEndDate);
+    if (manualInput) manual.stage([nextStartDate, nextEndDate]);
 
     if (autoCommit && nextEndDate) {
       commit({ startDate: nextStartDate, endDate: nextEndDate });
@@ -481,6 +508,27 @@ export function SharedDateRangePicker({
     placeholder: string,
   ) {
     const active = activeField === field;
+    if (manualInput) {
+      const index = field === "startDate" ? 0 : 1;
+      const inputId = index === 0 ? controlId : `${controlId}-end`;
+      return <div className="grid min-w-0 gap-1.5">
+        <label htmlFor={inputId} className="text-xs font-semibold text-muted-foreground">{label}</label>
+        <div className={styles.manualControl}>
+          <KoochInput {...manual.inputProps(index)} id={inputId}
+            aria-label={ariaLabelledBy ? undefined : `${ariaLabel ? `${ariaLabel}، ` : ""}${label}`}
+            aria-labelledby={ariaLabelledBy ? `${ariaLabelledBy} ${inputId}-manual-label` : undefined}
+            aria-describedby={describedBy} aria-invalid={Boolean(validationMessage) || ariaInvalid}
+            aria-required={ariaRequired} required={ariaRequired === true || ariaRequired === "true"}
+            className={`min-w-0 w-full ${combinedField ? "" : controlClassName ?? ""}`} />
+          <span className="sr-only" id={`${inputId}-manual-label`}>{label}</span>
+          <button type="button" className={styles.calendarTrigger} data-manual-calendar={field}
+            id={`${inputId}-calendar`} aria-label={`تقویم ${label}`} aria-haspopup="dialog" aria-controls={popupId} aria-expanded={isOpen}
+            onClick={event => { combinedTriggerRef.current = event.currentTarget; open(field); }}>
+            {icon ?? <KoochIcon name="calendar" />}
+          </button>
+        </div>
+      </div>;
+    }
     const content = <>
       {showFieldLabels && !labelsAbove && <span className="text-xs font-semibold text-muted-foreground">{toPersianDigits(label)}</span>}
       <span className={`${showFieldLabels && !labelsAbove ? "mt-1" : ""} text-sm font-normal ${valueDate ? "text-foreground" : "text-muted-foreground"}`}>
@@ -707,7 +755,7 @@ export function SharedDateRangePicker({
         ))}
       </div>
       }
-      {validationMessage && <p id={errorId} role="alert" className="mt-2 text-sm text-destructive">{validationMessage}</p>}
+      {!manualInput && validationMessage && <p id={errorId} role="alert" className="mt-2 text-sm text-destructive">{validationMessage}</p>}
       {showFooterActions && (
         <div
           className="mt-5 border-t border-border pt-3"
@@ -729,8 +777,8 @@ export function SharedDateRangePicker({
             >
               <button
                 className="shrink-0 rounded-lg bg-[var(--theme-primary)] px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-[var(--theme-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={Boolean(draftError || selectionError)}
-                onClick={() => commit({ startDate: tempStartDate, endDate: tempEndDate })}
+                disabled={Boolean(draftError || selectionError || (manualInput && manual.dirty && manual.validation))}
+                onClick={() => manualInput && manual.dirty ? manual.commit(true) : commit({ startDate: tempStartDate, endDate: tempEndDate })}
                 type="button"
               >
                 {toPersianDigits(confirmText)}
@@ -783,10 +831,10 @@ export function SharedDateRangePicker({
   return (
     <div className="relative" ref={wrapperRef} dir="rtl">
       <div className={clearable ? styles.clearableControl : "contents"}>
-      {combinedField ? (
+      {combinedField && !manualInput ? (
         renderCombinedField()
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className={manualInput && combinedField ? styles.manualRange : "grid gap-3 sm:grid-cols-2"}>
           {renderDateButton(
             "startDate",
             text.start,
@@ -799,6 +847,7 @@ export function SharedDateRangePicker({
       {clearable && (value.startDate || value.endDate) && <KoochButton
         type="button" variant="ghost" size="icon" className={styles.clearControl}
         aria-label="پاک کردن بازه"
+        data-date-clear={controlId} onBlur={manualInput ? manual.blur : undefined}
         onClick={() => {
           const trigger = combinedTriggerRef.current ?? wrapperRef.current?.querySelector<HTMLButtonElement>("button");
           setTempStartDate(null);
@@ -807,11 +856,13 @@ export function SharedDateRangePicker({
           setActiveField(null);
           setPanelIndex(null);
           holidayDetails.reset();
+          if (manualInput) manual.reset([null, null]);
           onChange({ startDate: null, endDate: null });
           window.requestAnimationFrame(() => trigger?.focus());
         }}
       ><KoochIcon name="close" /></KoochButton>}
       </div>
+      {manualInput && validationMessage && <p id={errorId} role="alert" className="mt-2 text-sm text-destructive">{validationMessage}</p>}
       {isOpen && !openOnDialog && (portalTarget ? createPortal(pickerPanel, portalTarget) : pickerPanel)}
       {openOnDialog && (
         <KoochDialog
@@ -821,7 +872,7 @@ export function SharedDateRangePicker({
           bodyClassName={`px-4 py-4 sm:px-6 ${dialogBodyClassName}`}
           onOpenChange={(nextOpen) => {
             if (!nextOpen) {
-              close(false);
+              close(false, false);
             }
           }}
           open={isOpen}

@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-11 (6F-16G).
+Status: maintained component contract. Updated: 2026-12-12 (6F-16H).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -25,6 +25,7 @@ Paths below are relative to the repository root.
 | `frontend/components/KoochIcon.tsx` | Existing mask icon registry; calendar key reuses `/svgs/calendar-2.svg` |
 | `frontend/lib/use-anchored-popover.ts` | Shared single/range collision positioning, anchor/content tracking, native top-layer / dialog-owned fallback targeting and active-popup dismissal |
 | `frontend/hooks/useHolidayCalendarMonths.ts` | Per-instance holiday cache, deduplication, abort and stale-response protection; optional explicit month count matches configured range view |
+| `frontend/hooks/useManualDateEntry.ts` | Opt-in text drafts, digit/caret editing, commit deduplication, controlled synchronization and stale-form guards; delegates eligibility/range policies to the existing picker validators |
 | `frontend/lib/holiday-calendar.ts` | Holiday metadata request/validation and visible month ranges |
 | `frontend/components/HolidayCalendarDayContent.tsx` | Holiday styles, names, markers and occasion footer |
 | `frontend/lib/date-utils.ts` | Shared calendar types/names/conversion/formatting/grid/navigation; existing local ISO/duration helpers, shared day constraints and opt-in range validation |
@@ -46,6 +47,7 @@ Libraries: Day.js 1.11.21 and Jalaliday 3.1.1 in the lockfile, React/ReactDOM po
 | `isCalendarMonthOutsideBounds` | A month is outside only when it has no overlap with minDate/maxDate; navigation is not proof that every day is selectable |
 | `navigateCalendarTo` | Calendar-specific year and zero-based month; resets day before navigation, returns month start and clamps to min/max overlapping month. Does not commit a date or inspect availability |
 | `isDateDisabled`, `getDateRangeValidationError`, `getExclusiveRangeLength` | Existing shared eligibility/duration paths retained, not replaced by a navigation validator |
+| `formatCalendarInput`, `parseCalendarInput`, `maskCalendarInput` | Fixed-width slash display in both calendars, strict calendar-field/leap round trip to Gregorian ISO, localized digit/separator editing and digit-relative caret mapping |
 
 `frontend/lib/persian-digits.ts` remains the only digit mapping/normalization implementation. Range keeps a thin compatibility adapter that applies that mapping only to ASCII runs in caller-supplied labels: pre-existing literal Arabic digits are left unchanged. Single placeholders remain verbatim; range placeholders localize ASCII digits. Generated date/year text is Persian in both modes. These presentation differences are deliberately preserved, not silently harmonized.
 
@@ -76,6 +78,7 @@ ISO means a Gregorian date-only string `YYYY-MM-DD`, without a time or offset. A
 | `showCalendarIcon` | `boolean` | `false` | Existing calendar icon on single/separate range triggers; ignored by combined fields |
 | `triggerIcon` | `ReactNode` | Unset | Preserved custom single icon API, also accepted for each separate range trigger; takes precedence over showCalendarIcon; combined icons unchanged |
 | `clearable` | `boolean` | `false` | Separate clear button when a controlled value exists; range clears both endpoints, including a partial range |
+| `manualInput` | `boolean` | `false` | Editable YYYY/MM/DD fields with separate calendar buttons; opt-in single/range, including separate and combined range layouts. Existing button triggers remain the default |
 | `loadHolidayData` | `boolean` | `true` | Load visible-month metadata while open; false aborts pending requests and suppresses stale metadata immediately |
 | `highlightHolidays` | `boolean` | `true` | Holiday day color/marker only; does not change loading, disabled dates, weekday ordering or occasion text |
 | `showOccasions` | `boolean` | `true` (Compact: `false`) | Show footer occasion text when metadata is loaded and the footer is enabled; does not disable highlighting or requests |
@@ -86,7 +89,7 @@ ISO means a Gregorian date-only string `YYYY-MM-DD`, without a time or offset. A
 | `aria-invalid` | `boolean \| "true" \| "false" \| "grammar" \| "spelling"` | Unset | Caller state preserved; an invalid open picker draft/attempt additionally sets true |
 | `aria-required` | `boolean \| "true" \| "false"` | Unset | Semantic required state; not native constraint validation |
 
-Accessibility props apply to both Shared implementations and both range wrappers. Caller-supplied IDs must be unique. Reserve the derived `-validation` ID for local feedback; for a separate range, also reserve `-end`, `-popup` and field-name IDs. Popup IDs are stable across opening/closing; closed popups may be unmounted.
+Accessibility props apply to both Shared implementations and both range wrappers. Caller-supplied IDs must be unique. Reserve the derived `-validation` ID for local feedback; for a separate range, also reserve `-end`, `-popup` and field-name IDs. Manual fields use id / id-end on the actual inputs, and id-calendar / id-end-calendar on their separate popup buttons. Popup IDs are stable across opening/closing; closed popups may be unmounted.
 
 ### Single-only props
 
@@ -133,7 +136,7 @@ Shared range also accepts the following props. They are **not exposed by the fac
 | `showFooterActions` | `boolean`, `true` | Confirm, cancel, Today and occasion footer |
 | `daySpacing` | `"compact" \| "normal" \| "comfortable"`, `"normal"` | Calendar spacing |
 
-`DateRangePicker` accepts facade range props except `mode`. Compact accepts accessibility props plus `value`, `onChange`, `calendarType`, `disablePastDates`, `minDate`, `maxDate`, `disabledDates`, `daySpacing`, `fieldSize`, `combinedField`, `portal`, `size`, `showCalendarIcon`, `triggerIcon`, `showMonthYearSelectors`, `yearRange`, `visibleMonthCount`, the four clear/holiday options above and all six `DateRangeSelectionOptions`. Its defaults: Jalali, past allowed, normal spacing, standard field, combined=true, portal=false, clearable=false, loadHolidayData=true, highlightHolidays=true, showOccasions=false. It forces autoCommit=true, footer=false and arrival/departure labels. There are no additional callbacks for open/close, clear, cancel or visible month/year; clearing uses onChange. Reservation consumers retain existing navigation and holiday defaults. Only guest creation birth date adopts inline navigation (16F) and clearing/no holiday metadata (16G).
+`DateRangePicker` accepts facade range props except `mode`. Compact accepts accessibility props plus `value`, `onChange`, `calendarType`, `disablePastDates`, `minDate`, `maxDate`, `disabledDates`, `daySpacing`, `fieldSize`, `combinedField`, `portal`, `size`, `showCalendarIcon`, `triggerIcon`, `showMonthYearSelectors`, `yearRange`, `visibleMonthCount`, `manualInput`, the four clear/holiday options above and all six `DateRangeSelectionOptions`. Its defaults: Jalali, past allowed, normal spacing, standard field, combined=true, portal=false, manualInput=false, clearable=false, loadHolidayData=true, highlightHolidays=true, showOccasions=false. It forces autoCommit=true, footer=false and arrival/departure labels. There are no additional callbacks for open/close, clear, cancel or visible month/year; clearing uses onChange. Reservation consumers retain existing navigation and holiday defaults. Only guest creation birth date adopts inline navigation (16F), clearing/no holiday metadata (16G), and manual input (16H).
 
 ## Accessibility contract (implemented in 6F-16A)
 
@@ -142,6 +145,7 @@ Shared range also accepts the following props. They are **not exposed by the fac
 - Every trigger has `aria-expanded`, `aria-haspopup="dialog"` and `aria-controls`. Modal range controls reference the actual shared dialog, not a second nested dialog.
 - Single days reuse range `displayDateParts`: full date/weekday name, optional holiday text, `aria-pressed`, `aria-current="date"` for today and native `disabled`.
 - Existing range day names/states and selection behavior remain unchanged; popup positioning was standardized separately in 16B.
+- Manual inputs reuse KoochInput and KoochField labels/help/errors, aria-invalid and aria-required; native required is enabled for true aria-required. Calendar buttons keep expanded/haspopup/controls semantics and unique IDs. Labels target the inputs, not their calendar icons. Local text errors are outside the popup so they remain visible when closed.
 - This is not a full ARIA calendar-grid implementation. Arrow-day navigation, roving tabindex, PageUp/PageDown and complete screen-reader/browser verification remain future work.
 
 ```tsx
@@ -176,7 +180,7 @@ Implemented means present in source, not a claim of live browser verification.
 | Min/max/custom disabled day | Implemented; rechecked on commit | Implemented; interior validation opt-in |
 | Independent endpoint editing | Not applicable | Opt-in implemented in 16C |
 | Same-day / min-max calendar-day duration | Not applicable | Opt-in implemented in 16C; inclusive/exclusive semantics, not reservation policy |
-| Manual date text input | Not implemented | Not implemented |
+| Manual date text input | Opt-in implemented in 16H | Same; complete range validation, no manual endpoint swapping |
 | Modal/focus integration | Implemented in 16B; native/fallback browser verification pending | Same; existing KoochDialog mode retained |
 | Collision, flip, clamp, height and anchor/content tracking | Implemented via shared hook; simulated DOM verified | Same; range portal is opt-in |
 | RTL | Implemented, forced | Implemented, forced |
@@ -238,7 +242,7 @@ These are API examples, not migrations of booking/business rules. Property/date 
 // GuestCreateDialog: only production migration in 16F.
 <KoochDatePicker mode="single" value={birthDate} onChange={setBirthDate}
   showMonthYearSelectors="inline" yearRange={{ past: 90, future: 0 }}
-  clearable loadHolidayData={false} highlightHolidays={false} showOccasions={false}
+  manualInput clearable loadHolidayData={false} highlightHolidays={false} showOccasions={false}
   maxDate={tehranToday} autoConfirmOnSelect portal="dialog" />
 
 // Optional range navigation; this does not change any booking rule.
@@ -285,7 +289,7 @@ These are API examples, not migrations of booking/business rules. Property/date 
 - Positioning uses a 16px viewport gutter, RTL right alignment with horizontal clamping, automatic vertical flipping and side-specific maximum height. Content scrolls internally. Compact single retains its 72vh / 360px cap and 8px gap; other popup modes retain a 12px gap.
 - Scroll/resize listeners, ResizeObserver on popup/anchor ancestors and animation-frame anchor tracking cover content expansion, recentering and layout movement. Side hysteresis avoids needless flipping; expansion flips when the other side can accommodate it. No separate month/year panel is implemented.
 - Escape is handled by the active picker first, preventing parent-dialog dismissal. Explicit cancel, confirm and immediate commit close the picker and return focus to the originating trigger (including a separate range end trigger). Outside pointer dismissal discards drafts without moving focus away from the newly activated control. Parent modal-range backdrop handling stays in KoochDialog.
-- Closed drafts reset to the controlled value; only existing confirmation/immediate callbacks commit. This does not change validation, dates, range rules or business rules.
+- Calendar drafts reset to the controlled value on dismissal; manual text has the additional 16H stale-form protections below. Confirmation/immediate callbacks remain the commit boundary. This does not change business rules.
 - Native top-layer, fallback accessibility ownership, actual focus behavior, mobile keyboards/visual viewport and RTL geometry still require real-browser verification. Mocked DOM rectangles and Popover methods are not browser evidence.
 
 ## Existing consumers
@@ -297,7 +301,7 @@ Paths are under `frontend/`. Counts exclude implementation wrappers and the gate
 | `components/AccommodationSearchBox.tsx` | Home/results; Compact, Jalali, disablePastDates; density varies by search variant |
 | `components/booking/PropertyBookingPanel.tsx` | Marketplace/Direct; Compact, past disabled, compact spacing; Direct book entry uses separate fields |
 | `components/reservations/ManualReservationDialog.tsx` | Stay range, shared modal, min today on create, explicit confirm; wizard combined labels |
-| `components/guests/GuestCreateDialog.tsx` | Birth date, immediate commit, inline panel, past=90/future=0, max Tehran today, existing icon/dialog portal; clearable=true and all three holiday options=false; server validation unchanged |
+| `components/guests/GuestCreateDialog.tsx` | Birth date, manualInput=true, immediate commit, inline panel, past=90/future=0, max Tehran today, existing icon/dialog portal; clearable=true and all three holiday options=false; server validation unchanged |
 | `components/reservations/AdminReservationsWorkspace.tsx` | Six single, compact, immediate date filters |
 | `components/reservations/ReservationDetailsDialog.tsx` | Refund date migrated to dialog portal in 16B; manual receipt already uses dialog portal; compact/immediate; separate time fields |
 | `components/tasks/AdminTaskCreateDialog.tsx` | Due date, compact dialog portal (16B migration), explicit confirm; caller combines local date/time and supplies clear |
@@ -316,7 +320,7 @@ Native date bypasses: GuestManagement editing birth date; Owner reservation filt
 1. Full keyboard-grid behavior remains unimplemented. 16D replaces single light-only colors and adds scoped touch/reduced-motion CSS, but actual contrast, very narrow day widths and browser rendering remain unverified.
 2. Inline popups can still clip under arbitrary ancestor overflow; identified modal consumers use opt-in portals. Actual viewport/native Popover/fallback outcomes remain browser-unverified.
 3. Standardized Escape and focus return have simulated DOM coverage only; real browser, screen reader and mobile keyboard coverage is pending.
-4. Interior-day and duration policies are now opt-in; business-specific consumer adoption still needs review. Range scanning is linear; manual text input, timezone policy changes and automatic overnight constraint refresh without interaction are not implemented.
+4. Interior-day and duration policies are opt-in; business-specific consumer adoption still needs review. Range scanning is linear; timezone policy changes and automatic overnight constraint refresh without interaction are not implemented. Manual text input is now opt-in; browser/IME/mobile caret behavior needs real-device verification.
 5. `dialogFooterClassName` does not style range's body-contained actions. Combined field ignores `controlClassName`, `labelsAbove` and `showFieldLabels`; use its dedicated props.
 6. Year lists are not virtualized; use a focused yearRange for large calendars. Browser scrolling, mobile fit and screen-reader interactions remain unverified; full panel/grid keyboard enhancements are deferred to 6F-16I.
 7. Pure picker calendar helpers are shared, but wrapper APIs and single/range selection responsibilities intentionally remain separate. No native required input, form serialization, time selection, general disabled prop or custom locale/LTR API exists.
@@ -327,6 +331,8 @@ Native date bypasses: GuestManagement editing birth date; Owner reservation filt
 | Test file under `frontend/tests/` | Coverage |
 | --- | --- |
 | `date-picker-clearing.test.tsx` | Opt-in/empty states, single/separate/combined/Compact clearing, exactly-once callbacks, accessible non-nested controls, focus/required semantics and stale draft/error removal |
+| `date-manual-input-utils.test.ts` | Both calendars/digit sets, strict leap/month boundaries, ISO round trips, automatic separators/caret positions and excess-input rejection |
+| `date-picker-manual-input.test.tsx` | Manual single/range lifecycle, paste/editing, constraints, immediate/explicit commit, deduplication, external values, calendar switching and stale-form protection; simulated DOM only |
 | `date-picker-accessibility.test.tsx` | 16A label/help/error/required associations, explicit forwarding, unique IDs, wrapper propagation, modal controls and full single-day states |
 | `date-picker-popup.test.tsx` | Mocked viewport collision/flip/clamp/height, scroll/resize/layout/content tracking, native/failing/missing Popover, owned focus scope, nested Escape, outside dismissal and confirm/cancel focus |
 | `date-picker-selection-contract.test.tsx` | Independent/default editing, same-day/duration modes, interior/endpoint disabled dates, dynamic constraints, semantic controlled synchronization and explicit/automatic commit revalidation in single/range |
@@ -379,8 +385,9 @@ Each item requires its own scoped implementation and tests. Listing it here is n
 | Pure calendar helper reuse and leap/boundary tests | Implemented by 16E in date-utils; selected leap/boundary coverage, not an exhaustive library/calendar certification or operational calendar rewrite |
 | Resolve facade gaps / ineffective footer styling API | Planned; migrate consumers without restoring parallel APIs |
 | Clear behavior and independent holiday metadata configuration | Implemented in 16G; only GuestCreateDialog migrated |
+| Optional manual date entry | Implemented in 16H; only GuestCreateDialog migrated. Native caret, mobile keyboards and screen-reader/browser verification pending |
 
-General manual date input, configurable locale/LTR and new minimum/maximum stay policies were gaps identified by 16R, not automatic approvals to implement them.
+Manual entry was explicitly approved in 16H. Configurable locale/LTR and consumer-specific stay policies remain outside this task.
 
 ## Changelog
 
@@ -395,6 +402,7 @@ General manual date input, configurable locale/LTR and new minimum/maximum stay 
 | 6F-16E | Consolidated pure calendar conversion, names, ISO/display formatting, grids and navigation in existing date-utils; reused shared digits and existing day/range validation. Preserved compatibility exports, placeholder/timezone/selection differences; no consumer, styling or public prop changes |
 | 6F-16F | Shared opt-in inline month/year grid with scoped year scrolling, yearRange limits and range month count. Preserved native true/default false and reservation defaults; birth-date creation alone migrated to inline past=90/future=0. Navigation and date selection remain separate; no backend changes |
 | 6F-16G | Opt-in separate clear action for single/separate/combined range; independent holiday loading, visual highlighting and footer occasions exposed through facade/wrappers. Guest birth date alone enables clearing and disables all holiday options. Defaults, validation and booking rules unchanged |
+| 6F-16H | Opt-in shared manual date entry with localized masking/strict calendar parsing, existing eligibility/range validation, separate calendar controls, explicit/immediate commits and stale-form protection. Only GuestCreateDialog adopts it; no backend or booking-rule changes |
 
 ## Clearing and holiday presentation (6F-16G)
 
@@ -406,9 +414,45 @@ General manual date input, configurable locale/LTR and new minimum/maximum stay 
 
 ```tsx
 <KoochDatePicker mode="single" value={birthDate} onChange={setBirthDate}
-  clearable loadHolidayData={false} highlightHolidays={false} showOccasions={false}
+  manualInput clearable loadHolidayData={false} highlightHolidays={false} showOccasions={false}
   showMonthYearSelectors="inline" yearRange={{past:90,future:0}}
   maxDate={tehranToday} autoConfirmOnSelect portal="dialog" />
 ```
 
 Verification (2026-12-11): 24 unique focused cases passed across three sequential targeted runs (15 + 8 + 3 executions; two holiday presentation cases were rerun after adding loaded-state disabling assertions). These cover eight clear/default/draft cases, six holiday configuration/pending-request cases, two birth-date integration cases, and eight existing default selection/holiday/accessibility regressions. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` exited 0. Existing Browserslist age and Git LF/CRLF notices were not changed. All interaction checks used simulated DOM; real desktop/mobile RTL, both themes, clear-control fit/touch/focus and native/fallback popup behavior still require browser verification. No backend changes, full build or broad test suite ran.
+
+## Optional manual date entry (6F-16H)
+
+### Input, parsing and validation
+
+- `manualInput=false` leaves the existing button triggers and default selection semantics unchanged. Opt-in replaces date text with KoochInput controls and keeps a separate calendar-icon button. Combined range remains a grouped pair of labeled endpoints (stacked at very narrow widths); separate range retains its responsive two-field layout. No nested interactive elements are used. Calendar/clear controls retain semantic colors and touch sizing; existing custom trigger icons remain supported.
+- Editable display is **YYYY/MM/DD** with Persian digits in both calendars. Persian, Arabic and English digits are normalized through `persian-digits.ts`. Eight compact digits and complete pasted dates are masked into the same slash format. Separators are inserted while typing; non-digit separator characters are stripped, not interpreted as another locale's date order. No DD/MM/YYYY, two-digit year or partial-component parsing is supported. Excess digits remain invalid rather than being silently truncated into a valid date.
+- `parseCalendarInput` requires a four-digit positive year and two-digit month/day, checks calendar-specific month length, and round-trips the actual calendar fields. Impossible days, non-leap Esfand/February and overflow are rejected, never rolled into another month. Values emitted by onChange are still Gregorian ISO YYYY-MM-DD. Existing Day.js/Jalaliday and browser-local timezone semantics remain unchanged.
+- Complete text passes the existing `isDateDisabled` and `getDateRangeValidationError` contracts at commit time, including current minDate/maxDate, past/custom disabled days, same-day policy, inclusive/exclusive min/max duration and optional interior-date checks. Configured `yearRange` also limits newly typed dates; existing controlled dates outside its navigation window are not rewritten. Dynamic constraints are re-read before commit.
+- The mask maps caret positions by digit count, supports replacing a selected text segment on paste, and handles Backspace/Delete at generated separators without repeatedly reinserting the same slash. DOM tests cover these mappings, not every mobile keyboard, composition/input-method or browser editing sequence.
+
+### Draft, commit and form safety
+
+- Text is independent of the committed controlled value. Incomplete/invalid text never emits onChange. Clearing text by typing is not implicit date clearing; use the opt-in clear action to emit null/null endpoints. Empty optional fields initially holding null remain valid. Caller-required validation is preserved, and manual inputs mirror true aria-required as native required.
+- Single `autoConfirmOnSelect=true` and range `autoCommit=true` commit a valid complete manual value on Enter or blur. Enter prevents implicit parent form submission. An Enter followed by blur emits only once. Blur does not restore focus to the calendar icon or steal it from the next intentionally activated control.
+- Explicit mode stages text without emitting onChange. Enter opens the existing calendar to confirm the draft; the existing confirm action validates and commits it. Popup buttons, not typing, continue to choose calendar days. There is no second confirmation system.
+- Range text never silently swaps endpoints. Editing an end leaves the start intact. With independentEndpoints=true, editing a start retains a valid end and clears an invalidated draft end. With false, a changed valid start restarts the draft and requires an end, consistent with the existing default calendar interaction. Only a complete valid range emits one callback.
+- Semantic external value changes replace pending text and errors; equivalent object recreation does not. Calendar switching converts a valid text draft through its ISO date without committing; incomplete text remains uncommitted and must be corrected or explicitly discarded. Opening the calendar preserves current manual text rather than restoring an old value.
+- Escape in a dirty input discards its uncommitted text, stops parent dismissal and leaves the input focused. Active-popup Escape continues through the shared dismissal primitive. Cancel discards drafts; **outside popup dismissal retains dirty manual text** while closing the calendar, preventing a subsequent form click from silently submitting the previous date. Existing calendar-only dismissal behavior is unchanged.
+- A dirty manual control exposes Persian custom validity and associated inline feedback after blur/Enter/invalid submit. A scoped capture listener also blocks form submit when text is invalid or valid-but-unconfirmed, including noValidate forms and dispatched submit events. Form owners must still use the normal form/onChange contract and backend validation; directly invoking application submit functions outside DOM form submission is not guarded by this component. There is no automatic ISO name/form serialization.
+- Clear actions retain exactly-once callbacks and discard text/calendar drafts and validation; required fields remain required. Moving focus to clear skips immediate blur commit so a discarded draft is not emitted before null; leaving clear without using it retains the normal blur commit policy. Explicit calendar confirmation returns focus to its originating calendar button. Existing positioning, portal/fallback focus scope, year panel and holiday configuration are reused unchanged.
+
+```tsx
+// Only migrated production consumer: optional birth date, Tehran maximum retained.
+<KoochDatePicker mode="single" manualInput clearable value={birthDate} onChange={setBirthDate}
+  autoConfirmOnSelect showMonthYearSelectors="inline" yearRange={{past:90,future:0}}
+  maxDate={tehranToday} loadHolidayData={false} highlightHolidays={false} showOccasions={false}
+  portal="dialog" />
+
+// Reusable explicit range entry; not enabled on reservation consumers by this task.
+<DateRangePicker manualInput combinedField independentEndpoints value={dates} onChange={setDates}
+  allowSameDay={false} minRangeLength={1} maxRangeLength={30} rangeDurationMode="exclusive"
+  validateInteriorDates disabledDates={unavailableDates} portal="dialog" />
+```
+
+Verification (2026-12-11/12): 75 unique focused cases passed across sequential filtered runs: 19 parsing/masking utility cases, 37 manual picker cases, 15 existing accessibility/popup/clearing regressions, and four relevant GuestCreateDialog cases. The initial text-draft regression exposed a dropped trailing slash during deletion/equivalent rerender; it was corrected and the affected case passed. Later checks cover avoiding blur-focus theft, required-after-clear feedback, and one null callback without committing the discarded draft. Runs include repeated cases and are not additive totals. Final TypeScript (`npm run typecheck -- --incremental false`) exited 0; whitespace checks cover tracked changes and the three new hook/test files. Existing Browserslist age and LF/CRLF notices remain unchanged. Real desktop/mobile RTL, Light/Dark, native caret/paste/IME, touch and screen-reader behavior remain browser-unverified. No full build or broad suite ran; no other production consumer, backend validator or booking policy is migrated.

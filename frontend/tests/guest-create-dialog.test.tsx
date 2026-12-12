@@ -78,9 +78,9 @@ it("clears the optional birth date without loading holidays or submitting the gu
     fireEvent.click(screen.getByRole("button", { name: "ماه فروردین", hidden: true }));
     fireEvent.click(screen.getByRole("button", { name: "نمایش روزها", hidden: true }));
     fireEvent.click(document.querySelector('[data-calendar-date="1991-03-21"]')!);
-    expect(trigger.textContent).toContain("۱۳۷۰");
+    expect((screen.getByRole("textbox", { name: "انتخاب تاریخ تولد" }) as HTMLInputElement).value).toBe("۱۳۷۰/۰۱/۰۱");
     fireEvent.click(screen.getByRole("button", { name: "پاک کردن تاریخ" }));
-    expect(trigger.textContent).not.toContain("۱۳۷۰");
+    expect((screen.getByRole("textbox", { name: "انتخاب تاریخ تولد" }) as HTMLInputElement).value).toBe("");
     expect(document.querySelector("[data-calendar-date]")).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
     expect(mocks.api).not.toHaveBeenCalled();
@@ -88,6 +88,26 @@ it("clears the optional birth date without loading holidays or submitting the gu
     await waitFor(() => expect(mocks.api).toHaveBeenCalledOnce());
     expect(JSON.parse(mocks.api.mock.calls[0][1].body).birthDate).toBeNull();
   } finally { fetch.mockRestore(); }
+});
+
+it("accepts a manually entered birth date, rejects future/incomplete text, and never submits a stale birth date", async () => {
+  await open();
+  fireEvent.click(screen.getByText("اطلاعات تکمیلی (اختیاری)"));
+  names(); fill(/موبایل/, "09120000001"); fill(/کد ملی/, "0012345679");
+  const birth = screen.getByRole("textbox", { name: "انتخاب تاریخ تولد" }) as HTMLInputElement;
+  fireEvent.paste(birth, { clipboardData: { getData: () => "١٣٧٠/٠١/٠١" } });
+  fireEvent.keyDown(birth, { key: "Enter" }); fireEvent.blur(birth);
+  expect(birth.value).toBe("۱۳۷۰/۰۱/۰۱");
+  fill("انتخاب تاریخ تولد", "۱۴۹۰/۰۱/۰۱"); fireEvent.blur(birth); submit();
+  expect(mocks.api).not.toHaveBeenCalled();
+  expect(birth.validity.valid).toBe(false);
+  expect(screen.getByRole("alert").textContent).toContain("محدودیت");
+  fill("انتخاب تاریخ تولد", "۱۳۷۰/۰۱/"); submit();
+  expect(mocks.api).not.toHaveBeenCalled();
+  fireEvent.keyDown(birth, { key: "Escape" });
+  expect(birth.value).toBe("۱۳۷۰/۰۱/۰۱"); submit();
+  await waitFor(() => expect(mocks.api).toHaveBeenCalledOnce());
+  expect(JSON.parse(mocks.api.mock.calls[0][1].body).birthDate).toBe("1991-03-21");
 });
 
 it("keeps essential and conditional identity fields outside the collapsed optional section", async () => {

@@ -7,6 +7,43 @@
   min-block-size: 40px;
 }
 
+.manualControl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  gap: 4px;
+  align-items: center;
+  min-inline-size: 0;
+}
+
+.manualRange {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.calendarTrigger {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--foreground);
+  background: var(--background);
+}
+
+.calendarTrigger:hover { background: var(--muted); }
+.calendarTrigger:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+@media (max-width: 639px), (pointer: coarse) {
+  .manualControl { grid-template-columns: minmax(0, 1fr) 44px; }
+  .calendarTrigger { min-height: 44px; min-width: 44px; }
+}
+
+@media (max-width: 399px) {
+  .manualRange { grid-template-columns: minmax(0, 1fr); }
+}
+
 .clearControl {
   grid-column: 2;
   min-width: 44px;

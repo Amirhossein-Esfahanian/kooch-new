@@ -34,6 +34,8 @@ import {
   useHolidayCalendarDetails,
 } from "@/components/HolidayCalendarDayContent";
 import { useHolidayCalendarMonths } from "@/hooks/useHolidayCalendarMonths";
+import { useManualDateEntry } from "@/hooks/useManualDateEntry";
+import { KoochInput } from "@/components/KoochFormControls";
 
 export interface SharedSingleDateLabels {
   today?: string;
@@ -72,6 +74,7 @@ export interface SharedSingleDatePickerProps extends DatePickerAccessibilityProp
   triggerIcon?: ReactNode;
   showCalendarIcon?: boolean;
   clearable?: boolean;
+  manualInput?: boolean;
   loadHolidayData?: boolean;
   highlightHolidays?: boolean;
   showOccasions?: boolean;
@@ -118,6 +121,7 @@ export function SharedSingleDatePicker({
   triggerIcon,
   showCalendarIcon = false,
   clearable = false,
+  manualInput = false,
   loadHolidayData = true,
   highlightHolidays = true,
   showOccasions = true,
@@ -149,7 +153,7 @@ export function SharedSingleDatePicker({
   const [tempDate, setTempDate] = useState<string | null>(value);
   const [commitError, setCommitError] = useState<string | null>(null);
   const constraints = { disablePastDates, minDate, maxDate, disabledDates };
-  const validationMessage = open ? commitError ?? (tempDate && isDateDisabled(tempDate, constraints)
+  const calendarValidationMessage = open ? commitError ?? (tempDate && isDateDisabled(tempDate, constraints)
     ? "تاریخ انتخاب‌شده با محدودیت‌های فعلی سازگار نیست؛ تاریخ دیگری انتخاب کنید." : null) : null;
   const [visibleMonth, setVisibleMonth] = useState(() =>
     asCalendar(dayjs(), calendarType).startOf("month"),
@@ -158,25 +162,34 @@ export function SharedSingleDatePicker({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const manual = useManualDateEntry({ enabled: manualInput, values: [value], calendarType: activeCalendar, immediate: autoConfirmOnSelect,
+    validate: dates => dates[0] && (isDateDisabled(dates[0], constraints) || (yearRange && isCalendarMonthOutsideBounds(dayjs(dates[0]), activeCalendar, { ...constraints, yearRange })))
+      ? "تاریخ واردشده با محدودیت‌های مجاز سازگار نیست." : null,
+    onDraft: dates => { setTempDate(dates[0]); setCommitError(null); },
+    onCommit: (dates, restoreFocus) => commit(dates[0], restoreFocus),
+    onConfirm: () => triggerRef.current?.click(), onEscape: () => close(false),
+  });
+  const validationMessage = manual.error ?? calendarValidationMessage;
   const [position, , portalTarget, nativePopover] = useAnchoredPopover(open, triggerRef, popoverRef, false, {
     portal, strategy: portal ? "fixed" : "absolute", gap: size === "compact" ? 8 : 12,
     maxHeight: size === "compact" ? viewportHeight => Math.min(viewportHeight * .72, 360) : undefined,
-    onDismiss: reason => close(reason !== "outside"),
+    onDismiss: reason => close(reason !== "outside", reason !== "outside"),
   });
-  function close(restoreFocus = true) {
+  function close(restoreFocus = true, discardManual = true) {
+    if (manualInput && discardManual) manual.reset();
     setTempDate(value);
     setOpen(false);
     setPanelOpen(false);
     setCommitError(null);
     if (restoreFocus) window.requestAnimationFrame(() => triggerRef.current?.focus());
   }
-  function commit(date: string | null) {
+  function commit(date: string | null, restoreFocus = true) {
     if (date && isDateDisabled(date, constraints)) {
       setCommitError("تاریخ انتخاب‌شده با محدودیت‌های فعلی سازگار نیست؛ تاریخ دیگری انتخاب کنید.");
       return;
     }
     onChange(date);
-    close();
+    close(restoreFocus);
   }
   const buttonClass = `kooch-form-control ${
     controlClassName ??
@@ -236,10 +249,17 @@ export function SharedSingleDatePicker({
         </label>
       )}
       <div className={clearable ? styles.clearableControl : "contents"}>
+      <div className={manualInput ? styles.manualControl : "contents"}>
+      {manualInput && <KoochInput {...manual.inputProps(0)} id={controlId}
+        aria-label={ariaLabel ?? (ariaLabelledBy ? undefined : label ?? placeholder)} aria-labelledby={ariaLabelledBy}
+        aria-describedby={[ariaDescribedBy, validationMessage ? errorId : null].filter(Boolean).join(" ") || undefined}
+        aria-invalid={Boolean(validationMessage) || ariaInvalid} aria-required={ariaRequired}
+        required={ariaRequired === true || ariaRequired === "true"}
+        className={`min-w-0 w-full ${controlClassName ?? ""}`} />}
       <button
         ref={triggerRef}
-        id={controlId}
-        aria-label={ariaLabel}
+        id={manualInput ? `${controlId}-calendar` : controlId}
+        aria-label={manualInput ? ariaLabel ?? label ?? placeholder : ariaLabel}
         aria-labelledby={ariaLabelledBy}
         aria-describedby={[ariaDescribedBy, validationMessage ? errorId : null].filter(Boolean).join(" ") || undefined}
         aria-invalid={validationMessage ? true : ariaInvalid}
@@ -247,15 +267,16 @@ export function SharedSingleDatePicker({
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={popupId}
-        className={buttonClass}
+        className={manualInput ? styles.calendarTrigger : buttonClass}
         data-control-active={open ? "true" : undefined}
         onClick={() => {
-          visibleContextRef.current = value ? dayjs(value) : dayjs();
+          const openingDate = manualInput && manual.dirty ? manual.parsed[0] : value;
+          visibleContextRef.current = openingDate ? dayjs(openingDate) : dayjs();
           setPanelOpen(false);
-          setTempDate(value);
+          setTempDate(openingDate);
           setCommitError(null);
           setVisibleMonth(
-            asCalendar(value ? dayjs(value) : dayjs(), activeCalendar).startOf(
+            asCalendar(visibleContextRef.current, activeCalendar).startOf(
               "month",
             ),
           );
@@ -263,26 +284,30 @@ export function SharedSingleDatePicker({
         }}
         type="button"
       >
-        {icon ? <span className="flex min-w-0 items-center gap-2">
+        {manualInput ? icon ?? <KoochIcon name="calendar" /> : icon ? <span className="flex min-w-0 items-center gap-2">
           {icon}<span className={`min-w-0 text-sm font-normal ${value ? "text-foreground" : "text-muted-foreground"}`}>{displayDate(value, activeCalendar, placeholder)}</span>
         </span> : <span className={`text-sm font-normal ${value ? "text-foreground" : "text-muted-foreground"}`}>
           {displayDate(value, activeCalendar, placeholder)}
         </span>}
       </button>
+      </div>
       {clearable && value && <KoochButton
         type="button" variant="ghost" size="icon" className={styles.clearControl}
         aria-label="پاک کردن تاریخ"
+        data-date-clear={controlId} onBlur={manualInput ? manual.blur : undefined}
         onClick={() => {
           setTempDate(null);
           setCommitError(null);
           setOpen(false);
           setPanelOpen(false);
           holidayDetails.reset();
+          if (manualInput) manual.reset([null]);
           onChange(null);
           window.requestAnimationFrame(() => triggerRef.current?.focus());
         }}
       ><KoochIcon name="close" /></KoochButton>}
       </div>
+      {manualInput && validationMessage && <p id={errorId} role="alert" className="text-sm text-destructive">{validationMessage}</p>}
 
       {open && (
         <PopupHost target={portalTarget}>
@@ -451,6 +476,7 @@ export function SharedSingleDatePicker({
                   onClick={() => {
                     if (disabled) return;
                     setTempDate(iso);
+                    if (manualInput) manual.stage([iso]);
                     setCommitError(null);
                     holidayDetails.selectHoliday(holiday);
                     if (autoConfirmOnSelect) {
@@ -472,7 +498,7 @@ export function SharedSingleDatePicker({
             })}
           </div>
           </>}
-          {validationMessage && <p id={errorId} role="alert" className="mt-2 text-sm text-destructive">{validationMessage}</p>}
+          {!manualInput && validationMessage && <p id={errorId} role="alert" className="mt-2 text-sm text-destructive">{validationMessage}</p>}
           {!autoConfirmOnSelect && (
             <div
               className={
@@ -508,13 +534,13 @@ export function SharedSingleDatePicker({
                   {cancelText}
                 </button>
                 <button
-                  disabled={Boolean(tempDate && isDateDisabled(tempDate, constraints))}
+                  disabled={Boolean((manualInput && manual.dirty && manual.validation) || (tempDate && isDateDisabled(tempDate, constraints)))}
                   className={
                     size === "compact"
                       ? "shrink-0 rounded-md bg-[var(--theme-primary)] px-3 py-1.5 text-xs font-bold text-primary-foreground hover:bg-[var(--theme-primary-hover)]"
                       : "shrink-0 rounded-lg bg-[var(--theme-primary)] px-5 py-2 text-sm font-bold text-primary-foreground hover:bg-[var(--theme-primary-hover)]"
                   }
-                  onClick={() => commit(tempDate)}
+                  onClick={() => manualInput && manual.dirty ? manual.commit(true) : commit(tempDate)}
                   type="button"
                 >
                   {confirmText}
@@ -546,6 +572,7 @@ export function SharedSingleDatePicker({
                     asCalendar(today, activeCalendar).startOf("month"),
                   );
                   setTempDate(toIso(today));
+                  if (manualInput) manual.stage([toIso(today)]);
                   setCommitError(null);
                 }}
                 type="button"
