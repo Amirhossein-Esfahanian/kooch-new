@@ -84,9 +84,7 @@ public class GuestService(KoochDbContext dbContext) : IGuestService
         var errors = new List<ValidationResult>();
         if (!Validator.TryValidateObject(request, new ValidationContext(request), errors, true))
             throw new ArgumentException(errors[0].ErrorMessage);
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, IranSiteTime.BusinessTimeZone));
-        if (request.BirthDate > today)
-            throw new ArgumentException("تاریخ تولد نمی‌تواند در آینده باشد.");
+        ValidateBirthDate(request.BirthDate);
         var normalized = Normalize(request);
         await EnsureNoDuplicateAsync(normalized, null, cancellationToken);
 
@@ -109,6 +107,7 @@ public class GuestService(KoochDbContext dbContext) : IGuestService
             ?? throw new KeyNotFoundException("Guest not found.");
 
         ValidateIdentity(request.Nationality, request.NationalCode, request.PassportNumber);
+        ValidateBirthDate(request.BirthDate);
         var normalized = Normalize(request);
         await EnsureNoDuplicateAsync(normalized, id, cancellationToken);
 
@@ -116,6 +115,13 @@ public class GuestService(KoochDbContext dbContext) : IGuestService
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return Map(guest);
+    }
+
+    private static void ValidateBirthDate(DateOnly? birthDate)
+    {
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, IranSiteTime.BusinessTimeZone));
+        if (birthDate > today)
+            throw new ArgumentException("تاریخ تولد نمی‌تواند در آینده باشد.");
     }
 
     public async Task DeleteAsync(int id, CancellationToken cancellationToken = default)

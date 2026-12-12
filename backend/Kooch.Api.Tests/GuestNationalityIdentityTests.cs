@@ -14,6 +14,54 @@ public sealed class GuestNationalityIdentityTests
     private const string ValidNationalCode = "1234567891";
 
     [Theory]
+    [InlineData(-40000)]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(null)]
+    public async Task AdminUpdate_BirthDateUsesCreationBoundaryAndPreservesOtherFields(int? dayOffset)
+    {
+        await using var db = CreateContext();
+        var service = new GuestService(db);
+        var original = CreateIranian();
+        original.BirthDate = new DateOnly(1900, 1, 1);
+        var created = await service.CreateAsync(original);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, IranSiteTime.BusinessTimeZone));
+        var request = new GuestUpdateRequest
+        {
+            FirstName = "Updated", LastName = original.LastName, Mobile = original.Mobile,
+            Nationality = original.Nationality, NationalCode = original.NationalCode,
+            BirthDate = dayOffset.HasValue ? today.AddDays(dayOffset.Value) : null,
+            Email = "updated@example.test", Gender = "Female", Address = "Updated address", Notes = "Updated notes"
+        };
+        if (dayOffset > 0)
+        {
+            var error = await Assert.ThrowsAsync<ArgumentException>(() => service.UpdateAsync(created.Id, request));
+            Assert.Equal("تاریخ تولد نمی‌تواند در آینده باشد.", error.Message);
+            db.ChangeTracker.Clear();
+            var unchanged = await service.GetAsync(created.Id);
+            Assert.Equal(original.BirthDate, unchanged.BirthDate);
+            Assert.Equal(original.FirstName, unchanged.FirstName);
+            Assert.Null(unchanged.Notes);
+            return;
+        }
+
+        await service.UpdateAsync(created.Id, request);
+        db.ChangeTracker.Clear();
+        var saved = await service.GetAsync(created.Id);
+        Assert.Equal(request.BirthDate, saved.BirthDate);
+        Assert.Equal(request.FirstName, saved.FirstName);
+        Assert.Equal(request.LastName, saved.LastName);
+        Assert.Equal(request.Mobile, saved.Mobile);
+        Assert.Equal(request.NationalCode, saved.NationalCode);
+        Assert.Equal(request.Email, saved.Email);
+        Assert.Equal(request.Gender, saved.Gender);
+        Assert.Equal(request.Address, saved.Address);
+        Assert.Equal(request.Notes, saved.Notes);
+        Assert.Equal(created.UserId, saved.UserId);
+    }
+
+    [Theory]
     [InlineData(-1)]
     [InlineData(0)]
     [InlineData(1)]

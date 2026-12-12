@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-12 (6F-16J1).
+Status: maintained component contract. Updated: 2026-12-12 (6F-16J1B).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -472,6 +472,14 @@ GuestManagement now uses KoochDatePicker instead of a native date input. Creatio
 Changelog: 6F-16J1 — adopt the existing birth-date configuration in guest editing; share the unchanged creation preset. Existing manual-entry form guards prevent dirty, incomplete, impossible and future text from silently submitting the previous date.
 
 Verification (2026-12-12): nine focused GuestManagement cases passed across sequential runs, covering saved/historical dates, unchanged update fields, normalized ISO editing, clearing, four invalid/incomplete/uncommitted cases, and immediate calendar selection/panel dismissal. Two relevant existing creation cases also passed after preset extraction; unrelated cases were filtered out. Initial new panel assertions used the wrong accessible name/pressed attribute and were corrected to match the existing accessibility contract. Backend read-only inspection found future-birth validation in CreateAsync only: GuestUpdateRequest and GuestService.UpdateAsync do not reject future dates. This backend gap is deferred to a separate task; no backend changes were made. Real desktop/mobile RTL, theme and screen-reader checks were not run.
+
+### Server birth-date validation completion (6F-16J1B)
+
+GuestService now shares one `ValidateBirthDate(DateOnly?)` helper between CreateAsync and UpdateAsync. It compares with today's date in `IranSiteTime.BusinessTimeZone` (Tehran): past dates, today and null are valid; future dates throw the existing Persian message `تاریخ تولد نمی‌تواند در آینده باشد.` through the existing ArgumentException → HTTP 400 `{ message }` contract. There is no lower age/year boundary: historical dates outside the frontend navigation window remain valid. Update authorization, duplicate checking, DTOs and all other fields are unchanged. This closes the backend gap recorded in 6F-16J1; no frontend or schema change is required.
+
+Changelog: 6F-16J1B — shared server birth-date validation applied to guest updates as well as creation.
+
+Verification (2026-12-12): eight focused backend cases passed (five update boundary/null cases and three existing creation regressions), with zero failures/skips. Update cases verify persisted unrelated fields and no changes after rejection; a date more than 90 years old remains valid. API compilation succeeded as part of the test run using a separate BaseOutputPath after the first default-output run was blocked by the running API executable. No service was stopped. Existing ImageSharp Debug license and unrelated compiler/analyzer warnings remain. `git diff --check` passed. Tests use the existing isolated InMemory fixture; no application database or HTTP integration test was used.
 
 ## Keyboard navigation and focus (6F-16I)
 
