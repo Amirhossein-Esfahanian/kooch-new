@@ -10,6 +10,8 @@ import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { KoochDialog } from "@/components/KoochDialog";
 import { GuestCreateDialog } from "./GuestCreateDialog";
+import { KoochDatePicker } from "@/components/KoochDatePicker";
+import { guestBirthDateOptions } from "./guest-birth-date";
 import {
   KoochField,
   KoochInput,
@@ -509,10 +511,10 @@ export function GuestManagement() {
                 </>
               )}
               <KoochField label="تاریخ تولد">
-                <KoochInput
-                  onChange={(event) => updateForm("birthDate", event.target.value)}
-                  type="date"
-                  value={form.birthDate}
+                <KoochDatePicker
+                  {...guestBirthDateOptions()}
+                  onChange={(value: string | null) => updateForm("birthDate", value ?? "")}
+                  value={form.birthDate || null}
                 />
               </KoochField>
               <KoochField label="جنسیت">

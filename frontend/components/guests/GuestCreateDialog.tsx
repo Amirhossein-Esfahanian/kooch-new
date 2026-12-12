@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochDialog } from "@/components/KoochDialog";
 import { KoochDatePicker } from "@/components/KoochDatePicker";
-import { KoochSvgIcon } from "@/components/KoochSvgIcon";
+import { guestBirthDateOptions } from "./guest-birth-date";
 import { KoochField, KoochInput, KoochSelect, KoochTextarea } from "@/components/KoochFormControls";
 import disclosureStyles from "@/components/KoochDisclosure.module.css";
 import { normalizeIranianNationalCode, validateIranianNationalCode } from "@/lib/iran-national-code";
@@ -32,7 +32,6 @@ export function GuestCreateDialog({ open, onOpenChange, onCreated }: {
   const optionalRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => { if (!open) { setForm(initialForm); setErrors({}); } }, [open]);
   const iranian = form.identityMode === "Iranian";
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   function update(field: Field, value: string) {
     setForm(current => ({ ...current, [field]: value }));
     setErrors(current => ({ ...current, [field]: undefined }));
@@ -109,12 +108,8 @@ export function GuestCreateDialog({ open, onOpenChange, onCreated }: {
         <fieldset disabled={saving} className={styles.fields}>
           <div role="group" aria-labelledby="guest-create-birth-date-label" className="grid gap-2">
             <span id="guest-create-birth-date-label" className="text-sm font-semibold text-foreground">تاریخ تولد</span>
-            <KoochDatePicker mode="single" label={null} placeholder="انتخاب تاریخ تولد" portal="dialog"
-                autoConfirmOnSelect showMonthYearSelectors="inline" yearRange={{ past: 90, future: 0 }} maxDate={today}
-                manualInput clearable loadHolidayData={false} highlightHolidays={false} showOccasions={false}
-              triggerIcon={<KoochSvgIcon src="/svgs/calendar-2.svg" className="text-muted-foreground" />}
-              controlClassName="h-10 w-full px-3 py-2 text-start text-sm"
-              value={form.birthDate || null} onChange={value => update("birthDate", value ?? "")} />
+            <KoochDatePicker {...guestBirthDateOptions()}
+              value={form.birthDate || null} onChange={(value: string | null) => update("birthDate", value ?? "")} />
           </div>
           <KoochField label="جنسیت"><KoochSelect value={form.gender} onChange={event => update("gender", event.target.value)}><option value="">انتخاب نشده</option><option value="Female">زن</option><option value="Male">مرد</option><option value="Other">سایر</option></KoochSelect></KoochField>
           <KoochField label="آدرس" className={styles.fullWidth}><KoochTextarea className={styles.textarea} rows={2} maxLength={1000} value={form.address} onChange={event => update("address", event.target.value)} /></KoochField>

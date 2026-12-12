@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-12 (6F-16I).
+Status: maintained component contract. Updated: 2026-12-12 (6F-16J1).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -306,6 +306,7 @@ Paths are under `frontend/`. Counts exclude implementation wrappers and the gate
 | `components/booking/PropertyBookingPanel.tsx` | Marketplace/Direct; Compact, past disabled, compact spacing; Direct book entry uses separate fields |
 | `components/reservations/ManualReservationDialog.tsx` | Stay range, shared modal, min today on create, explicit confirm; wizard combined labels |
 | `components/guests/GuestCreateDialog.tsx` | Birth date, manualInput=true, immediate commit, inline panel, past=90/future=0, max Tehran today, existing icon/dialog portal; clearable=true and all three holiday options=false; server validation unchanged |
+| `components/guests/GuestManagement.tsx` | Optional editing birth date: same shared `guest-birth-date.tsx` preset as creation (6F-16J1). Saved ISO values, including historical dates outside navigation bounds, remain unchanged until edited. Manual dirty/invalid text blocks stale form submission through the existing picker contract |
 | `components/reservations/AdminReservationsWorkspace.tsx` | Six single, compact, immediate date filters |
 | `components/reservations/ReservationDetailsDialog.tsx` | Refund date migrated to dialog portal in 16B; manual receipt already uses dialog portal; compact/immediate; separate time fields |
 | `components/tasks/AdminTaskCreateDialog.tsx` | Due date, compact dialog portal (16B migration), explicit confirm; caller combines local date/time and supplies clear |
@@ -317,7 +318,7 @@ Paths are under `frontend/`. Counts exclude implementation wrappers and the gate
 
 There are 12 application consumer files / 21 JSX sites at the 16R baseline. `components/dev/DatePickerTestSurface.tsx` has five examples; `app/dev/date-picker-test/page.tsx` returns notFound in production. It can still load holiday metadata outside production.
 
-Native date bypasses: GuestManagement editing birth date; Owner reservation filters. Native datetime-local: Admin withdrawals and settlements. Native time controls remain in checkout, property forms/wizard, tasks and receipt/refund forms; the shared picker does not support time. CalendarRangeGridEditor, RoomPricingMatrixEditor, RoomPricingCalendar, OwnerPricingGrid/OwnerInventoryGrid and PublicRoomTypeCalendarDialog are specialized inventory/pricing grids, not interchangeable form pickers.
+Native date bypasses: Owner reservation filters. Native datetime-local: Admin withdrawals and settlements. Native time controls remain in checkout, property forms/wizard, tasks and receipt/refund forms; the shared picker does not support time. CalendarRangeGridEditor, RoomPricingMatrixEditor, RoomPricingCalendar, OwnerPricingGrid/OwnerInventoryGrid and PublicRoomTypeCalendarDialog are specialized inventory/pricing grids, not interchangeable form pickers.
 
 ## Known limitations and compatibility boundaries
 
@@ -463,6 +464,14 @@ Verification (2026-12-11): 24 unique focused cases passed across three sequentia
 ```
 
 Verification (2026-12-11/12): 75 unique focused cases passed across sequential filtered runs: 19 parsing/masking utility cases, 37 manual picker cases, 15 existing accessibility/popup/clearing regressions, and four relevant GuestCreateDialog cases. The initial text-draft regression exposed a dropped trailing slash during deletion/equivalent rerender; it was corrected and the affected case passed. Later checks cover avoiding blur-focus theft, required-after-clear feedback, and one null callback without committing the discarded draft. Runs include repeated cases and are not additive totals. Final TypeScript (`npm run typecheck -- --incremental false`) exited 0; whitespace checks cover tracked changes and the three new hook/test files. Existing Browserslist age and LF/CRLF notices remain unchanged. Real desktop/mobile RTL, Light/Dark, native caret/paste/IME, touch and screen-reader behavior remain browser-unverified. No full build or broad suite ran; no other production consumer, backend validator or booking policy is migrated.
+
+## Guest editing adoption (6F-16J1)
+
+GuestManagement now uses KoochDatePicker instead of a native date input. Creation and editing share `components/guests/guest-birth-date.tsx`; it supplies single mode, immediate selection, inline month/year navigation, past=90/future=0, Tehran today maxDate, manual input, clearable, calendar-2 icon, dialog portal and all holiday options disabled. No picker defaults or other consumers change. `value` remains the saved Gregorian ISO string or null; clearing submits null. Historical values outside navigation bounds are displayed and preserved, not silently clamped.
+
+Changelog: 6F-16J1 — adopt the existing birth-date configuration in guest editing; share the unchanged creation preset. Existing manual-entry form guards prevent dirty, incomplete, impossible and future text from silently submitting the previous date.
+
+Verification (2026-12-12): nine focused GuestManagement cases passed across sequential runs, covering saved/historical dates, unchanged update fields, normalized ISO editing, clearing, four invalid/incomplete/uncommitted cases, and immediate calendar selection/panel dismissal. Two relevant existing creation cases also passed after preset extraction; unrelated cases were filtered out. Initial new panel assertions used the wrong accessible name/pressed attribute and were corrected to match the existing accessibility contract. Backend read-only inspection found future-birth validation in CreateAsync only: GuestUpdateRequest and GuestService.UpdateAsync do not reject future dates. This backend gap is deferred to a separate task; no backend changes were made. Real desktop/mobile RTL, theme and screen-reader checks were not run.
 
 ## Keyboard navigation and focus (6F-16I)
 
