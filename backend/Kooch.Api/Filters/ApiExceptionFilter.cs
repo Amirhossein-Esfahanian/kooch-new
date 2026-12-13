@@ -11,6 +11,13 @@ public class ApiExceptionFilter : IExceptionFilter
 {
     public void OnException(ExceptionContext context)
     {
+        if (context.Exception is InventoryAdjustmentConflictException inventory)
+        {
+            context.Result = new ObjectResult(new { message = inventory.Message, code = inventory.Code, preview = inventory.Preview })
+            { StatusCode = inventory.IsStale ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest };
+            context.ExceptionHandled = true;
+            return;
+        }
         if (context.Exception is ManualPaymentReviewException review)
         {
             context.Result = new ConflictObjectResult(new { message = review.Message, code = review.Code });

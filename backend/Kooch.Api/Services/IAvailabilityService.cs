@@ -5,6 +5,12 @@ namespace Kooch.Api.Services;
 
 public interface IAvailabilityService
 {
+    Task<InventoryAdjustmentPreview> PreviewInventoryRangeAsync(int userId, UserRole role, int propertyId,
+        BulkInventoryRequest request, CancellationToken cancellationToken = default);
+
+    Task<InventoryAdjustmentPreview> PreviewInventoryCellsAsync(int userId, UserRole role, int propertyId,
+        BulkInventoryCellsRequest request, CancellationToken cancellationToken = default);
+
     Task<PropertyInventoryResponse> GetPropertyInventoryAsync(
         int userId,
         UserRole role,

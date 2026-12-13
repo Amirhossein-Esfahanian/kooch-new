@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Kooch.Api.Tests;
 
-public sealed class AvailabilityServiceWriteTests
+public sealed partial class AvailabilityServiceWriteTests
 {
     private static readonly DateOnly Day = new(2035, 4, 1);
     private static KoochDbContext Open() => new(new DbContextOptionsBuilder<KoochDbContext>()
@@ -140,7 +140,9 @@ public sealed class AvailabilityServiceWriteTests
         Assert.Equal(new[] { 2, 3 }, rows.Select(row => row.AvailableCount));
         var audits = await db.AuditLogs.CountAsync();
         request.RemainingCapacity = 3; // First date fits, second exceeds physical capacity.
-        await Assert.ThrowsAsync<ArgumentException>(() => Service(db).BulkUpdateInventoryAsync(1, UserRole.SuperAdmin, 10, request));
+        var conflict = await Assert.ThrowsAsync<InventoryAdjustmentConflictException>(() => Service(db).BulkUpdateInventoryAsync(1, UserRole.SuperAdmin, 10, request));
+        Assert.False(conflict.IsStale);
+        Assert.Equal(Day.AddDays(1), Assert.Single(conflict.Preview.Conflicts).Date);
         Assert.Equal(new[] { 2, 3 }, rows.Select(row => row.AvailableCount));
         Assert.Equal(audits, await db.AuditLogs.CountAsync());
         Assert.DoesNotContain(db.ChangeTracker.Entries<Availability>(), entry => entry.State != EntityState.Unchanged);

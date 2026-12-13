@@ -22,7 +22,8 @@ public partial class AvailabilityService
     }
 
     private sealed record InventoryPlan(RoomType RoomType, DateOnly Date, Availability? Existing,
-        int ConfiguredCapacity, AvailabilityStatus Status, bool IsClosed);
+        int ConfiguredCapacity, AvailabilityStatus Status, bool IsClosed,
+        EffectiveAvailabilityNight Night, int MaximumRemainingCapacity);
 
     private static IEnumerable<DateOnly> InventoryDates(DateOnly start, DateOnly end)
     {
@@ -31,7 +32,7 @@ public partial class AvailabilityService
 
     private async Task<List<InventoryPlan>> PlanInventoryUpdatesAsync(int propertyId,
         IEnumerable<(int RoomTypeId, DateOnly Date)> targets, InventoryCapacityUpdate request,
-        AvailabilityStatus legacyDefaultStatus, CancellationToken ct)
+        AvailabilityStatus legacyDefaultStatus, CancellationToken ct, bool proposeAdjustments = false)
     {
         var legacy = request.AvailableCount.HasValue;
         if (legacy && (request.RemainingCapacity.HasValue || request.IsClosed.HasValue) ||
@@ -78,6 +79,11 @@ public partial class AvailabilityService
                 throw new ArgumentException($"موجودی فعلی اتاق {type.Name} در تاریخ {cell.Date:yyyy-MM-dd} با ظرفیت یا رزروهای فعال سازگار نیست؛ بررسی دستی لازم است.");
             if (row is not null && (row.AvailableCount != night.ConfiguredCapacity || row.Status != night.ConfiguredStatus || row.IsClosed != night.IsClosed))
                 throw new InvalidOperationException("اطلاعات موجودی تغییر کرده است؛ اطلاعات را دوباره دریافت کنید.");
+            if (proposeAdjustments && request.RemainingCapacity > type.TotalInventory)
+                throw new ArgumentException($"موجودی درخواستی نمی‌تواند بیشتر از ظرفیت فیزیکی {type.TotalInventory} باشد. ({type.Name}، {cell.Date:yyyy-MM-dd})");
+            var maximumRemaining = type.TotalInventory - night.ClaimedCapacity;
+            var remaining = proposeAdjustments && request.RemainingCapacity.HasValue
+                ? Math.Min(request.RemainingCapacity.Value, maximumRemaining) : request.RemainingCapacity;
 
             var status = legacy ? request.Status ?? legacyDefaultStatus :
                 request.IsClosed == false ? request.Status ??
@@ -86,7 +92,7 @@ public partial class AvailabilityService
             var closed = legacy ? status == AvailabilityStatus.Unavailable : request.IsClosed ?? (row is null || night.IsClosed);
             if (!legacy && row is null) status = request.Status ?? AvailabilityStatus.Available;
             var configured = legacy ? (status == AvailabilityStatus.Unavailable ? 0L : request.AvailableCount!.Value) :
-                request.RemainingCapacity.HasValue ? (long)night.ClaimedCapacity + request.RemainingCapacity.Value : night.ConfiguredCapacity;
+                remaining.HasValue ? (long)night.ClaimedCapacity + remaining.Value : night.ConfiguredCapacity;
             if (configured > type.TotalInventory)
                 throw new ArgumentException($"ظرفیت انتخاب‌شده نمی‌تواند بیشتر از {type.TotalInventory} باشد. ({type.Name}، {cell.Date:yyyy-MM-dd})");
             if (configured < night.ClaimedCapacity)
@@ -94,7 +100,7 @@ public partial class AvailabilityService
             // A closure-only request must never create or activate an unconfigured date.
             if (!legacy && row is null && !request.RemainingCapacity.HasValue)
                 throw new ArgumentException("برای این تاریخ هنوز موجودی تنظیم نشده است.");
-            plans.Add(new(type, cell.Date, row, (int)configured, status, closed));
+            plans.Add(new(type, cell.Date, row, (int)configured, status, closed, night, maximumRemaining));
         }
         return plans;
     }

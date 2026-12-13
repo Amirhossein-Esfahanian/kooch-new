@@ -62,6 +62,22 @@ public class OwnerAvailabilityController(IAvailabilityService availabilityServic
             user.UserId, user.Role, propertyId, request, cancellationToken));
     }
 
+    [HttpPost("properties/{propertyId:int}/inventory/bulk/preview")]
+    public async Task<ActionResult<InventoryAdjustmentPreview>> PreviewInventoryRange(
+        int propertyId, BulkInventoryRequest request, CancellationToken cancellationToken)
+    {
+        var user = GetCurrentUser();
+        return Ok(await availabilityService.PreviewInventoryRangeAsync(user.UserId, user.Role, propertyId, request, cancellationToken));
+    }
+
+    [HttpPost("properties/{propertyId:int}/inventory/bulk-cells/preview")]
+    public async Task<ActionResult<InventoryAdjustmentPreview>> PreviewInventoryCells(
+        int propertyId, BulkInventoryCellsRequest request, CancellationToken cancellationToken)
+    {
+        var user = GetCurrentUser();
+        return Ok(await availabilityService.PreviewInventoryCellsAsync(user.UserId, user.Role, propertyId, request, cancellationToken));
+    }
+
     [HttpPost("properties/{propertyId:int}/inventory/bulk-cells")]
     [ProducesResponseType<IReadOnlyList<InventoryDayResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<InventoryDayResponse>>> BulkUpdateInventoryCells(

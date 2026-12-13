@@ -17,7 +17,15 @@ public class InventoryCapacityUpdate
     public AvailabilityStatus? Status { get; set; }
 }
 
-public class BulkInventoryRequest : InventoryCapacityUpdate
+public class BulkInventoryCapacityUpdate : InventoryCapacityUpdate
+{
+    public bool ConfirmAdjustedCapacity { get; set; }
+
+    [StringLength(64, MinimumLength = 64, ErrorMessage = "شناسهٔ بررسی موجودی معتبر نیست.")]
+    public string? AdjustmentReviewHash { get; set; }
+}
+
+public class BulkInventoryRequest : BulkInventoryCapacityUpdate
 {
     public int? RoomTypeId { get; set; }
     public DateOnly StartDate { get; set; }
@@ -30,7 +38,7 @@ public class UpsertInventoryRequest : InventoryCapacityUpdate
     public DateOnly Date { get; set; }
 }
 
-public class BulkInventoryCellsRequest : InventoryCapacityUpdate
+public class BulkInventoryCellsRequest : BulkInventoryCapacityUpdate
 {
     [MinLength(1)]
     public IReadOnlyList<BulkInventoryCellItem> Items { get; set; } = [];

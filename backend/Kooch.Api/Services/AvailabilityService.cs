@@ -32,25 +32,13 @@ public partial class AvailabilityService(
         BulkInventoryRequest request,
         CancellationToken cancellationToken = default)
     {
-        ValidateDateRange(request.StartDate, request.EndDate);
-        await EnsureCanManagePropertyAsync(userId, role, propertyId, cancellationToken);
-
-        var roomTypes = await dbContext.RoomTypes
-            .Where(roomType => roomType.PropertyId == propertyId &&
-                               roomType.IsActive &&
-                               (!request.RoomTypeId.HasValue || roomType.Id == request.RoomTypeId.Value))
-            .ToListAsync(cancellationToken);
-
-        if (request.RoomTypeId.HasValue && roomTypes.Count == 0)
-        {
-            throw new KeyNotFoundException("Room type not found.");
-        }
-
-        var roomTypeIds = roomTypes.Select(roomType => roomType.Id).ToArray();
+        var targets = await ResolveInventoryRangeAsync(userId, role, propertyId, request, cancellationToken);
+        var roomTypeIds = targets.Select(item => item.RoomTypeId).Distinct().ToArray();
         await using var transaction = await BeginInventoryTransactionAsync(cancellationToken);
-        var plans = await PlanInventoryUpdatesAsync(propertyId,
-            roomTypeIds.SelectMany(id => InventoryDates(request.StartDate, request.EndDate).Select(date => (id, date))),
-            request, request.AvailableCount == 0 ? AvailabilityStatus.Unavailable : AvailabilityStatus.Available, cancellationToken);
+        var plans = await PlanInventoryUpdatesAsync(propertyId, targets, request,
+            request.AvailableCount == 0 ? AvailabilityStatus.Unavailable : AvailabilityStatus.Available, cancellationToken,
+            proposeAdjustments: request.RemainingCapacity.HasValue);
+        ValidateBulkAdjustment(userId, propertyId, request, plans);
         ApplyInventoryPlans(plans);
 
         auditLogService.RecordInventoryChanges(userId, propertyId, roomTypeIds);
@@ -69,28 +57,13 @@ public partial class AvailabilityService(
         BulkInventoryCellsRequest request,
         CancellationToken cancellationToken = default)
     {
-        await EnsureCanManagePropertyAsync(userId, role, propertyId, cancellationToken);
-        if (request.Items.Count == 0)
-        {
-            throw new ArgumentException("At least one inventory cell is required.");
-        }
-
-        var roomTypeIds = request.Items.Select(item => item.RoomTypeId).Distinct().ToArray();
-        var roomTypes = await dbContext.RoomTypes
-            .Where(roomType => roomType.PropertyId == propertyId &&
-                               roomType.IsActive &&
-                               roomTypeIds.Contains(roomType.Id))
-            .ToDictionaryAsync(roomType => roomType.Id, cancellationToken);
-
-        if (roomTypes.Count != roomTypeIds.Length)
-        {
-            throw new KeyNotFoundException("One or more room types were not found.");
-        }
-
-        var dates = request.Items.Select(item => item.Date).Distinct().ToArray();
+        var targets = await ResolveInventoryCellsAsync(userId, role, propertyId, request, cancellationToken);
+        var roomTypeIds = targets.Select(item => item.RoomTypeId).Distinct().ToArray();
+        var dates = targets.Select(item => item.Date).Distinct().ToArray();
         await using var transaction = await BeginInventoryTransactionAsync(cancellationToken);
-        var plans = await PlanInventoryUpdatesAsync(propertyId, request.Items.Select(item => (item.RoomTypeId, item.Date)),
-            request, AvailabilityStatus.Available, cancellationToken);
+        var plans = await PlanInventoryUpdatesAsync(propertyId, targets, request, AvailabilityStatus.Available, cancellationToken,
+            proposeAdjustments: request.RemainingCapacity.HasValue);
+        ValidateBulkAdjustment(userId, propertyId, request, plans);
         var updated = ApplyInventoryPlans(plans);
 
         auditLogService.RecordInventoryChanges(userId, propertyId, roomTypeIds);

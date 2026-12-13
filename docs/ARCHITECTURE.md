@@ -138,6 +138,37 @@ New explicit closure preserves the stored Available/OnRequest mode; EffectiveAva
 
 Verification: final sequential run passed 61 focused contract/write/effective-availability/audit tests, including two real isolated SQL Server tests (both inventory/preparation lock orders and injected pre-commit rollback of inventory/closure/audit). Zero failures/skips. API Debug compilation and git diff --check succeeded. One intermediate compiler run crashed in the ASP.NET analyzer with an internal CLR error before test execution; limiting the compiler process to two processors and disabling concurrent compilation resolved it without disabling analyzers or changing project configuration. The SQL fixture creates and deletes only GUID-named local test databases. Production data and services are untouched. Existing compiler/ImageSharp license warnings remain.
 
+### Adjusted bulk inventory review (6F-17B2)
+
+Existing bulk writes remain strict by default. Capacity conflicts do not persist a partially valid subset or silently clamp values. The same planner now prepares proposals for both bulk routes; only an explicit, matching review confirmation permits applying adjusted values. Single-cell writes, legacy `availableCount`, reservations and physical-count editing retain their existing contracts.
+
+Management preview routes (POST, same property authorization and request scope as their write routes):
+
+- `/api/owner/properties/{propertyId}/inventory/bulk/preview` takes `BulkInventoryRequest`.
+- `/api/owner/properties/{propertyId}/inventory/bulk-cells/preview` takes `BulkInventoryCellsRequest`.
+
+Preview requires `remainingCapacity`, without legacy `availableCount` or confirmation fields. It performs no SaveChanges or auditing. It returns HTTP 200 with `propertyId`, `requestedRemainingCapacity`, `reviewHash`, all proposed `items`, `conflicts`, `hasConflicts`, and affected-room-type/date/cell plus conflicting-date/cell counts. Date counts are distinct calendar dates; cell counts count room-type/date pairs.
+
+Each item/conflict contains `roomTypeId`, `date`, `physicalCapacity`, `configuredCapacity`, `claimedCapacity`, `currentRemainingCapacity`, `requestedRemainingCapacity`, `maximumRemainingCapacity`, `proposedRemainingCapacity`, `proposedConfiguredCapacity`, `hasInventoryRecord`, current `configuredStatus`/`isClosed`, proposed `proposedStatus`/`proposedIsClosed`, and `isAdjusted`. Calculations happen once in the existing inventory planner, using EffectiveAvailabilityService claims independently for each cell:
+
+```text
+maximumRemaining = physicalCapacity - claimedCapacity
+proposedRemaining = min(requestedRemaining, maximumRemaining)
+proposedConfigured = claimedCapacity + proposedRemaining
+```
+
+Negative requests, requested values above **any selected room type's physical capacity**, and inconsistent existing inventory are rejected as ordinary HTTP 400 Persian validation errors, never hidden by a proposal. Sales status/closure semantics remain those of 6F-17B: zero is not closure, closed days remain closed unless explicitly reopened, and reservations are untouched.
+
+Apply through the original bulk write URL and original selection/status payload, additionally sending `confirmAdjustedCapacity: true` and `adjustmentReviewHash: preview.reviewHash`. Both confirmation fields are required together; they are valid only with remaining-capacity updates. Client-supplied claim counts or maxima are not accepted as authoritative inputs.
+
+The review fingerprint reuses the manual-booking SHA-256 review convention and includes a purpose/version, actor, property, normalized selected room-type/date pairs, requested value and explicit sales intent, current inventory/physical/claim state, and all proposed results. It is a state-review fingerprint, **not** a permission token. Permissions are checked again on every call. Reordering or duplicating identical selected cells does not alter their normalized scope. There is no new persisted token, table, time-based expiry or cross-currency policy.
+
+An unconfirmed conflicting bulk write returns HTTP 400 `{ message, code: "InventoryCapacityConflict", preview }`. A stale confirmation returns HTTP 409 `{ message, code: "InventoryAdjustmentChanged", preview }`, even if conflicts have since disappeared; the caller must explicitly confirm that fresh preview. A request without conflicts still writes normally without a confirmation step. Current state changes (including another inventory edit or a prior successful write) conservatively invalidate a fingerprint; retries cannot use it to authorize a different proposal.
+
+Preview and confirmed submission reuse the Serializable transaction and ascending RoomTypes UPDLOCK/HOLDLOCK acquisition from 6F-17B. Each submission recalculates and compares the proposal **under those locks**, before any tracked mutation/audit. Scope validation completes before all-or-nothing persistence. Inconsistent current data may make a valid new proposal impossible and is rejected rather than repaired. Frontend review UI remains deferred to 6F-17C.
+
+Verification (6F-17B2): 65 focused InMemory/contract/write/audit tests and three real isolated SQL Server tests passed, zero failed/skipped (68 distinct cases). SQL coverage exercises a confirmed write waiting on competing reservation preparation and then returning a fresh stale preview, adjusted closure serializing ahead of competing preparation, and injected pre-commit rollback of capacity/closure/audit. Tests use the existing authorized local GUID-named SQL fixture, never application data. API Debug compilation and git diff --check passed with limited compiler/test parallelism; existing ImageSharp license/compiler warnings remain. No frontend or transactional correctness is inferred from InMemory alone.
+
 ## 8. Financial architecture
 
 ### Historical truth
