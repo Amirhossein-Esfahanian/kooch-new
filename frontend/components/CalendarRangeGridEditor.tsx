@@ -73,6 +73,8 @@ export interface CalendarRangeGridEditorProps<
     value: Value,
     state: CalendarRangeGridCellState,
   ) => ReactNode;
+  /** Sibling controls, never nested in the cell-selection button. */
+  renderCellOverlay?: (row: Row, date: string) => ReactNode;
   /** Saves selected cells/range. `items` contains the exact selected cells. */
   onApplyRange: (payload: CalendarRangeApplyPayload) => Promise<void | boolean> | void | boolean;
   /** Optional pricing action for copying selected cells between guest types. */
@@ -599,6 +601,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
   days,
   getCellValue,
   renderCell,
+  renderCellOverlay,
   onApplyRange,
   onCopyPricing,
   confirmApplyRange,
@@ -1532,6 +1535,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
                       >
                         {renderCell(row, day.date, cellValue, state)}
                       </button>
+                      {renderCellOverlay?.(row, day.date)}
                       {selectionMode === "range" &&
                         startingRanges
                           .filter((range) => range.mode === "range")

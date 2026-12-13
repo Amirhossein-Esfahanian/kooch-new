@@ -38,12 +38,14 @@ export function RoomPricingCalendar({
   monthTitle,
   layout = "responsive",
   audience = "operator",
+  renderDayOverlay,
 }: {
   rooms: RoomPricingCalendarRoom[];
   startOffset: number;
   monthTitle?: string;
   layout?: "responsive" | "single";
   audience?: "operator" | "guest";
+  renderDayOverlay?: (room: RoomPricingCalendarRoom, date: string) => ReactNode;
 }) {
   const isGuest = audience === "guest";
   return (
@@ -76,6 +78,7 @@ export function RoomPricingCalendar({
               <div aria-hidden="true" className={`${isGuest ? "min-h-14 border" : "min-h-16 border-2"} border-card bg-card`} key={`empty-${room.id}-${index}`} />
             ))}
             {room.days.map((day) => {
+              const overlay = !isGuest ? renderDayOverlay?.(room, day.date) : null;
               const isAvailable = day.status === "Available" && day.availableUnits > 0;
               const isOnRequest = day.status === "OnRequest" && day.availableUnits > 0;
               const statusSurface = day.isPast
@@ -123,7 +126,7 @@ export function RoomPricingCalendar({
                   <div className="text-center">
                     <div className={`min-w-0 break-words text-[11px] leading-tight tabular-nums ${day.isPast ? "font-medium text-muted-foreground" : "font-bold text-foreground"}`}>{day.priceLabel}</div>
                   </div>
-                  <div className="text-left text-[9px] font-semibold leading-none tabular-nums text-muted-foreground">
+                  <div className={`text-left text-[9px] font-semibold leading-none tabular-nums text-muted-foreground ${overlay ? "pe-7" : ""}`}>
                     {day.availabilityLabel ?? <>{persianNumber(day.availableUnits)}{day.totalInventory == null ? null : `/${persianNumber(day.totalInventory)}`}</>}
                   </div>
                 </>
@@ -134,11 +137,11 @@ export function RoomPricingCalendar({
                   : ""
               } ${statusSurface} ${room.onDaySelect && day.isSelected ? "z-10 ring-2 ring-inset ring-primary" : ""}`;
 
-              return room.onDaySelect ? (
+              const cell = room.onDaySelect ? (
                 <button
                   aria-label={label}
                   aria-pressed={Boolean(day.isSelected)}
-                  className={className}
+                  className={`${className} ${overlay ? "w-full" : ""}`}
                   disabled={day.isPast}
                   key={day.date}
                   onClick={() => room.onDaySelect?.(day.date)}
@@ -149,6 +152,10 @@ export function RoomPricingCalendar({
               ) : (
                 <div aria-label={label} className={className} key={day.date} role="group">{content}</div>
               );
+              return overlay ? <div className="relative min-w-0" key={day.date}>
+                {cell}
+                {overlay}
+              </div> : cell;
             })}
           </div>
         </section>

@@ -9,6 +9,7 @@ import { InventoryAdjustmentReview, remainingInventoryMaximum, remainingInventor
 import { ApiRequestError, type InventoryAdjustmentPreview, type InventoryDayResponse } from "@/lib/owner-api";
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), push: vi.fn() }));
+vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: false, propertyMemberships: [] }) }));
 vi.mock("@/lib/owner-api", async original => ({ ...await original<typeof import("@/lib/owner-api")>(), apiRequest: mocks.api }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

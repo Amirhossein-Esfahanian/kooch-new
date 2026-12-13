@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   CalendarGridDay,
@@ -66,6 +66,7 @@ export interface RoomPricingMatrixEditorProps<
   readonly?: boolean;
   childPrice?: number | null;
   extraGuestPrice?: number | null;
+  renderCellOverlay?: (row: RowType, date: string) => ReactNode;
 }
 
 export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
@@ -87,6 +88,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
   getInventoryValue,
   loading = false,
   readonly = false,
+  renderCellOverlay,
 }: RoomPricingMatrixEditorProps<RowType>) {
   const [selection, setSelection] = useState(() => new Set<string>());
   const [editorValue, setEditorValue] = useState<number | "">("");
@@ -501,7 +503,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
                         return (
                           <td
                             key={String(r.id) + "|" + d.date}
-                            className={`${pricingCellSize} h-10 border-b border-l border-border p-0 text-center align-middle`}
+                            className={`relative ${pricingCellSize} h-10 border-b border-l border-border p-0 text-center align-middle`}
                           >
                             <button
                               type="button"
@@ -522,6 +524,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
                                 {inventoryLabel}
                               </div>
                             </button>
+                            {renderCellOverlay?.(r, d.date)}
                           </td>
                         );
                       })}

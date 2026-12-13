@@ -24,6 +24,7 @@ import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { InventoryAdjustmentReview, remainingInventoryMaximum, remainingInventoryRequest, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
+import { useInventoryReservations } from "./useInventoryReservations";
 
 dayjs.extend(jalaliday);
 
@@ -127,6 +128,9 @@ export function OwnerInventoryGrid({
   const bulkConfirmResolverRef = useRef<((confirmed: boolean) => void) | null>(
     null,
   );
+  const inventoryRequest = useRef(0);
+  const reservations = useInventoryReservations(propertyId, context, activeMonth,
+    () => loadMonth(true).catch((caught: Error) => setError(caught.message)));
 
   const monthStart = useMemo(
     () => jalaliMonthStart(activeMonth),
@@ -183,21 +187,24 @@ export function OwnerInventoryGrid({
 
   useEffect(() => {
     loadMonth().catch((caught: Error) => setError(caught.message));
+    return () => { inventoryRequest.current++; };
   }, [activeMonth, propertyId]);
 
-  async function loadMonth() {
-    setLoading(true);
+  async function loadMonth(background = false) {
+    const request = ++inventoryRequest.current;
+    if (!background) setLoading(true);
     setError("");
     try {
       const from = toIso(monthDays[0]);
       const to = toIso(monthDays[monthDays.length - 1]);
-      setInventory(
-        await apiRequest<PropertyInventoryResponse>(
+      const result = await apiRequest<PropertyInventoryResponse>(
           `/owner/properties/${propertyId}/inventory?from=${from}&to=${to}`,
-        ),
-      );
+        );
+      if (request === inventoryRequest.current) setInventory(result);
+    } catch (caught) {
+      if (request === inventoryRequest.current) throw caught;
     } finally {
-      setLoading(false);
+      if (request === inventoryRequest.current) setLoading(false);
     }
   }
 
@@ -213,6 +220,7 @@ export function OwnerInventoryGrid({
         roomTypeId: Number(rowId),
         date,
         availableCount: 0,
+        claimedCapacity: 0,
         status: "Unavailable" as AvailabilityStatus,
       }
     );
@@ -425,11 +433,14 @@ export function OwnerInventoryGrid({
                 onApplyRange={applyRange}
                 renderCell={(_row, _date, day, state) => (
                   <div
-                    className={`grid h-full place-items-center text-xs font-semibold transition sm:text-sm md:text-base lg:text-lg ${cellColor(day, state)}`}
+                    className={`grid h-full place-items-center text-xs font-semibold transition sm:text-sm md:text-base lg:text-lg ${reservations.canView && (day.claimedCapacity ?? 0) > 0 ? "pb-3" : ""} ${cellColor(day, state)}`}
                   >
                     <span>{toPersianNumber(day.availableCount)}</span>
                   </div>
                 )}
+                renderCellOverlay={(row, date) => <span className="absolute bottom-0 end-0 z-10" data-calendar-reservation-control>
+                  {reservations.indicator(row.roomTypeId, row.label, date, row.days.find(day => day.date === date)?.claimedCapacity)}
+                </span>}
                 rows={rows}
                 statusOptions={statusOptions}
                 valueInputType="number"
@@ -441,6 +452,7 @@ export function OwnerInventoryGrid({
 
         <InventoryAdjustmentReview review={adjustment.review} onResolve={adjustment.resolve}
           roomNames={new Map(rows.map(row => [row.roomTypeId, row.label]))} />
+        {reservations.overlay}
         <KoochConfirmDialog
           cancelText="انصراف"
           confirmText="تایید و ذخیره"

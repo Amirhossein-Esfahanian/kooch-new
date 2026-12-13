@@ -39,6 +39,7 @@ import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { KoochDialog } from "@/components/KoochDialog";
 import { InventoryAdjustmentReview, remainingInventoryMaximum, remainingInventoryRequest, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
+import { useInventoryReservations } from "./useInventoryReservations";
 import {
   KoochTable,
   KoochTableBody,
@@ -310,6 +311,16 @@ export function OwnerPricingGrid({
   const [loading, setLoading] = useState(false);
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [inventoryError, setInventoryError] = useState("");
+  const inventoryRequest = useRef(0);
+  const reservations = useInventoryReservations(propertyId, context, `${activeMonth}:${initialRoomTypeId ?? "all"}`,
+    () => loadInventoryMonth(true).catch((caught: Error) => setInventoryError(caught.message)));
+  function reservationIndicator(roomTypeId: number, roomName: string, date: string) {
+    const indicator = reservations.indicator(roomTypeId, roomName, date, inventory?.roomTypes.find(room => room.roomTypeId === roomTypeId)?.days.find(day => day.date === date)?.claimedCapacity);
+    if (!indicator) return null;
+    return <span className="absolute bottom-0 end-0 z-10" data-calendar-reservation-control>
+      {indicator}
+    </span>;
+  }
   const [historyOpen, setHistoryOpen] = useState(false);
   const [guestPricingRulesOpen, setGuestPricingRulesOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -467,17 +478,11 @@ export function OwnerPricingGrid({
     loadMonth().catch((caught: Error) => setError(caught.message));
   }, [activeMonth, pricingGuestType, property, propertyId]);
   useEffect(() => {
-    if (!usePricingCalendar) return;
     loadInventoryMonth().catch((caught: Error) =>
       setInventoryError(caught.message),
     );
-  }, [activeMonth, propertyId, usePricingCalendar]);
-  useEffect(() => {
-    if (!usePricingMatrix) return;
-    loadInventoryMonth().catch((caught: Error) =>
-      setInventoryError(caught.message),
-    );
-  }, [activeMonth, propertyId, usePricingMatrix]);
+    return () => { inventoryRequest.current++; };
+  }, [activeMonth, propertyId]);
   useEffect(() => {
     setCalendarSelections({});
     setCalendarActiveRoomId(null);
@@ -552,22 +557,23 @@ export function OwnerPricingGrid({
     }
   }
 
-  async function loadInventoryMonth() {
-    setInventoryLoading(true);
+  async function loadInventoryMonth(background = false) {
+    const request = ++inventoryRequest.current;
+    if (!background) setInventoryLoading(true);
     setInventoryError("");
     try {
       const from = toIso(monthDays[0]);
       const to = toIso(monthDays[monthDays.length - 1]);
-      setInventory(
-        await apiRequest<PropertyInventoryResponse>(
+      const result = await apiRequest<PropertyInventoryResponse>(
           `/owner/properties/${propertyId}/inventory?from=${from}&to=${to}`,
-        ),
-      );
+        );
+      if (request === inventoryRequest.current) setInventory(result);
     } catch (caught) {
+      if (request !== inventoryRequest.current) return;
       setInventory(null);
       throw caught;
     } finally {
-      setInventoryLoading(false);
+      if (request === inventoryRequest.current) setInventoryLoading(false);
     }
   }
 
@@ -1698,12 +1704,14 @@ export function OwnerPricingGrid({
                     </KoochButton>}
                     {!hasLoadedPricing ? <p role="status">در حال بارگذاری اتاق‌ها…</p> : initialRoomTypeId != null && !calendarRooms.some(room => room.id === initialRoomTypeId)
                       ? <KoochAlert title="اتاق در دسترس نیست">اتاق انتخاب‌شده در اطلاعات مجاز این اقامتگاه موجود نیست.</KoochAlert>
-                      : <RoomPricingCalendar rooms={initialRoomTypeId == null ? calendarRooms : calendarRooms.filter(room => room.id === initialRoomTypeId)} startOffset={pricingCalendarStartOffset} />}
+                      : <RoomPricingCalendar rooms={initialRoomTypeId == null ? calendarRooms : calendarRooms.filter(room => room.id === initialRoomTypeId)} startOffset={pricingCalendarStartOffset}
+                          renderDayOverlay={(room, date) => reservationIndicator(room.id, room.name, date)} />}
                   </>
                 )}
               </div>
             ) : usePricingMatrix ? (
               <RoomPricingMatrixEditor
+                renderCellOverlay={(row, date) => reservationIndicator(row.roomTypeId, row.label, date)}
                 rows={rows}
                 days={gridDays}
                 getCellValue={getCellValue}
@@ -1740,6 +1748,7 @@ export function OwnerPricingGrid({
               />
             ) : (
               <CalendarRangeGridEditor
+                renderCellOverlay={(row, date) => reservationIndicator(row.roomTypeId, row.label, date)}
                 compactSelectionModeControls={true}
                 days={gridDays}
                 disabledDateResolver={(date) =>
@@ -1763,7 +1772,7 @@ export function OwnerPricingGrid({
                 })}
                 renderCell={(_row, _date, day, state) => (
                   <div
-                    className={`grid h-full place-items-center px-1 text-[11px] font-bold ${
+                    className={`grid h-full place-items-center px-1 text-[11px] font-bold ${reservations.canView && (inventoryRoomById.get(_row.roomTypeId)?.days.find(item => item.date === _date)?.claimedCapacity ?? 0) > 0 ? "pb-3" : ""} ${
                       state.disabled
                         ? "bg-muted text-muted-foreground"
                         : state.selected
@@ -1863,6 +1872,7 @@ export function OwnerPricingGrid({
 
       <InventoryAdjustmentReview review={adjustment.review} onResolve={adjustment.resolve}
         roomNames={new Map(rows.map(row => [row.roomTypeId, row.label]))} />
+      {reservations.overlay}
       <KoochConfirmDialog
         cancelText="انصراف"
         confirmText="تایید و ذخیره"

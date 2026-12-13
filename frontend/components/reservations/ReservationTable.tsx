@@ -263,6 +263,10 @@ function statusVariant(status: ReservationTableStatus) {
   return "muted" as const;
 }
 
+export function ReservationStatusBadge({ status }: { status: ReservationTableStatus }) {
+  return <KoochBadge variant={statusVariant(status)}>{statusLabels[status] ?? status}</KoochBadge>;
+}
+
 function formatDate(value: string) {
   if (!value) return "-";
 
@@ -366,9 +370,7 @@ export function ReservationTable({
                     {formatDate(reservation.checkOutDate)}
                   </KoochTableCell>
                   <KoochTableCell>
-                    <KoochBadge variant={statusVariant(reservation.status)}>
-                      {statusLabels[reservation.status] ?? reservation.status}
-                    </KoochBadge>
+                    <ReservationStatusBadge status={reservation.status} />
                     {showProperty && reservation.hasPendingCancellationRequest === true && (
                       <div className="mt-1">
                         <KoochBadge variant="default">درخواست لغو</KoochBadge>
