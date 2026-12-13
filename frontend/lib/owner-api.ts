@@ -672,6 +672,25 @@ export interface InventoryAdjustmentPreview {
   conflictingCellCount: number;
 }
 
+export interface RoomPhysicalCapacityPreview {
+  propertyId: number;
+  roomTypeId: number;
+  currentPhysicalCapacity: number;
+  requestedPhysicalCapacity: number;
+  minimumRequiredPhysicalCapacity: number;
+  canApply: boolean;
+  reviewHash: string;
+  items: {
+    date: string;
+    configuredCapacity: number;
+    claimedCapacity: number;
+    permittedConfiguredCapacity: number | null;
+    status: AvailabilityStatus;
+    isClosed: boolean;
+    hasInventoryRecord: boolean;
+  }[];
+}
+
 export type PricingGuestType = "Iranian" | "Foreign";
 
 export interface RoomDailyPriceResponse {

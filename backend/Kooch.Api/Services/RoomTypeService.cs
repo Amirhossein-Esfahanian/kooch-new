@@ -6,10 +6,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kooch.Api.Services;
 
-public class RoomTypeService(
+public partial class RoomTypeService(
     KoochDbContext dbContext,
     IPropertyAccessService propertyAccessService,
-    IAuditLogService auditLogService) : IRoomTypeService
+    IAuditLogService auditLogService,
+    IEffectiveAvailabilityService? effectiveAvailabilityService = null) : IRoomTypeService
 {
     private const InventoryMode CanonicalInventoryMode = InventoryMode.TypeBasedInventory;
 
@@ -88,11 +89,15 @@ public class RoomTypeService(
         UpdateRoomTypeRequest request,
         CancellationToken cancellationToken = default)
     {
-        var roomType = await dbContext.RoomTypes
+        var initial = await dbContext.RoomTypes.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == roomTypeId, cancellationToken)
             ?? throw new KeyNotFoundException("Room type not found.");
 
-        await EnsureCanManageAsync(userId, role, roomType.PropertyId, cancellationToken);
+        await EnsureCanManageAsync(userId, role, initial.PropertyId, cancellationToken);
+        await using var transaction = await InventoryWriteScope.BeginAsync(dbContext, cancellationToken);
+        await InventoryWriteScope.LockAsync(dbContext, [roomTypeId], initial.PropertyId, cancellationToken);
+        var roomType = await dbContext.RoomTypes.SingleAsync(item => item.Id == roomTypeId, cancellationToken);
+        await dbContext.Entry(roomType).ReloadAsync(cancellationToken);
         EnsureValidRoomKind(request.RoomKind);
         var englishName = request.EnglishName is null
             ? roomType.EnglishName
@@ -103,6 +108,10 @@ public class RoomTypeService(
         var amenityIds = await ValidateAmenityIdsAsync(request.AmenityIds, cancellationToken);
         await ValidateDefaultMealPlanAsync(request.DefaultMealPlanId, cancellationToken);
 
+        var adjustments = await ValidatePhysicalCapacityAsync(userId, role, roomType, request, cancellationToken);
+        if (request.IsActive && !roomType.IsActive)
+            EnsureCanActivate(request, await HasRoomImagesAsync(roomTypeId, cancellationToken));
+
         roomType.Name = request.Name.Trim();
         roomType.EnglishName = englishName;
         roomType.Slug = slug;
@@ -112,7 +121,6 @@ public class RoomTypeService(
         roomType.AllowExtraGuest = request.AllowExtraGuest;
         roomType.MaxExtraGuests = request.AllowExtraGuest ? request.MaxExtraGuests : 0;
         roomType.TotalInventory = request.TotalInventory;
-        roomType.InventoryMode = CanonicalInventoryMode;
         roomType.RoomKind = request.RoomKind;
         roomType.DefaultMealPlanId = request.DefaultMealPlanId;
         if (request.BasePrice.HasValue)
@@ -124,10 +132,6 @@ public class RoomTypeService(
         roomType.StairCount = request.StairCount;
         roomType.HasWindow = request.HasWindow;
         roomType.HasPrivateBathroom = request.HasPrivateBathroom;
-        if (request.IsActive && !roomType.IsActive)
-        {
-            EnsureCanActivate(request, await HasRoomImagesAsync(roomTypeId, cancellationToken));
-        }
         roomType.IsActive = request.IsActive;
 
         var existingBeds = await dbContext.RoomTypeBeds
@@ -152,7 +156,12 @@ public class RoomTypeService(
         }));
 
         AuditLogService.CaptureApprovedChange(dbContext, userId, roomType);
+        foreach (var adjustment in adjustments)
+            adjustment.AvailableCount = Math.Min(adjustment.AvailableCount, request.TotalInventory);
+        if (adjustments.Count > 0)
+            auditLogService.RecordInventoryChanges(userId, roomType.PropertyId, [roomTypeId]);
         await dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return await LoadResponseAsync(roomType.Id, cancellationToken);
     }
 

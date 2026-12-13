@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { KoochAlert } from "@/components/KoochAlert";
 import { KoochBadge } from "@/components/KoochBadge";
@@ -32,6 +32,7 @@ import {
   AmenityCategoryResponse,
   AmenityResponse,
   apiRequest,
+  ApiRequestError,
   BedTypeResponse,
   bedTypeLabel,
   listPropertyMealPlans,
@@ -39,7 +40,9 @@ import {
   PropertyImageResponse,
   RoomKindCatalogResponse,
   RoomTypeResponse,
+  RoomPhysicalCapacityPreview,
 } from "@/lib/owner-api";
+import { formatCalendarDate } from "@/lib/date-utils";
 
 type RoomTypeDraft = {
   id?: number;
@@ -148,6 +151,50 @@ export function RoomManagement({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [physicalReview, setPhysicalReview] = useState<{ preview: RoomPhysicalCapacityPreview; message: string } | null>(null);
+  const reviewResolver = useRef<((confirmed: boolean) => void) | null>(null);
+  const saveLock = useRef(false);
+  const mounted = useRef(true);
+  const currentProperty = useRef(propertyId);
+  currentProperty.current = propertyId;
+  useEffect(() => {
+    mounted.current = true;
+    setPhysicalReview(null);
+    return () => { mounted.current = false; reviewResolver.current?.(false); reviewResolver.current = null; };
+  }, [propertyId]);
+
+  function resolvePhysicalReview(confirmed: boolean) {
+    reviewResolver.current?.(confirmed);
+    reviewResolver.current = null;
+    setPhysicalReview(null);
+  }
+
+  async function persistRoomType(payload: object): Promise<RoomTypeResponse | null> {
+    let confirmation: { confirmAdjustedCapacity?: boolean; adjustmentReviewHash?: string } = {};
+    for (;;) {
+      if (!mounted.current || currentProperty.current !== propertyId) return null;
+      try {
+        const saved = await apiRequest<RoomTypeResponse>(draft.id
+          ? `/owner/room-types/${draft.id}` : `/owner/properties/${propertyId}/room-types`, {
+          method: draft.id ? "PUT" : "POST", body: JSON.stringify({ ...payload, ...confirmation }),
+        });
+        return mounted.current && currentProperty.current === propertyId ? saved : null;
+      } catch (caught) {
+        if (!mounted.current || currentProperty.current !== propertyId) return null;
+        const body = caught instanceof ApiRequestError ? caught.body as {
+          code?: string; preview?: RoomPhysicalCapacityPreview;
+        } | null : null;
+        if (!body?.preview || !body.code?.startsWith("PhysicalCapacity")) throw caught;
+        const preview = body.preview;
+        const accepted = await new Promise<boolean>(resolve => {
+          reviewResolver.current = resolve;
+          setPhysicalReview({ preview, message: caught instanceof Error ? caught.message : "موجودی نیازمند بررسی است." });
+        });
+        if (!accepted || !preview.canApply) return null;
+        confirmation = { confirmAdjustedCapacity: true, adjustmentReviewHash: preview.reviewHash };
+      }
+    }
+  }
 
   const roomAmenities = useMemo(
     () => amenities.filter((item) => item.scope !== "Property"),
@@ -270,6 +317,7 @@ export function RoomManagement({
   }
 
   async function saveRoomType() {
+    if (saveLock.current) return null;
     for (let step = 0; step < 4; step += 1) {
       const validationError = validateStep(step);
       if (validationError) {
@@ -284,15 +332,10 @@ export function RoomManagement({
     if (roomKind == null) return null;
 
     setSaving(true);
+    saveLock.current = true;
     setError("");
     try {
-      const roomType = await apiRequest<RoomTypeResponse>(
-        draft.id
-          ? `/owner/room-types/${draft.id}`
-          : `/owner/properties/${propertyId}/room-types`,
-        {
-          method: draft.id ? "PUT" : "POST",
-          body: JSON.stringify({
+      const roomType = await persistRoomType({
             name: draft.name.trim(),
             englishName: draft.englishName.trim() || null,
             description: draft.description.trim(),
@@ -314,9 +357,8 @@ export function RoomManagement({
             }),
             amenityIds: [...new Set(draft.amenityIds)],
             isActive: draft.isActive,
-          }),
-        },
-      );
+      });
+      if (!roomType) return null;
       setDraft(roomTypeToDraft(roomType));
       await Promise.all([loadRoomTypes(), loadImages()]);
       return roomType;
@@ -329,6 +371,7 @@ export function RoomManagement({
       toast.error(message);
       return null;
     } finally {
+      saveLock.current = false;
       setSaving(false);
     }
   }
@@ -946,6 +989,23 @@ export function RoomManagement({
         )}
       </KoochCard>
 
+      <KoochDialog open={physicalReview !== null} onOpenChange={open => { if (!open) resolvePhysicalReview(false); }}
+        title="بررسی کاهش تعداد واحد فیزیکی" size="md" className="!h-auto" rootClassName="!z-[110]"
+        footer={<><KoochButton type="button" variant="outline" onClick={() => resolvePhysicalReview(false)}>انصراف</KoochButton>
+          {physicalReview?.preview.canApply && <KoochButton type="button" onClick={() => resolvePhysicalReview(true)}>تأیید کاهش و تعدیل موجودی</KoochButton>}</>}>
+        {physicalReview && <div className="space-y-3">
+          <KoochAlert variant={physicalReview.preview.canApply ? "warning" : "destructive"}>{physicalReview.message}</KoochAlert>
+          <p className="text-sm text-foreground">تعداد فیزیکی درخواستی: {physicalReview.preview.requestedPhysicalCapacity.toLocaleString("fa-IR")}؛ حداقل لازم برای تعهدات: {physicalReview.preview.minimumRequiredPhysicalCapacity.toLocaleString("fa-IR")}</p>
+          <KoochTable className="!min-w-0"><KoochTableHeader><tr>
+            <KoochTableHead>تاریخ</KoochTableHead><KoochTableHead>تنظیم‌شده</KoochTableHead><KoochTableHead>مصرف‌شده</KoochTableHead><KoochTableHead>مجاز پس از کاهش</KoochTableHead>
+          </tr></KoochTableHeader><KoochTableBody>{physicalReview.preview.items.map(item => <KoochTableRow key={item.date}>
+            <KoochTableCell>{formatCalendarDate(item.date, "jalali", item.date)}</KoochTableCell>
+            <KoochTableCell>{item.configuredCapacity.toLocaleString("fa-IR")}</KoochTableCell>
+            <KoochTableCell>{item.claimedCapacity.toLocaleString("fa-IR")}</KoochTableCell>
+            <KoochTableCell>{item.permittedConfiguredCapacity?.toLocaleString("fa-IR") ?? "غیرمجاز"}</KoochTableCell>
+          </KoochTableRow>)}</KoochTableBody></KoochTable>
+        </div>}
+      </KoochDialog>
       <KoochDialog
         closeButtonClassName="left-4"
         closeDisabled={saving}

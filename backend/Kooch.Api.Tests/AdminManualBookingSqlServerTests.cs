@@ -528,13 +528,13 @@ public sealed partial class AdminManualBookingSqlServerTests(SqlServerWalletData
         }
     }
 
-    private sealed class CommandSignal : DbCommandInterceptor
+    private sealed class CommandSignal(string text = "UPDLOCK") : DbCommandInterceptor
     {
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("UPDLOCK", StringComparison.OrdinalIgnoreCase)) Entered.TrySetResult();
+            if (command.CommandText.Contains(text, StringComparison.OrdinalIgnoreCase)) Entered.TrySetResult();
             return ValueTask.FromResult(result);
         }
     }

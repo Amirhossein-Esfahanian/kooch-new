@@ -31,6 +31,11 @@ public class UpdateRoomTypeRequest
     [Range(0, int.MaxValue)]
     public int TotalInventory { get; set; }
 
+    public bool ConfirmAdjustedCapacity { get; set; }
+
+    [StringLength(64, MinimumLength = 64)]
+    public string? AdjustmentReviewHash { get; set; }
+
     [EnumDataType(typeof(InventoryMode))]
     public InventoryMode? InventoryMode { get; set; }
 

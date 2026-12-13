@@ -1,4 +1,3 @@
-using System.Data;
 using Kooch.Api.Dtos.Availability;
 using Kooch.Api.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -8,18 +7,8 @@ namespace Kooch.Api.Services;
 
 public partial class AvailabilityService
 {
-    private async Task<IDbContextTransaction?> BeginInventoryTransactionAsync(CancellationToken ct)
-    {
-        // InMemory is used only by unit fixtures; it cannot prove database lock guarantees.
-        if (!dbContext.Database.IsRelational()) return null;
-        if (dbContext.Database.CurrentTransaction is { } current)
-        {
-            if (current.GetDbTransaction().IsolationLevel != IsolationLevel.Serializable)
-                throw new InvalidOperationException("ویرایش موجودی به تراکنش ایمن نیاز دارد.");
-            return null; // The existing caller owns completion/rollback.
-        }
-        return await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-    }
+    private Task<IDbContextTransaction?> BeginInventoryTransactionAsync(CancellationToken ct) =>
+        InventoryWriteScope.BeginAsync(dbContext, ct);
 
     private sealed record InventoryPlan(RoomType RoomType, DateOnly Date, Availability? Existing,
         int ConfiguredCapacity, AvailabilityStatus Status, bool IsClosed,
@@ -49,19 +38,7 @@ public partial class AvailabilityService
 
         var cells = targets.Distinct().OrderBy(item => item.RoomTypeId).ThenBy(item => item.Date).ToArray();
         if (cells.Length == 0) throw new ArgumentException("حداقل یک خانهٔ موجودی را انتخاب کنید.");
-        var types = new Dictionary<int, RoomType>();
-        foreach (var id in cells.Select(item => item.RoomTypeId).Distinct().Order())
-        {
-            // Same transaction-owned room-type row locks as booking creation/preparation.
-            // Acquire all room types in ascending order before reading reservation claims.
-            var query = dbContext.Database.IsSqlServer()
-                ? dbContext.RoomTypes.FromSqlInterpolated($"SELECT * FROM RoomTypes WITH (UPDLOCK, HOLDLOCK) WHERE Id = {id}")
-                : dbContext.RoomTypes.Where(room => room.Id == id);
-            var type = await query.AsNoTracking().SingleOrDefaultAsync(ct);
-            if (type is null || type.PropertyId != propertyId)
-                throw new KeyNotFoundException("اتاق در این اقامتگاه در دسترس نیست.");
-            types.Add(id, type);
-        }
+        var types = await InventoryWriteScope.LockAsync(dbContext, cells.Select(item => item.RoomTypeId), propertyId, ct);
         var ids = types.Keys.ToArray();
         var firstDate = cells.Min(item => item.Date);
         var lastDate = cells.Max(item => item.Date);

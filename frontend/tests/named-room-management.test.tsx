@@ -11,7 +11,9 @@ import type {
   AmenityResponse,
   BedTypeResponse,
   RoomTypeResponse,
+  RoomPhysicalCapacityPreview,
 } from "@/lib/owner-api";
+import { ApiRequestError } from "@/lib/owner-api";
 
 const ownerApi = vi.hoisted(() => ({ apiRequest: vi.fn(), listPropertyMealPlans: vi.fn() }));
 const notifications = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
@@ -95,6 +97,66 @@ const zanbagh: RoomTypeResponse = {
   bedConfigurations: [],
   amenities: [],
 };
+
+const physicalPreview = (hash = "a".repeat(64), canApply = true): RoomPhysicalCapacityPreview => ({
+  propertyId: 3, roomTypeId: 4, currentPhysicalCapacity: 4, requestedPhysicalCapacity: 2,
+  minimumRequiredPhysicalCapacity: canApply ? 1 : 3, canApply, reviewHash: hash,
+  items: [{ date: "2035-04-01", configuredCapacity: 4, claimedCapacity: canApply ? 1 : 3,
+    permittedConfiguredCapacity: canApply ? 2 : null, status: "OnRequest", isClosed: true, hasInventoryRecord: true }],
+});
+
+async function openPhysicalReduction(errors: ApiRequestError[]) {
+  ownerApi.apiRequest.mockReset();
+  ownerApi.listPropertyMealPlans.mockResolvedValue([]);
+  arrangeApi([{ ...zanbagh, totalInventory: 4 }]);
+  const normal = ownerApi.apiRequest.getMockImplementation()!;
+  ownerApi.apiRequest.mockImplementation((path: string, init?: RequestInit) => {
+    if (init?.method === "PUT" && errors.length) return Promise.reject(errors.shift());
+    return normal(path, init);
+  });
+  render(<RoomManagement propertyId={3} />);
+  fireEvent.click(await screen.findByRole("button", { name: "ویرایش" }));
+  const dialog = await screen.findByRole("dialog", { name: "ویرایش نوع اتاق" });
+  fireEvent.change(within(dialog).getByLabelText(/تعداد واحد فیزیکی/), { target: { value: "2" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "ذخیره و خروج" }));
+  await screen.findByRole("dialog", { name: "بررسی کاهش تعداد واحد فیزیکی" });
+  return dialog;
+}
+
+it("physical capacity review cancellation preserves the edit draft and makes no confirmed write", async () => {
+  const preview = physicalPreview();
+  const editor = await openPhysicalReduction([new ApiRequestError("تأیید تعدیل لازم است", 400, { code: "PhysicalCapacityAdjustmentRequired", preview })]);
+  const review = screen.getByRole("dialog", { name: "بررسی کاهش تعداد واحد فیزیکی" });
+  expect(within(review).getByText("مصرف‌شده")).toBeTruthy();
+  fireEvent.click(within(review).getByRole("button", { name: "انصراف" }));
+  await waitFor(() => expect((within(editor).getByRole("button", { name: "ذخیره و خروج" }) as HTMLButtonElement).disabled).toBe(false));
+  expect((within(editor).getByLabelText(/تعداد واحد فیزیکی/) as HTMLInputElement).value).toBe("2");
+  expect(ownerApi.apiRequest.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1);
+});
+
+it("physical capacity reduction requires renewed explicit confirmation for stale server proposals", async () => {
+  const first = physicalPreview(); const fresh = physicalPreview("b".repeat(64));
+  await openPhysicalReduction([
+    new ApiRequestError("تأیید تعدیل لازم است", 400, { code: "PhysicalCapacityAdjustmentRequired", preview: first }),
+    new ApiRequestError("پیشنهاد تغییر کرده؛ دوباره تأیید کنید", 409, { code: "PhysicalCapacityAdjustmentChanged", preview: fresh }),
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "تأیید کاهش و تعدیل موجودی" }));
+  await screen.findByText("پیشنهاد تغییر کرده؛ دوباره تأیید کنید");
+  expect(ownerApi.apiRequest.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(2);
+  fireEvent.click(await screen.findByRole("button", { name: "تأیید کاهش و تعدیل موجودی" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "ویرایش نوع اتاق" })).toBeNull());
+  const calls = ownerApi.apiRequest.mock.calls.filter(([, init]) => init?.method === "PUT");
+  expect(calls).toHaveLength(3);
+  expect(JSON.parse(String(calls[2][1].body))).toMatchObject({ totalInventory: 2, confirmAdjustedCapacity: true, adjustmentReviewHash: fresh.reviewHash });
+  expect(JSON.parse(String(calls[0][1].body))).not.toHaveProperty("confirmAdjustedCapacity");
+});
+
+it("physical capacity below claims exposes blocking dates without an apply action", async () => {
+  await openPhysicalReduction([new ApiRequestError("کاهش زیر تعهدات مجاز نیست", 400, { code: "PhysicalCapacityClaimsConflict", preview: physicalPreview("c".repeat(64), false) })]);
+  const review = screen.getByRole("dialog", { name: "بررسی کاهش تعداد واحد فیزیکی" });
+  expect(within(review).getByText("غیرمجاز")).toBeTruthy();
+  expect(within(review).queryByRole("button", { name: "تأیید کاهش و تعدیل موجودی" })).toBeNull();
+});
 
 function arrangeApi(
   initialRoomTypes: RoomTypeResponse[] = [],
