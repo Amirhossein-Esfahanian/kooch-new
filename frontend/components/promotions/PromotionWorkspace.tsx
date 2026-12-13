@@ -1621,6 +1621,7 @@ export function PromotionWorkspace({
                   labelsAbove
                   mode="range"
                   openOnDialog
+                  showTitle={false}
                   onChange={(nextValue) =>
                     setDraft((current) => ({
                       ...current,

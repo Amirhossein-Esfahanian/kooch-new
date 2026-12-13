@@ -56,6 +56,16 @@ function tokens(dark: boolean) {
   };
 }
 function day(iso: string) { return document.querySelector<HTMLButtonElement>(`[data-calendar-date="${iso}"]`)!; }
+it.each([false, true])("uses integrated controls and compact independent month/year grids with real tokens dark=%s", dark => {
+  expect(declaration(scoped, ".monthYearPanel", "grid-template-columns")).toBe("minmax(calc(3 * var(--date-option-height) + 8px), 2fr) minmax(0, 3fr)");
+  expect(declaration(scoped, ".monthGrid", "grid-template-columns")).toBe("repeat(3, minmax(0, 1fr))");
+  expect(declaration(scoped, ".yearGrid", "overflow-y")).toBe("auto");
+  expect(declaration(scoped, ".integratedSingleField .calendarTrigger", "inset-inline-start")).toBe("0");
+  expect(declaration(scoped, ".integratedSingleField .clearControl", "inset-inline-end")).toBe("0");
+  expect(tokens(dark)(declaration(scoped, ".integratedSingleField .clearControl", "color"))).toBe(tokens(dark)("var(--destructive)"));
+  expect(declaration(scoped, ".integratedSingleField .clearControl:disabled", "color")).toBe("var(--muted-foreground)");
+  expect(declaration(scoped, '.integratedSingleField[data-clearable="true"] .integratedInput', "padding-inline-end")).toBe("44px");
+});
 it.each(["jalali", "gregorian"] as const)("separates adjacent same-row endpoints without changing %s click targets", calendarType => {
   const onChange = vi.fn();
   const props = { id: "adjacent", calendarType, value: { startDate: "2030-08-20", endDate: "2030-08-21" }, onChange };

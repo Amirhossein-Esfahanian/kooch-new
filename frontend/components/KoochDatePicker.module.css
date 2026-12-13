@@ -35,6 +35,48 @@
 .calendarTrigger:hover { background: var(--muted); }
 .calendarTrigger:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
+.integratedSingleField { position: relative; min-inline-size: 0; }
+.integratedSingleField .integratedInput { padding-inline-start: 44px; }
+.integratedSingleField[data-clearable="true"] .integratedInput { padding-inline-end: 44px; }
+.integratedSingleField .calendarTrigger,
+.integratedSingleField .clearControl {
+  position: absolute;
+  inset-block: 0;
+  inline-size: 44px;
+  min-block-size: 0;
+  border: 0;
+  background: transparent;
+}
+.integratedSingleField .calendarTrigger { inset-inline-start: 0; }
+.integratedSingleField .clearControl { inset-inline-end: 0; color: var(--destructive); }
+.integratedSingleField .clearControl:disabled { color: var(--muted-foreground); opacity: 0.5; }
+.integratedSingleField .clearControl:hover:not(:disabled) { background: var(--theme-danger-soft); }
+
+.monthYearPanel {
+  --date-option-height: 36px;
+  display: grid;
+  grid-template-columns: minmax(calc(3 * var(--date-option-height) + 8px), 2fr) minmax(0, 3fr);
+  gap: 8px;
+  align-items: start;
+  min-inline-size: 0;
+}
+.monthGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.yearGrid {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  max-block-size: calc(4 * var(--date-option-height) + 12px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  min-inline-size: 0;
+}
+.monthYearPanel .monthYearOption { min-inline-size: 0; inline-size: 100%; padding-inline: 0; block-size: var(--date-option-height); }
+.monthYearReturn { grid-column: 1 / -1; }
+@media (pointer: coarse), (max-width: 639px) {
+  .monthYearPanel { --date-option-height: 44px; }
+}
+
 @media (max-width: 639px), (pointer: coarse) {
   .manualControl { grid-template-columns: minmax(0, 1fr) 44px; }
   .calendarTrigger { min-height: 44px; min-width: 44px; }

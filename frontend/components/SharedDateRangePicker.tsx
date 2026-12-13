@@ -347,7 +347,8 @@ export function SharedDateRangePicker({
     setVisibleMonth(first);
   }
   const monthOutsideBounds = (month: Dayjs) => isCalendarMonthOutsideBounds(month, activeCalendar, navigationBounds);
-  function closePanel() {
+  function closePanel(month = months[panelIndex ?? 0] ?? visibleMonth) {
+    keyboard.focusMonth(month);
     setPanelIndex(null);
   }
   const responsiveSecondMonth = useShowsTwoCalendarMonths(visibleMonthCount === "auto");
@@ -818,6 +819,7 @@ export function SharedDateRangePicker({
         ))}
       </div>
       {inlineNavigation && panelIndex !== null && months[panelIndex] && <CalendarMonthYearPanel id={`${controlId}-month-year`}
+        key={panelIndex}
         visibleMonth={months[panelIndex]} calendarType={activeCalendar} {...navigationBounds}
         onNavigate={next => navigateMonth(next, panelIndex)} onClose={closePanel} />}
       </div>

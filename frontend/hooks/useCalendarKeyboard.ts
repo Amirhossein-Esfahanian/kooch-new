@@ -77,7 +77,19 @@ export function useCalendarKeyboard({ open, expanded, root, calendarType, visibl
     const first = asCalendarDate(visibleMonth, calendarType).startOf("month");
     navigate(target.isBefore(first) ? target : shiftCalendarMonth(target, calendarType, -(monthCount - 1)));
   }
-  return { initialFocusRef, dayProps: (iso: string, hidden = false) => ({
+  function focusMonth(month: Dayjs) {
+    const target = asCalendarDate(month, calendarType).startOf("month");
+    const day = asCalendarDate(dayjs(focused ?? preferredDate ?? undefined), calendarType).date();
+    const length = getCalendarMonthLength(target, calendarType);
+    let desired = toCalendarIsoDate(target.date(Math.min(day, length)));
+    if (disabled(desired)) for (let index = 1; index <= length; index++) {
+      const candidate = toCalendarIsoDate(target.date(index));
+      if (!disabled(candidate)) { desired = candidate; break; }
+    }
+    pending.current = desired;
+    setFocused(pending.current);
+  }
+  return { initialFocusRef, focusMonth, dayProps: (iso: string, hidden = false) => ({
     tabIndex: !hidden && focused === iso && !disabled(iso) ? 0 : -1,
     onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => keyDown(event, iso),
     onFocus: () => setFocused(iso),

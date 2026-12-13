@@ -236,7 +236,7 @@ export function SharedSingleDatePicker({
     visibleContextRef.current = month;
     setVisibleMonth(month);
   }
-  function closePanel() { setPanelOpen(false); }
+  function closePanel(month = visibleMonth) { keyboard.focusMonth(month); setPanelOpen(false); }
   const keyboard = useCalendarKeyboard({ open, expanded: panelOpen && inlineNavigation, root: popoverRef,
     calendarType: activeCalendar, visibleMonth, monthCount: 1, preferredDate: tempDate,
     disabled: iso => isDateDisabled(iso, constraints) || (Boolean(yearRange) && isCalendarMonthOutsideBounds(dayjs(iso), activeCalendar, navigationBounds)),
@@ -271,14 +271,14 @@ export function SharedSingleDatePicker({
           {label}
         </label>
       )}
-      <div className={clearable ? styles.clearableControl : "contents"}>
-      <div className={manualInput ? styles.manualControl : "contents"}>
+      <div className={manualInput ? styles.integratedSingleField : clearable ? styles.clearableControl : "contents"} data-clearable={clearable || undefined}>
+      <div className="contents">
       {manualInput && <KoochInput {...manual.inputProps(0)} id={controlId}
         aria-label={ariaLabel ?? (ariaLabelledBy ? undefined : label ?? placeholder)} aria-labelledby={ariaLabelledBy}
         aria-describedby={[ariaDescribedBy, validationMessage ? errorId : null].filter(Boolean).join(" ") || undefined}
         aria-invalid={Boolean(validationMessage) || ariaInvalid} aria-required={ariaRequired}
         required={ariaRequired === true || ariaRequired === "true"}
-        className={`min-w-0 w-full ${controlClassName ?? ""}`} />}
+        className={`${styles.integratedInput} min-w-0 w-full ${controlClassName ?? ""}`} />}
       <button
         ref={triggerRef}
         id={manualInput ? `${controlId}-calendar` : controlId}
@@ -305,8 +305,9 @@ export function SharedSingleDatePicker({
         </span>}
       </button>
       </div>
-      {clearable && value && <KoochButton
+      {clearable && (manualInput || value) && <KoochButton
         type="button" variant="ghost" size="icon" className={styles.clearControl}
+        disabled={!value && !manual.dirty}
         aria-label="پاک کردن تاریخ"
         data-date-clear={controlId} onBlur={manualInput ? manual.blur : undefined}
         onClick={() => {
@@ -411,7 +412,7 @@ export function SharedSingleDatePicker({
               }
               type="button"
             >
-              ›
+              <span aria-hidden="true" dir="ltr">›</span>
             </button>
             <div data-picker-month-title="true" className={styles.monthHeading}>
             {showMonthYearSelectors === true ? <CalendarMonthYearPanel mode="native" visibleMonth={calendarMonth} calendarType={activeCalendar}
@@ -442,7 +443,7 @@ export function SharedSingleDatePicker({
               }
               type="button"
             >
-              ‹
+              <span aria-hidden="true" dir="ltr">‹</span>
             </button>
           </div>
           <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{monthTitle(calendarMonth, activeCalendar)}</p>

@@ -1150,6 +1150,7 @@ export function ManualReservationDialog({
       mode="range"
       minDate={isEditMode ? undefined : todayIsoDate()}
       openOnDialog
+      showTitle={false}
       dialogContentClassName="!h-auto !max-h-[calc(100vh-2rem)] !grid-rows-[auto_minmax(0,auto)_auto]"
       dialogBodyClassName={isWizard ? "!py-3" : "!overflow-visible !py-4"}
       dialogFooterClassName="!py-3 "

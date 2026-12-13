@@ -98,7 +98,7 @@ it("keeps automatically hidden second-month dates out of the tab order", () => {
   expect(hidden.querySelector('[tabindex="0"]')).toBeNull();
 });
 
-it("navigates month and year grids without committing; panel Escape restores a day, second Escape restores trigger", async () => {
+it("navigates month and year grids without committing; automatic return restores a day, Escape restores trigger", async () => {
   const { changed } = single({ showMonthYearSelectors: "inline", yearRange: { min: 2020, max: 2027 } });
   fireEvent.click(document.querySelector('[data-picker-month-year-toggle]')!);
   expect(document.activeElement?.getAttribute("aria-label")).toBe("ماه مارس");
@@ -108,7 +108,7 @@ it("navigates month and year grids without committing; panel Escape restores a d
   const current = within(years).getByRole("button", { name: "سال ۲۰۲۴" });
   act(() => current.focus()); key("ArrowLeft");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("سال ۲۰۲۳"); key(" ");
-  expect(changed).not.toHaveBeenCalled(); key("Escape");
+  expect(changed).not.toHaveBeenCalled();
   expect(document.querySelector("[data-month-year-panel]")).toBeNull();
   expect(focusDate()?.startsWith("2023-04")).toBe(true);
   key("Escape"); expect(screen.queryByRole("dialog")).toBeNull();
@@ -172,8 +172,8 @@ it("skips disabled month options within rows and scrolls the focused year locall
     offsetTop: { configurable: true, value: index * 24 }, offsetHeight: { configurable: true, value: 20 },
   }));
   act(() => within(years).getByRole("button", { name: "سال ۲۰۲۴" }).focus());
-  key("ArrowDown"); expect(document.activeElement?.getAttribute("aria-label")).toBe("سال ۲۰۲۰");
-  expect(years.scrollTop).toBe(148);
+  key("ArrowDown"); expect(document.activeElement?.getAttribute("aria-label")).toBe("سال ۲۰۲۲");
+  expect(years.scrollTop).toBe(100);
 });
 
 it("lets KoochDialog own initial modal date focus and restore its originating control", async () => {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { KoochDatePicker, type KoochSingleDatePickerProps, type KoochDateRangePickerProps } from "@/components/KoochDatePicker";
 import { getCalendarNavigationBounds, isCalendarMonthOutsideBounds, navigateCalendarTo, toCalendarIsoDate } from "@/lib/date-utils";
@@ -45,7 +45,7 @@ it("preserves month on year changes and year on month changes; returning preserv
   fireEvent.click(screen.getByRole("button", { name: "ماه فوریه" }));
   expect(view.header().textContent).toBe("فوریه ۲۰۲۴");
   expect(view.onChange).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "نمایش روزها" }));
+  expect(document.querySelector("[data-month-year-panel]")).toBeNull();
   expect(day("2024-02-29")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "تایید" }));
   expect(view.onChange).toHaveBeenCalledExactlyOnceWith("2026-03-12");
@@ -57,6 +57,60 @@ it("scrolls the year grid locally to the visible year when opened", () => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(160);
   const view = single(); fireEvent.click(view.header());
   expect(document.querySelector("[data-year-scroll]")!.scrollTop).toBe(218);
+});
+
+it.each([
+  ["single", "month"], ["single", "year"], ["range", "month"], ["range", "year"],
+] as const)("automatically returns after explicit %s %s-first selection, without committing", (mode, first) => {
+  const view = mode === "single" ? single() : range({ showMonthYearSelectors: "inline", yearRange: { min: 2020, max: 2027 } });
+  fireEvent.click(document.querySelector('[data-picker-month-year-toggle]')!);
+  const month = () => fireEvent.click(screen.getByRole("button", { name: "ماه فوریه" }));
+  const year = () => fireEvent.click(screen.getByRole("button", { name: "سال ۲۰۲۴" }));
+  (first === "month" ? month : year)();
+  expect(document.querySelector('[data-month-year-panel]')).toBeTruthy();
+  expect(view.onChange).not.toHaveBeenCalled();
+  (first === "month" ? year : month)();
+  expect(document.querySelector('[data-month-year-panel]')).toBeNull();
+  expect(day("2024-02-29")).toBeTruthy();
+  expect(document.activeElement?.getAttribute("data-calendar-date")).toMatch(/^2024-02-/);
+  expect(view.onChange).not.toHaveBeenCalled();
+});
+
+it.each(["jalali", "gregorian"] as const)("counts highlighted %s options explicitly and resets tracking on reopen", calendarType => {
+  const view = single({ calendarType, yearRange: calendarType === "jalali" ? { min: 1400, max: 1407 } : { min: 2020, max: 2027 } });
+  const monthName = calendarType === "gregorian" ? "مارس" : "اسفند";
+  const yearName = calendarType === "gregorian" ? "۲۰۲۶" : "۱۴۰۴";
+  fireEvent.click(view.header());
+  const selected = screen.getByRole("button", { name: `ماه ${monthName}` });
+  expect(selected.getAttribute("title")).toBe(monthName);
+  expect(selected.textContent).toMatch(/^[۰-۹]+$/);
+  fireEvent.click(selected);
+  expect(document.querySelector('[data-month-year-panel]')).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: `سال ${yearName}` }));
+  expect(document.querySelector('[data-month-year-panel]')).toBeNull();
+  fireEvent.click(view.header());
+  fireEvent.click(screen.getByRole("button", { name: `سال ${yearName}` }));
+  expect(document.querySelector('[data-month-year-panel]')).toBeTruthy();
+  expect(view.onChange).not.toHaveBeenCalled();
+});
+
+it("keeps year column count, semantic rows and keyboard movement synchronized on resize", () => {
+  let resize: ResizeObserverCallback = () => {};
+  const original = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() {} disconnect() {} } as unknown as typeof ResizeObserver;
+  try {
+    const view = single(); fireEvent.click(view.header());
+    const years = screen.getByRole("grid", { name: "انتخاب سال" });
+    expect(years.style.gridTemplateColumns).toContain("repeat(2,");
+    Object.defineProperty(years, "clientWidth", { configurable: true, value: 240 });
+    // The local observer is the final observer installed for this inline panel.
+    act(() => resize([], {} as ResizeObserver));
+    expect(years.style.gridTemplateColumns).toContain("repeat(3,");
+    const current = within(years).getByRole("button", { name: "سال ۲۰۲۶" });
+    fireEvent.focus(current); fireEvent.keyDown(current, { key: "ArrowDown" });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("سال ۲۰۲۳");
+    expect(view.onChange).not.toHaveBeenCalled();
+  } finally { globalThis.ResizeObserver = original; }
 });
 
 it("respects explicit years and partially valid boundary months", () => {
@@ -157,6 +211,15 @@ it("keeps range visible context on calendar round trips", () => {
   fireEvent.click(screen.getByRole("button", { name: "تقویم شمسی" }));
   expect(document.querySelector('[data-picker-month-year-toggle]')!.textContent).toBe(title);
   expect(onChange).not.toHaveBeenCalled();
+});
+it("restores focus in the chosen second range month after automatic return", () => {
+  const view = range({ showMonthYearSelectors: "inline", yearRange: { min: 2020, max: 2027 }, visibleMonthCount: 2, disabledDates: ["2024-06-10"] });
+  fireEvent.click(screen.getByRole("button", { name: "آوریل ۲۰۲۶" }));
+  fireEvent.click(screen.getByRole("button", { name: "سال ۲۰۲۴" }));
+  fireEvent.click(screen.getByRole("button", { name: "ماه ژوئن" }));
+  expect(document.querySelector('[data-month-year-panel]')).toBeNull();
+  expect(document.activeElement?.getAttribute("data-calendar-date")).toBe("2024-06-01");
+  expect(view.onChange).not.toHaveBeenCalled();
 });
 
 it.each(["jalali", "gregorian"] as const)("keeps birth-style future limits in inline %s navigation", calendarType => {
