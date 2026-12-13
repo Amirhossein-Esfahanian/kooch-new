@@ -639,6 +639,28 @@ export interface PropertyInventoryResponse {
   roomTypes: InventoryRoomTypeResponse[];
 }
 
+export interface InventoryReservationSummaryResponse {
+  propertyId: number;
+  roomTypeId: number;
+  date: string;
+  claimedCapacity: number;
+  reservations: {
+    reservationId: number;
+    reservationNumber: string | null;
+    guestDisplayName: string | null;
+    checkInDate: string;
+    checkOutDate: string;
+    claimedQuantity: number;
+    status: string;
+  }[];
+}
+
+export function getInventoryReservationSummaries(propertyId: number, roomTypeId: number, date: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ roomTypeId: String(roomTypeId), date });
+  return apiRequest<InventoryReservationSummaryResponse>(
+    `/owner/properties/${propertyId}/reservations/inventory-claims?${query}`, { signal });
+}
+
 export interface InventoryAdjustmentCell {
   roomTypeId: number;
   date: string;

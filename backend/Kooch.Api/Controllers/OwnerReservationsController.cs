@@ -3,6 +3,7 @@ using Kooch.Api.Dtos.Reservations;
 using Kooch.Api.Entities;
 using Kooch.Api.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace Kooch.Api.Controllers;
 
@@ -13,6 +14,14 @@ public class OwnerReservationsController(
     IReservationService reservationService,
     IPermissionService permissionService) : AuthenticatedControllerBase
 {
+    [HttpGet("inventory-claims")]
+    [ProducesResponseType<InventoryReservationSummaryResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<InventoryReservationSummaryResponse>> GetInventoryClaims(
+        int propertyId, [FromQuery, BindRequired] int roomTypeId, [FromQuery, BindRequired] DateOnly date,
+        CancellationToken cancellationToken) =>
+        Ok(await reservationService.GetInventoryReservationSummariesAsync(propertyId, roomTypeId, date,
+            GetCurrentUser(), cancellationToken));
+
     [HttpGet]
     [ProducesResponseType<PagedResult<ReservationListItemResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResult<ReservationListItemResponse>>> GetByProperty(

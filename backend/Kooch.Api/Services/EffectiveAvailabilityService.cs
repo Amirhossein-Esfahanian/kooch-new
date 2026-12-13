@@ -6,6 +6,16 @@ namespace Kooch.Api.Services;
 
 public sealed class EffectiveAvailabilityService(KoochDbContext dbContext) : IEffectiveAvailabilityService
 {
+    // One authority for claim membership; management summaries reuse this without loading full details.
+    internal static IQueryable<Reservation> ClaimingReservations(KoochDbContext db,
+        int[] roomTypeIds, DateOnly checkInDate, DateOnly checkOutDate, int? excludedReservationId = null) =>
+        db.Reservations.AsNoTracking().Where(reservation =>
+            roomTypeIds.Contains(reservation.RoomTypeId) &&
+            (!excludedReservationId.HasValue || reservation.Id != excludedReservationId.Value) &&
+            reservation.CheckInDate < checkOutDate && reservation.CheckOutDate > checkInDate &&
+            (reservation.Status == ReservationStatus.ApprovedAwaitingPayment ||
+             reservation.Status == ReservationStatus.Confirmed || reservation.Status == ReservationStatus.Paid));
+
     public async Task<IReadOnlyDictionary<int, EffectiveRoomTypeAvailability>> GetRangeAsync(
         IReadOnlyCollection<int> roomTypeIds,
         DateOnly checkInDate,
@@ -34,15 +44,7 @@ public sealed class EffectiveAvailabilityService(KoochDbContext dbContext) : IEf
                 availability.Date >= checkInDate &&
                 availability.Date < checkOutDate)
             .ToDictionaryAsync(availability => (availability.RoomTypeId, availability.Date), cancellationToken);
-        var consumingReservations = await dbContext.Reservations.AsNoTracking()
-            .Where(reservation =>
-                ids.Contains(reservation.RoomTypeId) &&
-                (!excludedReservationId.HasValue || reservation.Id != excludedReservationId.Value) &&
-                reservation.CheckInDate < checkOutDate &&
-                reservation.CheckOutDate > checkInDate &&
-                (reservation.Status == ReservationStatus.ApprovedAwaitingPayment ||
-                 reservation.Status == ReservationStatus.Confirmed ||
-                 reservation.Status == ReservationStatus.Paid))
+        var consumingReservations = await ClaimingReservations(dbContext, ids, checkInDate, checkOutDate, excludedReservationId)
             .Select(reservation => new
             {
                 reservation.RoomTypeId,
