@@ -93,6 +93,27 @@ The inventory model supports:
 
 Reservation/availability operations must respect the selected inventory model and existing calendar rules.
 
+### Management inventory read contract (6F-17A, 2026-12-13)
+
+Physical capacity, configured daily inventory and remaining sellable inventory are distinct. The approved management editing model is **remaining sellable inventory**, including manual reductions for external bookings without creating an internal reservation. This phase changes the read contract only: existing writes still accept configured capacity; editor adoption and write/concurrency safeguards are deferred.
+
+`AvailabilityService` maps the existing batched `EffectiveAvailabilityService` results into management-only `InventoryDayResponse`. No parallel reservation counting or public DTO expansion is introduced. Existing `inventory.edit` property authorization remains required.
+
+| Response field | Meaning |
+| --- | --- |
+| `roomTypes[].totalInventory` | Existing physical room capacity; not an automatic daily allocation |
+| `days[].availabilityId` | Existing daily record ID; null distinguishes unconfigured dates from explicit zero |
+| `days[].configuredCapacity` | Stored daily capacity; zero when no record exists |
+| `days[].configuredStatus` | Stored status; Unavailable when no record exists |
+| `days[].claimedCapacity` | Existing ApprovedAwaitingPayment, Confirmed and Paid reservation count |
+| `days[].remainingCapacity` | Explicit alias of existing `availableCount`: max(0, configured minus claimed) |
+| `days[].isClosed` | Explicit persisted sales closure, not inferred from zero remaining |
+| `days[].availableCount` / `days[].status` | Unchanged remaining capacity / effective status for compatibility |
+
+Open sold-out inventory has an existing record, positive configured capacity, open configured status, `isClosed=false` and zero remaining. Closed sales, configured zero and missing records are separately observable; positive remaining alone is not permission to sell. Missing dates are never automatically opened. Manual-payment protection retains the existing reservation hold and is not counted again for each receipt. Both TypeBased and NamedRooms reuse the same capacity projection; existing named-room constraints remain in booking availability services.
+
+Read-after-write responses reuse this mapping without changing request payloads, persisted values, write validation, locks, reservation records or editor behavior. Verification: 31 focused backend tests passed, zero failed/skipped; API Debug compilation succeeded as part of the focused test build. TypeScript and git diff --check passed. Tests use isolated EF InMemory stores, not application data; transactional write behavior is outside this read-only contract change.
+
 ## 8. Financial architecture
 
 ### Historical truth

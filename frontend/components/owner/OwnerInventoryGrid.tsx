@@ -79,7 +79,7 @@ function cellKey(roomTypeId: number, date: string) {
 }
 
 function cellColor(
-  day: InventoryDayResponse,
+  day: Pick<InventoryDayResponse, "availableCount" | "status">,
   state: CalendarRangeGridCellState,
 ) {
   if (state.disabled) return "bg-muted text-muted-foreground";
@@ -91,7 +91,7 @@ function cellColor(
   return "bg-card text-foreground";
 }
 
-function cellVariant(day: InventoryDayResponse) {
+function cellVariant(day: Pick<InventoryDayResponse, "availableCount" | "status">) {
   if (day.status === "OnRequest") return "onRequest" as const;
   if (day.availableCount === 0) return "unavailable" as const;
   return "available" as const;

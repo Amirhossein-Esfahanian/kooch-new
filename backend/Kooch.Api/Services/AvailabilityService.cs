@@ -135,14 +135,8 @@ public class AvailabilityService(
         return updated
             .OrderBy(item => item.Date)
             .ThenBy(item => item.RoomTypeId)
-            .Select(item => new InventoryDayResponse
-            {
-                AvailabilityId = item.Id,
-                RoomTypeId = item.RoomTypeId,
-                Date = item.Date,
-                AvailableCount = effectiveNights[(item.RoomTypeId, item.Date)].RemainingCapacity,
-                Status = effectiveNights[(item.RoomTypeId, item.Date)].EffectiveStatus
-            })
+            .Select(item => MapInventoryDay(item.Id, item.RoomTypeId,
+                effectiveNights[(item.RoomTypeId, item.Date)]))
             .ToList();
     }
 
@@ -176,14 +170,7 @@ public class AvailabilityService(
             request.Date,
             cancellationToken))[(roomType.Id, request.Date)];
 
-        return new InventoryDayResponse
-        {
-            AvailabilityId = availability?.Id,
-            RoomTypeId = roomType.Id,
-            Date = request.Date,
-            AvailableCount = effectiveNight.RemainingCapacity,
-            Status = effectiveNight.EffectiveStatus
-        };
+        return MapInventoryDay(availability?.Id, roomType.Id, effectiveNight);
     }
 
     public async Task<InventoryDayResponse> UpdateInventoryDayAsync(
@@ -213,14 +200,7 @@ public class AvailabilityService(
             availability.Date,
             cancellationToken))[(availability.RoomTypeId, availability.Date)];
 
-        return new InventoryDayResponse
-        {
-            AvailabilityId = availability.Id,
-            RoomTypeId = availability.RoomTypeId,
-            Date = availability.Date,
-            AvailableCount = effectiveNight.RemainingCapacity,
-            Status = effectiveNight.EffectiveStatus
-        };
+        return MapInventoryDay(availability.Id, availability.RoomTypeId, effectiveNight);
     }
 
     public async Task<IReadOnlyList<AvailabilityResponse>> GetAsync(
@@ -355,18 +335,25 @@ public class AvailabilityService(
                 {
                     availabilityMap.TryGetValue((roomType.Id, date), out var availability);
                     var effectiveNight = effectiveNights[(roomType.Id, date)];
-                    return new InventoryDayResponse
-                    {
-                        AvailabilityId = availability?.Id,
-                        RoomTypeId = roomType.Id,
-                        Date = date,
-                        AvailableCount = effectiveNight.RemainingCapacity,
-                        Status = effectiveNight.EffectiveStatus
-                    };
+                    return MapInventoryDay(availability?.Id, roomType.Id, effectiveNight);
                 }).ToList()
             }).ToList()
         };
     }
+
+    private static InventoryDayResponse MapInventoryDay(
+        int? availabilityId, int roomTypeId, EffectiveAvailabilityNight night) => new()
+    {
+        AvailabilityId = availabilityId,
+        RoomTypeId = roomTypeId,
+        Date = night.Date,
+        AvailableCount = night.RemainingCapacity,
+        Status = night.EffectiveStatus,
+        ConfiguredCapacity = night.ConfiguredCapacity,
+        ConfiguredStatus = night.ConfiguredStatus,
+        ClaimedCapacity = night.ClaimedCapacity,
+        IsClosed = night.IsClosed
+    };
 
     private Availability UpsertInventoryEntity(
         RoomType roomType,

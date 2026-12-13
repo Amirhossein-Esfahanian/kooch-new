@@ -614,6 +614,11 @@ export interface InventoryDayResponse {
   date: string;
   availableCount: number;
   status: AvailabilityStatus;
+  configuredCapacity: number;
+  configuredStatus: AvailabilityStatus;
+  claimedCapacity: number;
+  remainingCapacity: number;
+  isClosed: boolean;
 }
 
 export interface InventoryRoomTypeResponse {

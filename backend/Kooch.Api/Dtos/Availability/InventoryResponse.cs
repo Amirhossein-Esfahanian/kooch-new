@@ -30,4 +30,9 @@ public class InventoryDayResponse
     public DateOnly Date { get; set; }
     public int AvailableCount { get; set; }
     public AvailabilityStatus Status { get; set; }
+    public int ConfiguredCapacity { get; set; }
+    public AvailabilityStatus ConfiguredStatus { get; set; }
+    public int ClaimedCapacity { get; set; }
+    public int RemainingCapacity => AvailableCount;
+    public bool IsClosed { get; set; }
 }
