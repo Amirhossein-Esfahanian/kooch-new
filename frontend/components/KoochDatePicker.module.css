@@ -97,6 +97,25 @@
   column-gap: 0;
 }
 
+/* Inset the paint, not the button or text: two 2px insets leave a 4px seam. */
+.calendar :global([data-adjacent-endpoint]) { background-color: transparent; }
+.calendar :global([data-adjacent-endpoint] > button) {
+  position: relative;
+  isolation: isolate;
+  background-color: transparent;
+}
+.calendar :global([data-adjacent-endpoint] > button)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-color: var(--theme-primary);
+  pointer-events: none;
+}
+.calendar :global([data-adjacent-endpoint="start"] > button)::before { inset-inline-end: 2px; }
+.calendar :global([data-adjacent-endpoint="end"] > button)::before { inset-inline-start: 2px; }
+
 .weekColumns > :global([role="columnheader"]) {
   display: grid;
   place-items: center;

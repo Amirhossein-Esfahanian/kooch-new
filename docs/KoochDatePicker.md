@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-13 (6F-16K1A).
+Status: maintained component contract. Updated: 2026-12-13 (6F-16K1B).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -405,6 +405,7 @@ Manual entry was explicitly approved in 16H. Configurable locale/LTR and consume
 
 | Task | Change |
 | --- | --- |
+| 6F-16K1B | Adjacent range endpoints on the same week row and calendar month receive a 4px background-only seam. Full click targets, centered labels, endpoint theme/radius, compact density and continuous interior highlighting remain unchanged |
 | 6F-16K1A | Opt-in restartRange field-click policy; committed dates retained until a valid new range commits. Full-width month-title alignment and identical weekday/day columns; homepage alone opts into restart and existing comfortable density. Compact date dimensions and all booking constraints retained |
 | 6F-15C | Single opt-in native month/year selects and trigger icon; GuestCreateDialog immediate selection, future-date restriction and server creation guard |
 | 6F-16R | Read-only architecture/capability baseline; no implementation |
@@ -549,6 +550,14 @@ Withdrawal and settlement continue storing their composed local string. Date cha
 All date controls reuse manual-input custom validity and capture-phase form submission protection. Withdrawal's formerly button-only review area now uses a form and its existing review button submits that form, so dirty/incomplete/uncommitted date text cannot move into final review with a previous timestamp. Failed validation retains text, date/time and all financial fields. Settlement's noValidate form remains protected by the shared capture guard; refund and receipt keep their existing forms and validators. Amounts, authorization, financial actions and confirmation logic are not changed.
 
 Changelog: 6F-16J5 — shared financial date preset; withdrawal/settlement coordinated date and time controls; receipt/refund preset adoption; withdrawal review wired through existing form-validity protection. No new DateTimePicker or backend changes.
+
+## Adjacent endpoint separation (6F-16K1B)
+
+For two consecutive selected dates with no interior day, SharedDateRangePicker adds two logical 2px paint insets only when the endpoints occupy the same Saturday-first week row and active-calendar month. Friday–Saturday and calendar-month transitions already separate endpoints and receive no extra inset. Month comparisons follow the active Jalali/Gregorian calendar; adjacency reuses getExclusiveRangeLength. A same-day selection, incomplete range or range containing interior dates keeps its existing paint.
+
+The scoped data-adjacent-endpoint styling draws the existing theme-primary background in a noninteractive pseudo-element inheriting the button radius. Only the background is inset: button/cell dimensions, centered day content, hit area, focus outline and the seven-column grid remain unchanged. No global grid gap, new prop, consumer migration or selection rule is introduced. Existing Light/Dark primary tokens and compact/normal/comfortable sizes remain in use.
+
+Verification: 30 distinct focused tests passed (date-picker-styling and date-range-restart), zero failures/skips. The final styling rerun passed all 19 cases after TypeScript identified a test-only sizing prop routed through the wrong facade; the test now uses the actual Compact wrapper for both densities. Coverage includes both calendars, compact/comfortable sizes, same-row adjacency, week/month boundaries, same-day and multi-day selections, real CSS inset/radius/token declarations in both themes and existing commit/dismissal regressions. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` passed. These are simulated DOM and CSS-contract tests; actual browser visual appearance remains unverified.
 
 ## Public range field interaction and layout (6F-16K1A)
 

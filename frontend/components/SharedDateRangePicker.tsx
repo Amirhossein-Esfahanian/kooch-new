@@ -11,7 +11,7 @@ import {
   formatCalendarDate as displayDate, getCalendarDateParts as displayDateParts,
   getCalendarMonthTitle as monthTitle, buildCalendarMonthDays as buildMonthDays,
   calendarWeekdayLabels as weekdayLabels, calendarIsoFormat as isoFormat,
-  shiftCalendarMonth,
+  shiftCalendarMonth, getExclusiveRangeLength,
 } from "@/lib/date-utils";
 import dayjs, { Dayjs } from "dayjs";
 import { KoochDialog } from "@/components/KoochDialog";
@@ -602,6 +602,13 @@ export function SharedDateRangePicker({
     );
   }
 
+  // Only touching endpoints need an inset; separate weeks/month panels already have a visual break.
+  const separateAdjacentEndpoints = Boolean(tempStartDate && tempEndDate &&
+    getExclusiveRangeLength(tempStartDate, tempEndDate) === 1 &&
+    dayjs(tempStartDate).day() !== 5 &&
+    asCalendar(dayjs(tempStartDate), activeCalendar).format("YYYY-MM") ===
+      asCalendar(dayjs(tempEndDate), activeCalendar).format("YYYY-MM"));
+
   const pickerPanel = (
     <div
       ref={popupRef}
@@ -759,6 +766,7 @@ export function SharedDateRangePicker({
                 return (
                   <div
                     data-calendar-selected={selected || inRange} data-calendar-disabled={disabled}
+                    data-adjacent-endpoint={separateAdjacentEndpoints && selected ? (isRangeStart ? "start" : "end") : undefined}
                     className={`h-10 ${inRange || selected ? "bg-[var(--theme-primary-soft)]" : ""} ${isRangeStart ? "rounded-r-[4px]" : ""} ${isRangeEnd ? "rounded-l-[4px]" : ""}`}
                     data-calendar-cell="true"
                     key={iso}

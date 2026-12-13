@@ -56,6 +56,55 @@ function tokens(dark: boolean) {
   };
 }
 function day(iso: string) { return document.querySelector<HTMLButtonElement>(`[data-calendar-date="${iso}"]`)!; }
+it.each(["jalali", "gregorian"] as const)("separates adjacent same-row endpoints without changing %s click targets", calendarType => {
+  const onChange = vi.fn();
+  const props = { id: "adjacent", calendarType, value: { startDate: "2030-08-20", endDate: "2030-08-21" }, onChange };
+  const view = render(<KoochCompactDateRangePicker {...props} daySpacing="compact" />);
+  fireEvent.click(document.getElementById("adjacent")!);
+  for (const [iso, endpoint] of [["2030-08-20", "start"], ["2030-08-21", "end"]]) {
+    expect(day(iso).parentElement?.getAttribute("data-adjacent-endpoint")).toBe(endpoint);
+    expect(day(iso).className).toContain("h-10 w-full rounded-[4px]");
+    expect(day(iso).getAttribute("aria-pressed")).toBe("true");
+  }
+  view.rerender(<KoochCompactDateRangePicker {...props} daySpacing="comfortable" />);
+  expect(document.querySelectorAll("[data-adjacent-endpoint]")).toHaveLength(2);
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["gregorian", "2030-08-23", "2030-08-24"], // Friday to Saturday: separate rows.
+  ["jalali", "2030-08-23", "2030-08-24"],
+  ["gregorian", "2030-08-31", "2030-09-01"], // Separate month panels.
+  ["jalali", "2026-04-20", "2026-04-21"],
+  ["gregorian", "2030-08-20", "2030-08-23"], // Interior dates stay continuous.
+  ["jalali", "2030-08-20", "2030-08-23"],
+  ["gregorian", "2030-08-20", "2030-08-20"],
+] as const)("does not inset already separated or non-adjacent %s endpoints %s/%s", (calendarType, startDate, endDate) => {
+  render(<KoochDatePicker mode="range" id="boundaries" calendarType={calendarType} visibleMonthCount={2}
+    value={{ startDate, endDate }} onChange={vi.fn()} />);
+  fireEvent.click(document.getElementById("boundaries")!);
+  expect(document.querySelectorAll("[data-adjacent-endpoint]")).toHaveLength(0);
+  if (endDate === "2030-08-23") {
+    expect(day("2030-08-21").parentElement?.className).toContain("bg-[var(--theme-primary-soft)]");
+    expect(day("2030-08-22").getAttribute("aria-pressed")).toBe("true");
+  }
+});
+
+it.each([false, true])("uses a 4px background-only seam with unchanged theme color in dark=%s", dark => {
+  const endpoint = '.calendar :global([data-adjacent-endpoint] > button)';
+  expect(declaration(scoped, endpoint, "background-color")).toBe("transparent");
+  expect(declaration(scoped, `${endpoint}::before`, "border-radius")).toBe("inherit");
+  expect(declaration(scoped, `${endpoint}::before`, "pointer-events")).toBe("none");
+  expect(tokens(dark)(declaration(scoped, `${endpoint}::before`, "background-color"))).toBe(dark ? "#60a5fa" : "#2563eb");
+  expect(declaration(scoped, '.calendar :global([data-adjacent-endpoint="start"] > button)::before', "inset-inline-end")).toBe("2px");
+  expect(declaration(scoped, '.calendar :global([data-adjacent-endpoint="end"] > button)::before', "inset-inline-start")).toBe("2px");
+  expect(declaration(scoped, ".weekColumns", "column-gap")).toBe("0");
+  scoped.walkRules(rule => {
+    if (rule.selector.includes("data-adjacent-endpoint")) rule.walkDecls(decl => {
+      expect(["width", "height", "padding", "margin", "transform", "gap"]).not.toContain(decl.prop);
+    });
+  });
+});
 it("keeps titles on full-width month columns and comfortable spacing opt-in", () => {
   expect(declaration(scoped, ".monthNavigation", "position")).toBe("relative");
   expect(declaration(scoped, '.monthNavigation > :global([data-picker-nav])', "position")).toBe("absolute");
