@@ -1,4 +1,5 @@
 "use client";
+import type { DatePickerPopupAnimation } from "@/hooks/useDatePickerPopup";
 import type { ReactNode } from "react";
 import type { CalendarNavigationOptions, DateRangeSelectionOptions } from "@/lib/date-utils";
 
@@ -14,6 +15,7 @@ import {
 type DisabledDates = string[] | ((isoDate: string) => boolean);
 
 export type KoochCompactDateRangePickerProps = DatePickerAccessibilityProps & DateRangeSelectionOptions & CalendarNavigationOptions & {
+  popupAnimation?: DatePickerPopupAnimation;
   value: SharedDateRangeValue;
   onChange: (value: SharedDateRangeValue) => void;
   calendarType?: CalendarType;

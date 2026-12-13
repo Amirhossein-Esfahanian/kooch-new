@@ -9,6 +9,11 @@ export function handlePopoverEscape(event: ReactKeyboardEvent<HTMLElement>, dism
 }
 
 type AnchoredPopoverOptions = {
+  /** Visual exit may remain mounted without dismissal/focus ownership. */
+  interactive?: boolean;
+  /** Animated paint must not feed its scaled bounds back into placement. */
+  untransformedMeasurements?: boolean;
+  animationAnchor?: () => DOMRect | undefined;
   portal?: boolean | "dialog";
   strategy?: "fixed" | "absolute";
   gap?: number;
@@ -34,6 +39,7 @@ export function useAnchoredPopover(enabled: boolean,
   const [mountVersion, retryMount] = useState(0);
   const [position, setPosition] = useState<{
     top: number; left: number; maxHeight: number; width?: number; placement: "above" | "below";
+    originX: number; originY: number;
   } | null>(null);
   useLayoutEffect(() => {
     if (!enabled || !shouldPosition || portal === undefined || portal === false || nativePopover) {
@@ -56,27 +62,6 @@ export function useAnchoredPopover(enabled: boolean,
       try { popup.showPopover(); }
       catch { setNativeFailed(true); return; }
     }
-    const registered = Boolean(optionsRef.current.onDismiss);
-    if (registered) activePopovers.push(popup);
-    const dismissOutside = (event: PointerEvent) => {
-      if (optionsRef.current.dismissOnOutside === false) return;
-      const path = event.composedPath();
-      if (!path.includes(popup) && !path.includes(trigger)) optionsRef.current.onDismiss?.("outside");
-    };
-    const dismissEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || activePopovers.at(-1) !== popup) return;
-      const focusedDialog = (document.activeElement as HTMLElement | null)?.closest('[data-slot="dialog-content"]');
-      if (focusedDialog && !focusedDialog.contains(popup) && !focusedDialog.contains(trigger) &&
-        !focusedDialog.parentElement?.querySelector('[data-slot="dialog-overlays"]')?.contains(popup)) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (optionsRef.current.onEscape?.()) return;
-      optionsRef.current.onDismiss?.("escape");
-    };
-    if (registered) {
-      document.addEventListener("pointerdown", dismissOutside, true);
-      document.addEventListener("keydown", dismissEscape, true);
-    }
     let placement: "above" | "below" | null = null;
     const updatePosition = () => {
       const rect = trigger.getBoundingClientRect();
@@ -85,7 +70,9 @@ export function useAnchoredPopover(enabled: boolean,
       const below = window.innerHeight - rect.bottom - gap - margin;
       const above = rect.top - gap - margin;
       const heightLimit = optionsRef.current.maxHeight?.(window.innerHeight) ?? Infinity;
-      const height = Math.min(Math.max(popup.scrollHeight, popup.getBoundingClientRect().height), window.innerHeight - margin * 2, heightLimit);
+      const bounds = popup.getBoundingClientRect();
+      const untransformed = optionsRef.current.untransformedMeasurements;
+      const height = Math.min(Math.max(popup.scrollHeight, untransformed ? popup.offsetHeight || bounds.height : bounds.height), window.innerHeight - margin * 2, heightLimit);
       const currentSpace = placement === "above" ? above : below;
       const otherSpace = placement === "above" ? below : above;
       if (placement === null) placement = below >= height || below >= above ? "below" : "above";
@@ -94,15 +81,19 @@ export function useAnchoredPopover(enabled: boolean,
         placement = placement === "above" ? "below" : "above";
       const placeBelow = placement === "below";
       const maxHeight = Math.max(0, Math.min(window.innerHeight - margin * 2, heightLimit, placeBelow ? below : above));
-      const panelWidth = width ?? popup.getBoundingClientRect().width;
+      const panelWidth = width ?? (untransformed ? popup.offsetWidth || bounds.width : bounds.width);
       const left = Math.max(margin, Math.min(rect.right - panelWidth, window.innerWidth - panelWidth - margin));
       const top = Math.max(margin, Math.min(placeBelow ? rect.bottom + gap : rect.top - gap - Math.min(height, maxHeight), window.innerHeight - margin - Math.min(height, maxHeight)));
       const parent = strategy === "absolute" ? popup.offsetParent as HTMLElement | null : null;
       const parentRect = parent?.getBoundingClientRect();
+      const animationAnchor = optionsRef.current.animationAnchor?.() ?? rect;
+      const originX = Math.max(0, Math.min(panelWidth, animationAnchor.left + animationAnchor.width / 2 - left));
+      const originY = placeBelow ? 0 : Math.min(height, maxHeight);
       const next = { top: top - (parentRect?.top ?? 0) + (parent?.scrollTop ?? 0) - (parent?.clientTop ?? 0),
-        left: left - (parentRect?.left ?? 0) + (parent?.scrollLeft ?? 0) - (parent?.clientLeft ?? 0), maxHeight, width, placement };
+        left: left - (parentRect?.left ?? 0) + (parent?.scrollLeft ?? 0) - (parent?.clientLeft ?? 0), maxHeight, width, placement, originX, originY };
       setPosition(current => current && current.top === next.top && current.left === next.left &&
-        current.maxHeight === next.maxHeight && current.width === next.width && current.placement === next.placement
+        current.maxHeight === next.maxHeight && current.width === next.width && current.placement === next.placement &&
+        current.originX === next.originX && current.originY === next.originY
         ? current : next);
     };
     if (shouldPosition) updatePosition();
@@ -124,15 +115,39 @@ export function useAnchoredPopover(enabled: boolean,
       if (nativePopover && popup.isConnected) {
         try { popup.hidePopover(); } catch { /* Already dismissed by the browser. */ }
       }
-      if (registered) {
-        const index = activePopovers.indexOf(popup);
-        if (index >= 0) activePopovers.splice(index, 1);
-        document.removeEventListener("pointerdown", dismissOutside, true);
-        document.removeEventListener("keydown", dismissEscape, true);
-      }
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
     };
   }, [enabled, triggerRef, panelRef, matchTriggerWidth, nativePopover, portalTarget, strategy, gap, shouldPosition, mountVersion]);
+  // Logical closing releases the active layer immediately, without hiding/reopening its exit paint.
+  useLayoutEffect(() => {
+    const popup = panelRef.current;
+    const trigger = triggerRef.current;
+    if (!enabled || options.interactive === false || !popup || !trigger || !optionsRef.current.onDismiss) return;
+    activePopovers.push(popup);
+    const dismissOutside = (event: PointerEvent) => {
+      if (optionsRef.current.dismissOnOutside === false) return;
+      const path = event.composedPath();
+      if (!path.includes(popup) && !path.includes(trigger)) optionsRef.current.onDismiss?.("outside");
+    };
+    const dismissEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || activePopovers.at(-1) !== popup) return;
+      const focusedDialog = (document.activeElement as HTMLElement | null)?.closest('[data-slot="dialog-content"]');
+      if (focusedDialog && !focusedDialog.contains(popup) && !focusedDialog.contains(trigger) &&
+        !focusedDialog.parentElement?.querySelector('[data-slot="dialog-overlays"]')?.contains(popup)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (optionsRef.current.onEscape?.()) return;
+      optionsRef.current.onDismiss?.("escape");
+    };
+    document.addEventListener("pointerdown", dismissOutside, true);
+    document.addEventListener("keydown", dismissEscape, true);
+    return () => {
+      const index = activePopovers.indexOf(popup);
+      if (index >= 0) activePopovers.splice(index, 1);
+      document.removeEventListener("pointerdown", dismissOutside, true);
+      document.removeEventListener("keydown", dismissEscape, true);
+    };
+  }, [enabled, options.interactive, triggerRef, panelRef, portalTarget, nativePopover, mountVersion]);
   return [position, setPosition, portalTarget, nativePopover] as const;
 }

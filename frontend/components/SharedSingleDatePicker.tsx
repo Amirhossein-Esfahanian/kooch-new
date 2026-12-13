@@ -37,6 +37,7 @@ import { useHolidayCalendarMonths } from "@/hooks/useHolidayCalendarMonths";
 import { useManualDateEntry } from "@/hooks/useManualDateEntry";
 import { useCalendarKeyboard } from "@/hooks/useCalendarKeyboard";
 import { CalendarRows } from "@/components/CalendarRows";
+import { useDatePickerPopup, type DatePickerPopupAnimation } from "@/hooks/useDatePickerPopup";
 import { KoochInput } from "@/components/KoochFormControls";
 
 export interface SharedSingleDateLabels {
@@ -47,6 +48,7 @@ export interface SharedSingleDateLabels {
 }
 
 export interface SharedSingleDatePickerProps extends DatePickerAccessibilityProps, CalendarNavigationOptions {
+  popupAnimation?: DatePickerPopupAnimation;
   /** Confirmed value as Gregorian ISO date: YYYY-MM-DD. */
   value: string | null;
   /** Called only after confirm; returns Gregorian ISO date. */
@@ -128,6 +130,7 @@ export function SharedSingleDatePicker({
   highlightHolidays = true,
   showOccasions = true,
   portal = false,
+  popupAnimation = "none",
   labels,
   confirmText = "تایید",
   cancelText = "انصراف",
@@ -169,10 +172,12 @@ export function SharedSingleDatePicker({
       ? "تاریخ واردشده با محدودیت‌های مجاز سازگار نیست." : null,
     onDraft: dates => { setTempDate(dates[0]); setCommitError(null); },
     onCommit: (dates, restoreFocus) => commit(dates[0], restoreFocus),
-    onConfirm: () => triggerRef.current?.click(), onEscape: () => close(false),
+    onConfirm: () => openPicker(), onEscape: () => close(false),
   });
   const validationMessage = manual.error ?? calendarValidationMessage;
-  const [position, , portalTarget, nativePopover] = useAnchoredPopover(open, triggerRef, popoverRef, false, {
+  const popup = useDatePickerPopup(open, popupAnimation, popoverRef);
+  const [position, , portalTarget, nativePopover] = useAnchoredPopover(popup.present, triggerRef, popoverRef, false, {
+    interactive: open, untransformedMeasurements: popup.animated,
     portal, strategy: portal ? "fixed" : "absolute", gap: size === "compact" ? 8 : 12,
     maxHeight: size === "compact" ? viewportHeight => Math.min(viewportHeight * .72, 360) : undefined,
     onDismiss: reason => close(reason !== "outside", reason !== "outside"),
@@ -184,7 +189,16 @@ export function SharedSingleDatePicker({
     setOpen(false);
     setPanelOpen(false);
     setCommitError(null);
-    if (restoreFocus) window.requestAnimationFrame(() => triggerRef.current?.focus());
+    if (restoreFocus) window.requestAnimationFrame(() => { if (!popup.openRef.current) triggerRef.current?.focus(); });
+  }
+  function openPicker() {
+    const openingDate = manualInput && manual.dirty ? manual.parsed[0] : value;
+    visibleContextRef.current = openingDate ? dayjs(openingDate) : dayjs();
+    setPanelOpen(false);
+    setTempDate(openingDate);
+    setCommitError(null);
+    setVisibleMonth(asCalendar(visibleContextRef.current, activeCalendar).startOf("month"));
+    setOpen(true);
   }
   function commit(date: string | null, restoreFocus = true) {
     if (date && isDateDisabled(date, constraints)) {
@@ -277,17 +291,8 @@ export function SharedSingleDatePicker({
         className={manualInput ? styles.calendarTrigger : buttonClass}
         data-control-active={open ? "true" : undefined}
         onClick={() => {
-          const openingDate = manualInput && manual.dirty ? manual.parsed[0] : value;
-          visibleContextRef.current = openingDate ? dayjs(openingDate) : dayjs();
-          setPanelOpen(false);
-          setTempDate(openingDate);
-          setCommitError(null);
-          setVisibleMonth(
-            asCalendar(visibleContextRef.current, activeCalendar).startOf(
-              "month",
-            ),
-          );
-          setOpen(true);
+          if (open && popupAnimation === "anchored") { close(); return; }
+          openPicker();
         }}
         type="button"
       >
@@ -316,10 +321,18 @@ export function SharedSingleDatePicker({
       </div>
       {manualInput && validationMessage && <p id={errorId} role="alert" className="text-sm text-destructive">{validationMessage}</p>}
 
-      {open && (
+      {popup.present && (
         <PopupHost target={portalTarget}>
         <div
           ref={popoverRef}
+          inert={popup.exiting || undefined}
+          aria-hidden={popup.exiting || undefined}
+          data-popup-animation={popup.animated ? "anchored" : undefined}
+          data-popup-state={open ? "open" : "closing"}
+          data-popup-positioned={Boolean(position)}
+          data-popup-placement={position?.placement}
+          onClickCapture={event => { if (!open) { event.preventDefault(); event.stopPropagation(); } }}
+          onKeyDownCapture={event => { if (!open) { event.preventDefault(); event.stopPropagation(); } }}
           onKeyDown={event => handlePopoverEscape(event, () => { if (panelOpen && inlineNavigation) closePanel(); else close(); })}
           id={popupId}
           role="dialog"
@@ -331,7 +344,8 @@ export function SharedSingleDatePicker({
           style={{ position: portal ? "fixed" : "absolute", inset: "auto", right: "auto", margin: 0,
             top: position?.top ?? 0, left: position?.left ?? 0, maxHeight: position?.maxHeight,
             minWidth: size === "default" && !portal ? "min(360px, calc(100vw - 2rem))" : 0,
-            maxWidth: "calc(100vw - 2rem)", overflowY: "auto", overscrollBehavior: "contain", pointerEvents: "auto",
+            maxWidth: "calc(100vw - 2rem)", overflowY: "auto", overscrollBehavior: "contain", pointerEvents: open ? "auto" : "none",
+            transformOrigin: popup.animated && position ? `${position.originX}px ${position.originY}px` : undefined,
             visibility: position ? "visible" : "hidden" }}
         >
           <div

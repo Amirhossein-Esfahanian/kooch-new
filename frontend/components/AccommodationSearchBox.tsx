@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { GuestSelector, GuestSelectorValue } from "@/components/GuestSelector";
 import { KoochCompactDateRangePicker } from "@/components/KoochCompactDateRangePicker";
 import { reservationDateOptions } from "@/lib/reservation-date-options";
+import type { DatePickerPopupAnimation } from "@/hooks/useDatePickerPopup";
 import { KoochSvgIcon } from "@/components/KoochSvgIcon";
 
 export type AccommodationSearchValues = {
@@ -27,6 +28,7 @@ export interface AccommodationSearchBoxProps {
   variant?: "hero" | "compact" | "band" | "sidebar";
   rangeClickBehavior?: "editEndpoint" | "restartRange";
   datePickerDaySpacing?: "compact" | "normal" | "comfortable";
+  popupAnimation?: DatePickerPopupAnimation;
 
   /** Show optional title/subtitle above the fields. */
   showTitle?: boolean;
@@ -118,6 +120,7 @@ export function AccommodationSearchBox({
   variant = "compact",
   rangeClickBehavior = "editEndpoint",
   datePickerDaySpacing = "normal",
+  popupAnimation = "none",
   showTitle = false,
   title,
   subtitle,
@@ -319,6 +322,7 @@ export function AccommodationSearchBox({
       {...reservationDateOptions}
       rangeClickBehavior={rangeClickBehavior}
       daySpacing={datePickerDaySpacing}
+      popupAnimation={popupAnimation}
       calendarType="jalali"
       disablePastDates
       fieldSize={variant === "band" ? "compact" : "standard"}

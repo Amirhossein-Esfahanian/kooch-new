@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-13 (6F-16K1B).
+Status: maintained component contract. Updated: 2026-12-13 (6F-16K1C).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -29,6 +29,7 @@ Paths below are relative to the repository root.
 | `frontend/hooks/useManualDateEntry.ts` | Opt-in text drafts, digit/caret editing, commit deduplication, controlled synchronization and stale-form guards; delegates eligibility/range policies to the existing picker validators |
 | `frontend/hooks/useCalendarKeyboard.ts` | Shared day/option roving focus, keyboard navigation, disabled-target checks and local year scrolling; modal initial focus delegates to KoochDialog |
 | `frontend/hooks/useShowsTwoCalendarMonths.ts` | Existing >=640px responsive month-count detection extracted from the holiday hook; reused for metadata and visible keyboard targets, one-month fallback without matchMedia |
+| `frontend/hooks/useDatePickerPopup.ts` | Shared optional animation presence, reduced-motion subscription, noninteractive exit controls and guarded restoration on rapid reopening; no selection or positioning policy |
 | `frontend/lib/holiday-calendar.ts` | Holiday metadata request/validation and visible month ranges |
 | `frontend/components/HolidayCalendarDayContent.tsx` | Holiday styles, names, markers and occasion footer |
 | `frontend/lib/date-utils.ts` | Shared calendar types/names/conversion/formatting/grid/navigation; existing local ISO/duration helpers, shared day constraints and opt-in range validation |
@@ -83,6 +84,7 @@ ISO means a Gregorian date-only string `YYYY-MM-DD`, without a time or offset. A
 | `triggerIcon` | `ReactNode` | Unset | Preserved custom single icon API, also accepted for each separate range trigger; takes precedence over showCalendarIcon; combined icons unchanged |
 | `clearable` | `boolean` | `false` | Separate clear button when a controlled value exists; range clears both endpoints, including a partial range |
 | `manualInput` | `boolean` | `false` | Editable YYYY/MM/DD fields with separate calendar buttons; opt-in single/range, including separate and combined range layouts. Existing button triggers remain the default |
+| `popupAnimation` | `"none" \| "anchored"` | `"none"` | Optional shared opening/closing paint for anchored single/range popups; modal openOnDialog continues to use KoochDialog's existing lifecycle |
 | `loadHolidayData` | `boolean` | `true` | Load visible-month metadata while open; false aborts pending requests and suppresses stale metadata immediately |
 | `highlightHolidays` | `boolean` | `true` | Holiday day color/marker only; does not change loading, disabled dates, weekday ordering or occasion text |
 | `showOccasions` | `boolean` | `true` (Compact: `false`) | Show footer occasion text when metadata is loaded and the footer is enabled; does not disable highlighting or requests |
@@ -397,6 +399,7 @@ Each item requires its own scoped implementation and tests. Listing it here is n
 | Clear behavior and independent holiday metadata configuration | Implemented in 16G; only GuestCreateDialog migrated |
 | Optional manual date entry | Implemented in 16H; only GuestCreateDialog migrated. Native caret, mobile keyboards and screen-reader/browser verification pending |
 | Keyboard/focus navigation | Implemented in 16I with no new public configuration or consumer migration; keyboard focus does not change dates or booking rules |
+| Optional anchored popup animation | Implemented in 16K1C for single/anchored range; default none, homepage alone enabled. Simulated lifecycle/placement checks only; browser animation verification pending |
 | Configurable range field-click behavior and aligned public layout | Implemented in 16K1A; restartRange/comfortable density enabled only on homepage. Actual browser visual verification pending |
 
 Manual entry was explicitly approved in 16H. Configurable locale/LTR and consumer-specific stay policies remain outside this task.
@@ -405,6 +408,7 @@ Manual entry was explicitly approved in 16H. Configurable locale/LTR and consume
 
 | Task | Change |
 | --- | --- |
+| 6F-16K1C | Shared opt-in anchored scale/fade/translation, resolved field-based origin, noninteractive exit presence and reduced-motion bypass. Homepage alone opts in; defaults, modal presentation, selection and booking contracts remain unchanged |
 | 6F-16K1B | Adjacent range endpoints on the same week row and calendar month receive a 4px background-only seam. Full click targets, centered labels, endpoint theme/radius, compact density and continuous interior highlighting remain unchanged |
 | 6F-16K1A | Opt-in restartRange field-click policy; committed dates retained until a valid new range commits. Full-width month-title alignment and identical weekday/day columns; homepage alone opts into restart and existing comfortable density. Compact date dimensions and all booking constraints retained |
 | 6F-15C | Single opt-in native month/year selects and trigger icon; GuestCreateDialog immediate selection, future-date restriction and server creation guard |
@@ -550,6 +554,26 @@ Withdrawal and settlement continue storing their composed local string. Date cha
 All date controls reuse manual-input custom validity and capture-phase form submission protection. Withdrawal's formerly button-only review area now uses a form and its existing review button submits that form, so dirty/incomplete/uncommitted date text cannot move into final review with a previous timestamp. Failed validation retains text, date/time and all financial fields. Settlement's noValidate form remains protected by the shared capture guard; refund and receipt keep their existing forms and validators. Amounts, authorization, financial actions and confirmation logic are not changed.
 
 Changelog: 6F-16J5 — shared financial date preset; withdrawal/settlement coordinated date and time controls; receipt/refund preset adoption; withdrawal review wired through existing form-validity protection. No new DateTimePicker or backend changes.
+
+## Optional anchored popup animation (6F-16K1C)
+
+`popupAnimation?: "none" | "anchored"` is forwarded by the facade, range alias and Compact wrapper. Default `none` preserves immediate mount/unmount and the existing trigger interaction. SharedSingleDatePicker and anchored SharedDateRangePicker reuse useDatePickerPopup and scoped CSS keyframes. The centered openOnDialog range presentation keeps KoochDialog's existing lifecycle (no anchored scale is applied to a modal).
+
+Opening uses 220ms scale 0.86→1, opacity 0→1 and a 6px translation toward the trigger at the initial frame; closing reverses that paint over 160ms. Easing has no overshoot. Placement below uses the popup's top edge and an initial -6px translation; above uses the bottom edge and +6px. useAnchoredPopover calculates the horizontal origin from the actual trigger center after viewport clamping. Combined range controls use the clicked start/end segment; separate range/single controls use their own trigger. Origin X clamps to the popup edge when the trigger center is offscreen. Existing top/left placement is not animated; opt-in measurements use offsetWidth/offsetHeight rather than the visually scaled rectangle, so the paint transform cannot feed back into placement. No nested positioning transform or parallel positioning system is introduced.
+
+Logical close updates aria-expanded and commits/discards dates immediately through the unchanged handlers. Only visual presence remains for 160ms. Exit is inert, aria-hidden and pointer-events:none; descendants are disabled/removed from Tab and the existing dialog's focusable-control query. Click/key captures also reject synthetic activation. Logical dismissal listeners are detached immediately without hiding/reopening a native Popover; visual positioning stays mounted until exit ends. Exit does not block outside controls or delay focus restoration, requests or onChange. Reopening cancels the pending removal timer, restores usable controls and prevents a stale restoration frame stealing focus. Timers and media-query subscriptions clean up on dependency changes/unmount. Anchored triggers support click-to-close without committing; default none consumers retain their old trigger behavior.
+
+prefers-reduced-motion disables CSS motion and bypasses exit retention, including preference changes while mounted. Only transform/opacity are animated; dimensions, spacing, surfaces, focus outline, adjacent endpoint paint, calendar navigation and selection policies are unchanged. Final TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` exited 0.
+
+```tsx
+// Actual homepage instance only; other AccommodationSearchBox instances default to none.
+<AccommodationSearchBox rangeClickBehavior="restartRange" datePickerDaySpacing="comfortable"
+  popupAnimation="anchored" />
+// Reusable opt-in API (not enabled on other production consumers in this task).
+<KoochDatePicker mode="single" popupAnimation="anchored" value={date} onChange={setDate} />
+```
+
+Verification (sequential focused runs, overlapping counts must not be added): final animation file 26 passed/0 failed/0 skipped; existing popup 18, restart 11 and styling 19 passed. Targeted manual-entry Enter/blur/Escape run: 7 passed/30 filtered out. Additional explicit/manual-toggle/native/reopen selection: 9 passed/54 filtered out across animation/manual files. A separate native-only check passed, with 23 already-covered cases filtered out. No remaining test failures. A confirmed optional manual+anchored interaction was fixed: Enter requesting explicit review calls the opening path, never the user toggle dismissal. Initial additional-test failures were corrected to assert actual DOM removal on native-popover unmount (rather than a redundant hidePopover call) and cancellation of the specific 160ms timer (rather than unrelated environment timers). Coverage includes immediate/explicit commits, both modes' dismissal paths, inert exiting controls, focus/rapid reopening, reduced motion, native/fallback layering, clamped/above origins and unscaled geometry. Actual browser inventory has no available app/browser session. Direction, smoothness, native top-layer animation and desktop/mobile RTL Light/Dark appearance therefore remain browser-unverified; DOM timers and CSS declarations are not visual verification. No services were started, dependencies installed or production consumers migrated beyond the homepage.
 
 ## Adjacent endpoint separation (6F-16K1B)
 

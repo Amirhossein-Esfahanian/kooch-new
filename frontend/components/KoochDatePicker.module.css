@@ -73,6 +73,25 @@
   color: var(--popover-foreground);
 }
 
+.calendar[data-popup-animation="anchored"][data-popup-positioned="true"] {
+  --date-popup-offset: -6px;
+}
+.calendar[data-popup-animation="anchored"][data-popup-placement="above"] { --date-popup-offset: 6px; }
+.calendar[data-popup-animation="anchored"][data-popup-positioned="true"][data-popup-state="open"] {
+  animation: date-popup-open 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.calendar[data-popup-animation="anchored"][data-popup-positioned="true"][data-popup-state="closing"] {
+  animation: date-popup-close 160ms cubic-bezier(0.4, 0, 0.8, 1) both;
+}
+@keyframes date-popup-open {
+  from { opacity: 0; transform: translateY(var(--date-popup-offset)) scale(0.86); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes date-popup-close {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(var(--date-popup-offset)) scale(0.86); }
+}
+
 /* Titles and day panels share the full width; arrows do not take grid columns. */
 .monthNavigation {
   position: relative;
@@ -230,6 +249,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .calendar[data-popup-animation="anchored"] { animation: none; }
   .calendar button,
   .calendar select {
     transition: none;

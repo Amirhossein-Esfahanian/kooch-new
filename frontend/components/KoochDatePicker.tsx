@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import type { DatePickerPopupAnimation } from "@/hooks/useDatePickerPopup";
 import type { CalendarNavigationOptions, DateRangeSelectionOptions } from "@/lib/date-utils";
 
 import {
@@ -18,6 +19,7 @@ import {
 type DisabledDates = string[] | ((isoDate: string) => boolean);
 
 type BaseDatePickerProps = DatePickerAccessibilityProps & CalendarNavigationOptions & {
+  popupAnimation?: DatePickerPopupAnimation;
   calendarType?: CalendarType;
   disablePastDates?: boolean;
   minDate?: string;
