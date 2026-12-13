@@ -114,6 +114,30 @@ Open sold-out inventory has an existing record, positive configured capacity, op
 
 Read-after-write responses reuse this mapping without changing request payloads, persisted values, write validation, locks, reservation records or editor behavior. Verification: 31 focused backend tests passed, zero failed/skipped; API Debug compilation succeeded as part of the focused test build. TypeScript and git diff --check passed. Tests use isolated EF InMemory stores, not application data; transactional write behavior is outside this read-only contract change.
 
+### Management inventory writes (6F-17B)
+
+All existing management inventory routes (`bulk`, `bulk-cells`, `cell`, PUT by availability ID, and legacy room-type availability POST) use one validated write plan in `AvailabilityService.Writes.cs`. No frontend editor is migrated in this phase.
+
+| Request | Contract |
+| --- | --- |
+| `availableCount: N` | Legacy **absolute configured capacity**, never interpreted as remaining. Existing default status/zero-closure behavior is retained by route; reductions below active claims now fail |
+| `remainingCapacity: N` | New nonnegative remaining sellable amount. Server sets configured capacity to current claimed capacity + N separately per room type/date. Existing closure is preserved unless explicitly changed |
+| `isClosed: true` only | Close sales without changing configured capacity, configured booking mode or reservations |
+| `isClosed: false` only | Reopen an existing configured day; preserve capacity and recalculate remaining. Optional `status` chooses Available or OnRequest; otherwise preserve OnRequest if present, or use Available |
+| `remainingCapacity: N, isClosed: false` | Explicitly set remaining and open sales, including intentional initialization of a missing date |
+
+Both capacity fields together, legacy capacity plus `isClosed`, missing intent, negative values, invalid statuses and conflicting closure/status combinations are rejected through the existing API exception/validation contract with Persian messages. In new mode, `status` may only accompany explicit reopening and must be Available or OnRequest. New-mode zero remaining is sold out, not an instruction to close. Legacy Unavailable still requests configured zero, and is rejected if that would discard active claims; consumers needing safe closure must use `isClosed`.
+
+Missing dates do not open implicitly: a new remaining-capacity allocation without explicit reopening is created closed; closure-only requests for missing records fail. A zero legacy allocation retains its route's existing behavior. Existing configured capacity below claims or above physical capacity, or claims above physical capacity, blocks mutation with an identified room/date and manual-review message; it is not repaired automatically. External bookings can be reflected by reducing remaining inventory without creating internal reservations.
+
+Relational writes own a Serializable transaction, or join an existing Serializable caller-owned transaction. They acquire the same SQL Server `RoomTypes WITH (UPDLOCK, HOLDLOCK)` row resources used by reservation creation/preparation, in ascending room-type order, **before** calling the batched EffectiveAvailabilityService or reading daily records. Locks remain transaction-owned through persistence/commit; no separate semaphore/application-lock namespace is introduced. Entire scope is planned/validated before tracked mutation, audit and SaveChanges. Claims are never supplied by the client or counted by another implementation. Existing inventory auditing participates in the same transaction. Caller-owned transaction completion/rollback remains the caller's responsibility. InMemory fixtures validate business behavior only, not lock correctness.
+
+TypeBased and NamedRooms retain existing claim rules and named-room identity exclusion. This does not change physical room-count editing, historic reservations, manual review protection, frontend behavior or public contracts. Physical-count editing safety remains a separate 6F-17D concern.
+
+New explicit closure preserves the stored Available/OnRequest mode; EffectiveAvailabilityService reports Unavailable whenever IsClosed is true, independently of remaining capacity. Reopening therefore retains OnRequest rather than implicitly changing it to instant sales. Legacy Unavailable records still need an explicit reopening mode if OnRequest is intended, since no historical mode is fabricated.
+
+Verification: final sequential run passed 61 focused contract/write/effective-availability/audit tests, including two real isolated SQL Server tests (both inventory/preparation lock orders and injected pre-commit rollback of inventory/closure/audit). Zero failures/skips. API Debug compilation and git diff --check succeeded. One intermediate compiler run crashed in the ASP.NET analyzer with an internal CLR error before test execution; limiting the compiler process to two processors and disabling concurrent compilation resolved it without disabling analyzers or changing project configuration. The SQL fixture creates and deletes only GUID-named local test databases. Production data and services are untouched. Existing compiler/ImageSharp license warnings remain.
+
 ## 8. Financial architecture
 
 ### Historical truth

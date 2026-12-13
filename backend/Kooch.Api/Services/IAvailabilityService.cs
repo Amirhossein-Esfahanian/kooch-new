@@ -35,6 +35,10 @@ public interface IAvailabilityService
         CancellationToken cancellationToken = default);
 
     Task<InventoryDayResponse> UpdateInventoryDayAsync(
+        int userId, UserRole role, int availabilityId, UpsertInventoryRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<InventoryDayResponse> UpdateInventoryDayAsync(
         int userId,
         UserRole role,
         int availabilityId,

@@ -95,7 +95,7 @@ public class OwnerAvailabilityController(IAvailabilityService availabilityServic
     {
         var user = GetCurrentUser();
         return Ok(await availabilityService.UpdateInventoryDayAsync(
-            user.UserId, user.Role, availabilityId, request.AvailableCount, cancellationToken));
+            user.UserId, user.Role, availabilityId, request, cancellationToken));
     }
 
     [HttpGet("room-types/{roomTypeId:int}/availability")]

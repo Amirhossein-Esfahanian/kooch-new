@@ -77,7 +77,7 @@ public sealed class EffectiveAvailabilityService(KoochDbContext dbContext) : IEf
                     ClaimedCapacity = claimedCapacity,
                     RemainingCapacity = remainingCapacity,
                     ConfiguredStatus = configuredStatus,
-                    EffectiveStatus = remainingCapacity == 0
+                    EffectiveStatus = configured?.IsClosed == true || remainingCapacity == 0
                         ? AvailabilityStatus.Unavailable
                         : configuredStatus,
                     IsClosed = configured?.IsClosed == true

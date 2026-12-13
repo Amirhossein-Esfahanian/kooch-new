@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kooch.Api.Services;
 
-public class AvailabilityService(
+public partial class AvailabilityService(
     KoochDbContext dbContext,
     IPropertyAccessService propertyAccessService,
     IAuditLogService auditLogService,
@@ -46,34 +46,16 @@ public class AvailabilityService(
             throw new KeyNotFoundException("Room type not found.");
         }
 
-        foreach (var roomType in roomTypes)
-        {
-            ValidateAvailableCount(roomType, request.AvailableCount);
-        }
-
         var roomTypeIds = roomTypes.Select(roomType => roomType.Id).ToArray();
-        var existing = await dbContext.Availabilities
-            .Where(availability => roomTypeIds.Contains(availability.RoomTypeId) &&
-                                   availability.Date >= request.StartDate &&
-                                   availability.Date <= request.EndDate)
-            .ToDictionaryAsync(
-                availability => (availability.RoomTypeId, availability.Date),
-                cancellationToken);
-
-        foreach (var roomType in roomTypes)
-        {
-            for (var date = request.StartDate; date <= request.EndDate; date = date.AddDays(1))
-            {
-                UpsertInventoryEntity(
-                    roomType,
-                    date,
-                    request.AvailableCount,
-                    existing.GetValueOrDefault((roomType.Id, date)));
-            }
-        }
+        await using var transaction = await BeginInventoryTransactionAsync(cancellationToken);
+        var plans = await PlanInventoryUpdatesAsync(propertyId,
+            roomTypeIds.SelectMany(id => InventoryDates(request.StartDate, request.EndDate).Select(date => (id, date))),
+            request, request.AvailableCount == 0 ? AvailabilityStatus.Unavailable : AvailabilityStatus.Available, cancellationToken);
+        ApplyInventoryPlans(plans);
 
         auditLogService.RecordInventoryChanges(userId, propertyId, roomTypeIds);
         await dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
         var monthStart = new DateOnly(request.StartDate.Year, request.StartDate.Month, 1);
         var monthEnd = monthStart.AddMonths(1).AddDays(-1);
@@ -105,32 +87,15 @@ public class AvailabilityService(
             throw new KeyNotFoundException("One or more room types were not found.");
         }
 
-        var effectiveCount = request.Status == AvailabilityStatus.Unavailable ? 0 : request.AvailableCount;
-        foreach (var roomType in roomTypes.Values)
-        {
-            ValidateAvailableCount(roomType, effectiveCount);
-        }
-
         var dates = request.Items.Select(item => item.Date).Distinct().ToArray();
-        var existing = await dbContext.Availabilities
-            .Where(availability => roomTypeIds.Contains(availability.RoomTypeId) &&
-                                   dates.Contains(availability.Date))
-            .ToDictionaryAsync(availability => (availability.RoomTypeId, availability.Date), cancellationToken);
-
-        var updated = new List<Availability>();
-        foreach (var item in request.Items.DistinctBy(item => (item.RoomTypeId, item.Date)))
-        {
-            var availability = UpsertInventoryEntity(
-                roomTypes[item.RoomTypeId],
-                item.Date,
-                effectiveCount,
-                existing.GetValueOrDefault((item.RoomTypeId, item.Date)),
-                request.Status);
-            updated.Add(availability);
-        }
+        await using var transaction = await BeginInventoryTransactionAsync(cancellationToken);
+        var plans = await PlanInventoryUpdatesAsync(propertyId, request.Items.Select(item => (item.RoomTypeId, item.Date)),
+            request, AvailabilityStatus.Available, cancellationToken);
+        var updated = ApplyInventoryPlans(plans);
 
         auditLogService.RecordInventoryChanges(userId, propertyId, roomTypeIds);
         await dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         var effectiveNights = await GetEffectiveNightsAsync(roomTypeIds, dates.Min(), dates.Max(), cancellationToken);
         return updated
             .OrderBy(item => item.Date)
@@ -156,14 +121,13 @@ public class AvailabilityService(
                 cancellationToken)
             ?? throw new KeyNotFoundException("Room type not found.");
 
-        ValidateAvailableCount(roomType, request.AvailableCount);
-
-        var availability = await dbContext.Availabilities
-            .SingleOrDefaultAsync(item => item.RoomTypeId == roomType.Id && item.Date == request.Date, cancellationToken);
-
-        availability = UpsertInventoryEntity(roomType, request.Date, request.AvailableCount, availability);
+        await using var transaction = await BeginInventoryTransactionAsync(cancellationToken);
+        var plans = await PlanInventoryUpdatesAsync(propertyId, [(roomType.Id, request.Date)], request,
+            request.AvailableCount == 0 ? AvailabilityStatus.Unavailable : AvailabilityStatus.Available, cancellationToken);
+        var availability = ApplyInventoryPlans(plans).Single();
         auditLogService.RecordInventoryChanges(userId, propertyId, [roomType.Id]);
         await dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         var effectiveNight = (await GetEffectiveNightsAsync(
             [roomType.Id],
             request.Date,
@@ -179,21 +143,32 @@ public class AvailabilityService(
         int availabilityId,
         int availableCount,
         CancellationToken cancellationToken = default)
+        => await UpdateInventoryDayAsync(userId, role, availabilityId,
+            new UpsertInventoryRequest { AvailableCount = availableCount }, cancellationToken);
+
+    public async Task<InventoryDayResponse> UpdateInventoryDayAsync(
+        int userId, UserRole role, int availabilityId, UpsertInventoryRequest request,
+        CancellationToken cancellationToken = default)
     {
         var availability = await dbContext.Availabilities
+            .AsNoTracking()
             .Include(item => item.RoomType)
             .ThenInclude(roomType => roomType.Property)
             .SingleOrDefaultAsync(item => item.Id == availabilityId, cancellationToken)
             ?? throw new KeyNotFoundException("Availability row not found.");
 
         await EnsureCanManagePropertyAsync(userId, role, availability.RoomType.PropertyId, cancellationToken);
-        ValidateAvailableCount(availability.RoomType, availableCount);
-
-        availability.AvailableCount = availableCount;
-        availability.Status = availableCount == 0 ? AvailabilityStatus.Unavailable : AvailabilityStatus.Available;
-        availability.IsClosed = availableCount == 0;
+        if (request.RoomTypeId != 0 && request.RoomTypeId != availability.RoomTypeId ||
+            request.Date != default && request.Date != availability.Date)
+            throw new ArgumentException("شناسهٔ اتاق یا تاریخ با رکورد موجودی مطابقت ندارد.");
+        await using var transaction = await BeginInventoryTransactionAsync(cancellationToken);
+        var plans = await PlanInventoryUpdatesAsync(availability.RoomType.PropertyId,
+            [(availability.RoomTypeId, availability.Date)], request,
+            request.AvailableCount == 0 ? AvailabilityStatus.Unavailable : AvailabilityStatus.Available, cancellationToken);
+        availability = ApplyInventoryPlans(plans).Single();
         auditLogService.RecordInventoryChanges(userId, availability.RoomType.PropertyId, [availability.RoomTypeId]);
         await dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         var effectiveNight = (await GetEffectiveNightsAsync(
             [availability.RoomTypeId],
             availability.Date,
@@ -248,36 +223,20 @@ public class AvailabilityService(
     {
         ValidateDateRange(request.StartDate, request.EndDate);
         var roomType = await EnsureCanManageAsync(userId, role, roomTypeId, cancellationToken);
-        ValidateAvailableCount(roomType, request.AvailableCount);
-
-        var existing = await dbContext.Availabilities
-            .Where(availability => availability.RoomTypeId == roomTypeId &&
-                                   availability.Date >= request.StartDate &&
-                                   availability.Date <= request.EndDate)
-            .ToDictionaryAsync(availability => availability.Date, cancellationToken);
-
-        for (var date = request.StartDate; date <= request.EndDate; date = date.AddDays(1))
+        await using var transaction = await BeginInventoryTransactionAsync(cancellationToken);
+        var plans = await PlanInventoryUpdatesAsync(roomType.PropertyId,
+            InventoryDates(request.StartDate, request.EndDate).Select(date => (roomTypeId, date)), request,
+            AvailabilityStatus.Available, cancellationToken);
+        foreach (var availability in ApplyInventoryPlans(plans))
         {
-            if (!existing.TryGetValue(date, out var availability))
-            {
-                availability = new Availability
-                {
-                    RoomTypeId = roomTypeId,
-                    Date = date
-                };
-                dbContext.Availabilities.Add(availability);
-            }
-
             availability.Price = request.Price;
             availability.OriginalPrice = request.OriginalPrice;
-            availability.AvailableCount = request.Status == AvailabilityStatus.Unavailable ? 0 : request.AvailableCount;
-            availability.Status = request.Status;
-            availability.IsClosed = request.Status == AvailabilityStatus.Unavailable;
             availability.MinNightsOverride = request.MinNightsOverride;
         }
 
         auditLogService.RecordInventoryChanges(userId, roomType.PropertyId, [roomType.Id]);
         await dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return await GetAsync(
             userId,
             role,
@@ -435,20 +394,6 @@ public class AvailabilityService(
         }
 
         return roomType;
-    }
-
-    private static void ValidateAvailableCount(RoomType roomType, int availableCount)
-    {
-        if (availableCount < 0)
-        {
-            throw new ArgumentException("Available count cannot be negative.");
-        }
-
-        var maxCount = roomType.TotalInventory;
-        if (availableCount > maxCount)
-        {
-            throw new ArgumentException($"Available count cannot exceed {maxCount} for this room type.");
-        }
     }
 
     private static void ValidateDateRange(DateOnly from, DateOnly to)
