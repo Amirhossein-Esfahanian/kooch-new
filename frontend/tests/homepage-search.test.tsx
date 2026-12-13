@@ -32,6 +32,23 @@ function findDay(date: string) {
 }
 
 describe("homepage accommodation search", () => {
+  it.each([false, true])("isolates homepage restart behavior from default endpoint editing (restart=%s)", restart => {
+    const onSearch = vi.fn();
+    render(<AccommodationSearchBox initialValues={initialValues} onSearch={onSearch}
+      rangeClickBehavior={restart ? "restartRange" : undefined}
+      datePickerDaySpacing={restart ? "comfortable" : undefined} />);
+    fireEvent.click(screen.getByRole("button", { name: /تاریخ ورود/ }));
+    expect(document.querySelector('[data-calendar-day-spacing]')?.getAttribute('data-calendar-day-spacing')).toBe(restart ? "comfortable" : "normal");
+    fireEvent.click(findDay("2030-08-21"));
+    expect(onSearch).not.toHaveBeenCalled();
+    if (restart) {
+      fireEvent.pointerDown(document.body);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "جستجوی اقامتگاه" }));
+    expect(onSearch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      checkIn: restart ? initialValues.checkIn : "2030-08-21", checkOut: initialValues.checkOut,
+    }));
+  });
   it.each([
     ["2030-08-20", null], [null, "2030-08-22"],
     ["2030-08-20", "2030-08-20"], ["2030-08-22", "2030-08-20"],

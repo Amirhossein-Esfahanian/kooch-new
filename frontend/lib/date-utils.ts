@@ -176,6 +176,7 @@ export interface DateSelectionConstraints {
 }
 
 export interface DateRangeSelectionOptions {
+  rangeClickBehavior?: "editEndpoint" | "restartRange";
   independentEndpoints?: boolean;
   allowSameDay?: boolean;
   minRangeLength?: number;

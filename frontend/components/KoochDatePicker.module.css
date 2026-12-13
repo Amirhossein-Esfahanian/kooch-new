@@ -73,6 +73,47 @@
   color: var(--popover-foreground);
 }
 
+/* Titles and day panels share the full width; arrows do not take grid columns. */
+.monthNavigation {
+  position: relative;
+  min-block-size: 36px;
+  display: grid;
+  align-items: center;
+}
+
+.monthNavigation > :global([data-picker-nav]) {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+}
+
+.monthNavigation > :global([data-navigation-side="previous"]) { inset-inline-start: 0; }
+.monthNavigation > :global([data-navigation-side="next"]) { inset-inline-end: 0; }
+.monthHeading { min-inline-size: 0; padding-inline: 2.75rem; }
+
+.weekColumns {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  column-gap: 0;
+}
+
+.weekColumns > :global([role="columnheader"]) {
+  display: grid;
+  place-items: center;
+  min-inline-size: 0;
+}
+
+.calendar[data-calendar-day-spacing="comfortable"] :global([data-calendar-cell]),
+.calendar[data-calendar-day-spacing="comfortable"] :global([data-calendar-date]) {
+  height: 44px;
+}
+
+.calendar[data-calendar-day-spacing="comfortable"] :global([role="columnheader"]) {
+  padding-block: 0.5rem;
+}
+
+.calendar[data-calendar-day-spacing="comfortable"] .monthNavigation { min-block-size: 44px; }
+
 .calendar button,
 .calendar select {
   transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;

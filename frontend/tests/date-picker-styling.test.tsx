@@ -56,6 +56,15 @@ function tokens(dark: boolean) {
   };
 }
 function day(iso: string) { return document.querySelector<HTMLButtonElement>(`[data-calendar-date="${iso}"]`)!; }
+it("keeps titles on full-width month columns and comfortable spacing opt-in", () => {
+  expect(declaration(scoped, ".monthNavigation", "position")).toBe("relative");
+  expect(declaration(scoped, '.monthNavigation > :global([data-picker-nav])', "position")).toBe("absolute");
+  expect(declaration(scoped, ".weekColumns", "grid-template-columns")).toBe("repeat(7, minmax(0, 1fr))");
+  expect(declaration(scoped, ".weekColumns", "column-gap")).toBe("0");
+  expect(declaration(scoped, '.calendar[data-calendar-day-spacing="comfortable"] :global([data-calendar-cell]),\n.calendar[data-calendar-day-spacing="comfortable"] :global([data-calendar-date])', "height")).toBe("44px");
+  expect(read("app/page.tsx")).toContain('rangeClickBehavior="restartRange"');
+  expect(read("app/properties/page.tsx")).not.toContain('rangeClickBehavior="restartRange"');
+});
 function openSingle(props: Partial<KoochSingleDatePickerProps> = {}) {
   render(<KoochDatePicker mode="single" id="date" calendarType="gregorian" value="2026-03-10" onChange={vi.fn()} {...props} />);
   fireEvent.click(document.getElementById("date")!);
@@ -145,7 +154,7 @@ it("uses actual canonical focus/invalid styles, scoped touch sizing and reduced 
   expect(declaration(scoped, ".calendar :global([data-picker-month-year])", "grid-template-columns")).toBe("minmax(0, 1.3fr) minmax(0, 1fr)");
   expect(declaration(scoped, ".calendar :global([data-picker-month-year]) select", "min-inline-size")).toBe("0");
   expect(declaration(scoped, ".calendar :global([data-picker-action-group]) button:disabled,\n.calendar :global([data-picker-today-action]):disabled", "opacity")).toBe("0.5");
-  const touch = scoped.nodes.find(node => node.type === "atrule" && node.params.includes("pointer: coarse"));
+  const touch = scoped.nodes.find(node => node.type === "atrule" && node.params.includes("pointer: coarse") && node.toString().includes("[data-calendar-cell]"));
   expect(touch?.toString()).toContain("height: 44px");
   expect(touch?.toString()).toContain("[data-calendar-cell]");
   expect(touch?.toString()).toContain("calc(100vw - 2rem)");

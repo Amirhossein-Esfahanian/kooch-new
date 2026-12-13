@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-12 (6F-16J5).
+Status: maintained component contract. Updated: 2026-12-13 (6F-16K1A).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -124,6 +124,7 @@ Accessibility props apply to both Shared implementations and both range wrappers
 | `dialogFooterClassName` | `string` | `""` | Forwarded, but range footer is inside the body; does not style those actions |
 | `autoCommit` | `boolean` | `false` | Commit when second day is selected |
 | `independentEndpoints` | `boolean` | `false` | Edit the opened endpoint without restarting/reordering the entire range; combined trigger starts with start-date editing |
+| `rangeClickBehavior` | `"editEndpoint" \| "restartRange"` | `"editEndpoint"` | Default delegates to existing independentEndpoints behavior. restartRange restarts calendar day selection after either field opens, without clearing the committed value |
 | `allowSameDay` | `boolean` | `true` | Whether equal endpoints can commit; duration limits can still exclude them |
 | `minRangeLength` | `number` | Unset | Nonnegative integer minimum measured in calendar days under `rangeDurationMode` |
 | `maxRangeLength` | `number` | Unset | Nonnegative integer maximum; must not be smaller than the minimum |
@@ -396,6 +397,7 @@ Each item requires its own scoped implementation and tests. Listing it here is n
 | Clear behavior and independent holiday metadata configuration | Implemented in 16G; only GuestCreateDialog migrated |
 | Optional manual date entry | Implemented in 16H; only GuestCreateDialog migrated. Native caret, mobile keyboards and screen-reader/browser verification pending |
 | Keyboard/focus navigation | Implemented in 16I with no new public configuration or consumer migration; keyboard focus does not change dates or booking rules |
+| Configurable range field-click behavior and aligned public layout | Implemented in 16K1A; restartRange/comfortable density enabled only on homepage. Actual browser visual verification pending |
 
 Manual entry was explicitly approved in 16H. Configurable locale/LTR and consumer-specific stay policies remain outside this task.
 
@@ -403,6 +405,7 @@ Manual entry was explicitly approved in 16H. Configurable locale/LTR and consume
 
 | Task | Change |
 | --- | --- |
+| 6F-16K1A | Opt-in restartRange field-click policy; committed dates retained until a valid new range commits. Full-width month-title alignment and identical weekday/day columns; homepage alone opts into restart and existing comfortable density. Compact date dimensions and all booking constraints retained |
 | 6F-15C | Single opt-in native month/year selects and trigger icon; GuestCreateDialog immediate selection, future-date restriction and server creation guard |
 | 6F-16R | Read-only architecture/capability baseline; no implementation |
 | 6F-16A | Forwarded accessibility props and KoochField integration, unique range IDs, popup relationships, full single-day names/states; established this document. No selection, validation, positioning, design or business-rule changes |
@@ -546,6 +549,26 @@ Withdrawal and settlement continue storing their composed local string. Date cha
 All date controls reuse manual-input custom validity and capture-phase form submission protection. Withdrawal's formerly button-only review area now uses a form and its existing review button submits that form, so dirty/incomplete/uncommitted date text cannot move into final review with a previous timestamp. Failed validation retains text, date/time and all financial fields. Settlement's noValidate form remains protected by the shared capture guard; refund and receipt keep their existing forms and validators. Amounts, authorization, financial actions and confirmation logic are not changed.
 
 Changelog: 6F-16J5 — shared financial date preset; withdrawal/settlement coordinated date and time controls; receipt/refund preset adoption; withdrawal review wired through existing form-validity protection. No new DateTimePicker or backend changes.
+
+## Public range field interaction and layout (6F-16K1A)
+
+`rangeClickBehavior?: "editEndpoint" | "restartRange"` is available on SharedDateRangePicker, the range facade/alias and Compact wrapper. Default `editEndpoint` preserves the existing policy: independentEndpoints=true edits the chosen endpoint; false retains legacy restart/reorder behavior. `restartRange` takes precedence for calendar day clicks regardless of independentEndpoints. Manual text-entry policies remain unchanged.
+
+Opening either field copies the committed range into the visible draft without emitting onChange. Month navigation never changes dates. In restart mode, the first valid day replaces only the draft start and clears the draft end; it emits nothing. The second day must complete a valid range through the existing constraints, without swapping reversed endpoints. Immediate mode commits that completed range once; explicit mode waits for confirmation. Confirming an unchanged range emits nothing. Cancel, outside click and Escape discard the uncommitted draft and preserve both parent dates; reopening displays those dates again. Semantic external value changes resynchronize the draft and restart the next calendar selection. No search/availability/pricing request is initiated by opening or starting a draft.
+
+Only `frontend/app/page.tsx` opts in through AccommodationSearchBox. Its new forwarding options default to `rangeClickBehavior="editEndpoint"` and `datePickerDaySpacing="normal"`; results-page and other instances retain their old interaction and density. PropertyBookingPanel, ManualReservationDialog, reports, campaigns and bulk pricing are not migrated.
+
+```tsx
+// Actual public homepage instance only
+<AccommodationSearchBox rangeClickBehavior="restartRange" datePickerDaySpacing="comfortable" />
+// Explicit-confirmation reuse, if requested by a future consumer
+<KoochDatePicker mode="range" rangeClickBehavior="restartRange" independentEndpoints
+  autoCommit={false} value={dates} onChange={setDates} />
+```
+
+Month titles use the same full-width month columns and gaps as their day panels. Navigation arrows are independently positioned at logical edges. Weekday labels and days share repeat(7, minmax(0, 1fr)) columns without horizontal gaps, in the existing RTL order for both calendars. Existing comfortable density is enabled only on the homepage: p-5 popup padding, larger header/week spacing, gap-7 between month panels, and 44px day cells. Compact keeps its existing padding, gaps and 40px desktop/44px touch day sizes. Theme/state colors, icons, responsive month counts and anchored-popup sizing remain unchanged.
+
+Verification: 59 distinct focused tests passed, zero remaining failures/skips: restart (11), default reservation configuration, homepage integration, Compact and actual CSS-rule checks. Initial run exposed two stale test expectations (existing holiday hover token and selection of the wrong existing touch media query); assertions were corrected to target the current semantic token and actual calendar sizing rule, without changing production holiday styling. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` passed. These are simulated DOM/CSS checks, not rendered visual verification. Current browser inventory exposes no available browser or app session; centering, narrow viewport fit and Light/Dark appearance still require real-browser verification. No service was started or restarted.
 
 Verification (2026-12-12): 25 unique focused cases ultimately passed. Final targeted receipt/refund/withdrawal/settlement regression run: 20 passed, 94 unrelated cases filtered out. Explicit Asia/Tehran timezone run: five new initialization, date/time preservation, sub-minute precision, stale-input and UTC/date-boundary cases passed, 36 unrelated cases filtered out. The subprocess timezone was restored and no application configuration changed. An old receipt popup test initially failed because it assumed native Popover attributes and placement inside dialog content; it now verifies the actual dialog-owned overlay (including fallback), viewport flip/clamp, dismissal and asynchronous focus return without weakening those assertions. One new receipt test's optional-time label expectation was corrected. TypeScript (`npm run typecheck -- --incremental false`) and git diff --check exited 0. Existing Browserslist age and LF/CRLF notices remain. All results are simulated DOM; actual browser/mobile RTL, native time precision/editor behavior, themes and assistive technology remain unverified. No backend validation audit or backend tests ran; no new backend gap is asserted from these frontend checks.
 

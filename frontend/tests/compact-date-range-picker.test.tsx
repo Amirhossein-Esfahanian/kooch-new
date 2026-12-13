@@ -352,7 +352,7 @@ describe("KoochCompactDateRangePicker", () => {
     const regularDay = findDay("2026-03-25");
 
     expect(holiday.className).toContain("text-destructive");
-    expect(holiday.className).toContain("hover:bg-[var(--destructive-soft)]");
+    expect(holiday.className).toContain("hover:bg-[var(--theme-danger-soft)]");
     expect(regularDay.dataset.holiday).toBeUndefined();
     expect(regularDay.className).not.toContain("text-destructive");
     expect(document.body.textContent).not.toContain("Second holiday");

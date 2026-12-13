@@ -176,6 +176,7 @@ export function SharedDateRangePicker({
   yearRange,
   visibleMonthCount = "auto",
   independentEndpoints = false,
+  rangeClickBehavior = "editEndpoint",
   allowSameDay = true,
   minRangeLength,
   maxRangeLength,
@@ -230,6 +231,7 @@ export function SharedDateRangePicker({
   );
   const [tempEndDate, setTempEndDate] = useState<string | null>(value.endDate);
   const [editingEndpoint, setEditingEndpoint] = useState<ActiveField>("startDate");
+  const [restartPending, setRestartPending] = useState(true);
   const [panelIndex, setPanelIndex] = useState<number | null>(null);
   const monthHeaderRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const visibleContextRef = useRef(dayjs(value.startDate ?? undefined));
@@ -305,6 +307,7 @@ export function SharedDateRangePicker({
     setTempStartDate(value.startDate);
     setTempEndDate(value.endDate);
     setSelectionError(null);
+    setRestartPending(true);
   }, [value.startDate, value.endDate]);
   useEffect(() => setSelectionError(null), [disablePastDates, minDate, maxDate, disabledDates,
     allowSameDay, minRangeLength, maxRangeLength, rangeDurationMode, validateInteriorDates]);
@@ -345,6 +348,7 @@ export function SharedDateRangePicker({
     navigate: next => navigateMonth(next), modalFocus: openOnDialog });
 
   function open(field: ActiveField) {
+    setRestartPending(true);
     if (openOnDialog) combinedTriggerRef.current?.focus({ preventScroll: true });
     setPanelIndex(null);
     setActiveField(field);
@@ -361,6 +365,10 @@ export function SharedDateRangePicker({
     const error = getDateRangeValidationError(range, constraints);
     setSelectionError(error);
     if (error) return;
+    if (rangeClickBehavior === "restartRange" && range.startDate === value.startDate && range.endDate === value.endDate) {
+      close(restoreFocus);
+      return;
+    }
     onChange(range);
     close(restoreFocus);
   }
@@ -375,7 +383,18 @@ export function SharedDateRangePicker({
     let nextEndDate: string | null;
 
     setSelectionError(null);
-    if (independentEndpoints) {
+    if (rangeClickBehavior === "restartRange") {
+      if (restartPending || !tempStartDate || tempEndDate) {
+        nextStartDate = iso;
+        nextEndDate = null;
+        setRestartPending(false);
+      } else {
+        const error = getDateRangeValidationError({ startDate: tempStartDate, endDate: iso }, constraints);
+        if (error) { setSelectionError(error); return; }
+        nextStartDate = tempStartDate;
+        nextEndDate = iso;
+      }
+    } else if (independentEndpoints) {
       if (editingEndpoint === "startDate") {
         nextStartDate = iso;
         nextEndDate = tempEndDate;
@@ -637,11 +656,12 @@ export function SharedDateRangePicker({
         )}
       </div>
       <div
-        className={`${daySpacing === "compact" ? "mb-3" : daySpacing === "comfortable" ? "mb-5" : "mb-4"} grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3`}
+        className={`${styles.monthNavigation} ${daySpacing === "compact" ? "mb-3" : daySpacing === "comfortable" ? "mb-5" : "mb-4"}`}
         dir="rtl"
       >
         <button
           aria-label="ماه قبل"
+          data-navigation-side="previous"
           data-picker-nav="true"
           disabled={Boolean(showMonthYearSelectors) && monthOutsideBounds(shiftCalendarMonth(visibleMonth, activeCalendar, -1))}
           className="grid h-9 w-9 place-items-center rounded-full border border-border text-lg font-bold text-foreground hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
@@ -658,7 +678,7 @@ export function SharedDateRangePicker({
         >
           {months.map((month, monthIndex) => (
             <div
-              className={`truncate text-base font-bold text-foreground ${
+              className={`${styles.monthHeading} truncate text-base font-bold text-foreground ${
                 monthIndex === 1 && visibleMonthCount === "auto" ? "hidden sm:block" : ""
               }`}
               key={`${activeCalendar}-title-${month.format("YYYY-MM")}-${monthIndex}`}
@@ -676,6 +696,7 @@ export function SharedDateRangePicker({
 
         <button
           aria-label="ماه بعد"
+          data-navigation-side="next"
           data-picker-nav="true"
           disabled={Boolean(showMonthYearSelectors) && monthOutsideBounds(shiftCalendarMonth(visibleMonth, activeCalendar, 1))}
           className="grid h-9 w-9 place-items-center rounded-full border border-border text-lg font-semibold text-foreground hover:border-[var(--theme-primary-border)] hover:text-[var(--theme-primary-text)]"
@@ -701,7 +722,7 @@ export function SharedDateRangePicker({
             className={`min-w-0 ${monthIndex === 1 && visibleMonthCount === "auto" ? "hidden sm:block" : ""}`}
             key={`${activeCalendar}-${month.format("YYYY-MM")}-${monthIndex}`}
           >
-            <div role="row" className="grid grid-cols-7 text-center text-xs font-semibold text-muted-foreground">
+            <div role="row" className={`${styles.weekColumns} text-center text-xs font-semibold text-muted-foreground`}>
               {weekdayLabels.map((weekday) => (
                 <span role="columnheader" className="py-1" key={toPersianDigits(weekday)}>
                   {toPersianDigits(weekday)}
@@ -710,7 +731,7 @@ export function SharedDateRangePicker({
             </div>
             <div
               role="rowgroup"
-              className={`${daySpacing === "compact" ? "mt-0" : daySpacing === "comfortable" ? "mt-2 gap-y-1" : "mt-1"} grid grid-cols-7`}
+              className={`${styles.weekColumns} ${daySpacing === "compact" ? "mt-0" : daySpacing === "comfortable" ? "mt-2 gap-y-1" : "mt-1"}`}
             >
               <CalendarRows columns={7}>
               {buildMonthDays(month, activeCalendar).map((date, index) => {

@@ -137,6 +137,8 @@ export default function HomePage() {
         </div>
 
         <AccommodationSearchBox
+          rangeClickBehavior="restartRange"
+          datePickerDaySpacing="comfortable"
           className="-mt-40 sm:-mt-44 "
           enableSuggestions
           initialValues={{ rooms: 1, adults: 2, children: 0 }}

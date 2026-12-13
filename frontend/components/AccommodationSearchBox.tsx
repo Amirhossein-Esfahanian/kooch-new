@@ -25,6 +25,8 @@ export interface AccommodationSearchBoxProps {
 
   /** Visual layout: hero for homepage, band for results header, sidebar for vertical filters. */
   variant?: "hero" | "compact" | "band" | "sidebar";
+  rangeClickBehavior?: "editEndpoint" | "restartRange";
+  datePickerDaySpacing?: "compact" | "normal" | "comfortable";
 
   /** Show optional title/subtitle above the fields. */
   showTitle?: boolean;
@@ -114,6 +116,8 @@ function buildSearchParams(values: AccommodationSearchValues) {
 export function AccommodationSearchBox({
   initialValues,
   variant = "compact",
+  rangeClickBehavior = "editEndpoint",
+  datePickerDaySpacing = "normal",
   showTitle = false,
   title,
   subtitle,
@@ -313,6 +317,8 @@ export function AccommodationSearchBox({
     >
       <KoochCompactDateRangePicker
       {...reservationDateOptions}
+      rangeClickBehavior={rangeClickBehavior}
+      daySpacing={datePickerDaySpacing}
       calendarType="jalali"
       disablePastDates
       fieldSize={variant === "band" ? "compact" : "standard"}
