@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-13 (6F-16K1C).
+Status: maintained component contract. Updated: 2026-12-13 (6F-16K1D).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -77,6 +77,7 @@ ISO means a Gregorian date-only string `YYYY-MM-DD`, without a time or offset. A
 | `confirmText` | `string` | `"تایید"` | Explicit confirmation button text |
 | `cancelText` | `string` | `"انصراف"` | Dismiss button text |
 | `showGregorianToggle` | `boolean` | `true` | Shows calendar switching |
+| `showTitle` | `boolean` | `true` | Shows the optional descriptive popup title, not the month/year headings or accessible popup name. When both this and showGregorianToggle are false, their entire header row is omitted |
 | `showMonthYearSelectors` | `boolean \| "inline"` | `false` | false: existing arrow-only header; true: native selects (existing single API, opt-in range support); inline: clickable month/year header and internal panel |
 | `yearRange` | `{past?: number; future?: number; min?: number; max?: number}` | Unset | Optional navigation-year window; nonnegative integer past/future counts around browser-local current calendar year; positive explicit min/max years override the respective count. Intersects minDate/maxDate. Applies when selectors are enabled; never rewrites selected values |
 | `controlClassName` | `string` | Unset | Replaces default trigger sizing classes; not used by combined range |
@@ -408,6 +409,7 @@ Manual entry was explicitly approved in 16H. Configurable locale/LTR and consume
 
 | Task | Change |
 | --- | --- |
+| 6F-16K1D | Month headings share their own day-grid panel, independently positioned arrows and explicit centered alignment; titles one typography step smaller, semantic weekday divider. New showTitle plus existing showGregorianToggle exposed through wrappers; homepage alone hides both optional controls |
 | 6F-16K1C | Shared opt-in anchored scale/fade/translation, resolved field-based origin, noninteractive exit presence and reduced-motion bypass. Homepage alone opts in; defaults, modal presentation, selection and booking contracts remain unchanged |
 | 6F-16K1B | Adjacent range endpoints on the same week row and calendar month receive a 4px background-only seam. Full click targets, centered labels, endpoint theme/radius, compact density and continuous interior highlighting remain unchanged |
 | 6F-16K1A | Opt-in restartRange field-click policy; committed dates retained until a valid new range commits. Full-width month-title alignment and identical weekday/day columns; homepage alone opts into restart and existing comfortable density. Compact date dimensions and all booking constraints retained |
@@ -554,6 +556,27 @@ Withdrawal and settlement continue storing their composed local string. Date cha
 All date controls reuse manual-input custom validity and capture-phase form submission protection. Withdrawal's formerly button-only review area now uses a form and its existing review button submits that form, so dirty/incomplete/uncommitted date text cannot move into final review with a previous timestamp. Failed validation retains text, date/time and all financial fields. Settlement's noValidate form remains protected by the shared capture guard; refund and receipt keep their existing forms and validators. Amounts, authorization, financial actions and confirmation logic are not changed.
 
 Changelog: 6F-16J5 — shared financial date preset; withdrawal/settlement coordinated date and time controls; receipt/refund preset adoption; withdrawal review wired through existing form-validity protection. No new DateTimePicker or backend changes.
+
+## Calendar headers (6F-16K1D)
+
+The existing `showGregorianToggle?: boolean` already controls the calendar switch, so no duplicate showCalendarSwitch prop was added. It still defaults to true. New `showTitle?: boolean` defaults to true and independently hides only the descriptive title. Both Shared pickers, the KoochDatePicker facade, range alias and Compact wrapper accept these props. Both false omits the entire optional header row, including its margin; month/year navigation remains visible. Hiding either control never changes activeCalendar, ISO conversion or the popup's aria-label. The centered modal range retains KoochDialog's existing accessible heading.
+
+Range month/year headings now sit inside each `data-calendar-month-panel`, as a full-width sibling of that month's seven-column day grid. This replaces the separate duplicated title-grid arrangement from 16K1A. Title sizing and centering no longer rely on a separately calculated remaining width: inline-size:100%, display:grid/place-items:center, explicit text-align:center and symmetric inline padding apply within the same panel. Navigation arrows remain outside the month panels, absolutely positioned at logical edges. Their vertical position uses a header-height variable rather than half the full calendar height; 32px compact single/36px default headers, existing 44px comfortable/touch controls are retained. The one/two-month columns and gaps remain the existing responsive configuration.
+
+Text month headings are one existing typography step smaller (base→sm; compact single and inline sm→xs); font weights remain unchanged. Native selector form-control sizing is not redesigned. A 1px `border-block-end: solid var(--border)` immediately below each weekday row spans exactly its grid width in both themes. Day dimensions, grid gaps, endpoint paint, compact density, animation, keyboard policies and booking/selection rules are unchanged.
+
+AccommodationSearchBox exposes `datePickerShowTitle` and `datePickerShowGregorianToggle`, both true by default and separate from its pre-existing search-box showTitle prop. Only the actual public homepage sets both false. Other SearchBox instances and production consumers keep the previous controls/defaults.
+
+```tsx
+// Actual homepage instance: existing Jalali default, no optional top row.
+<AccommodationSearchBox datePickerShowTitle={false} datePickerShowGregorianToggle={false}
+  rangeClickBehavior="restartRange" datePickerDaySpacing="comfortable" popupAnimation="anchored" />
+// Reuse existing calendar-switch configuration, not a second alias.
+<KoochDatePicker mode="single" showTitle={false} showGregorianToggle
+  value={date} onChange={setDate} />
+```
+
+Verification: 88 distinct focused cases passed across sequential runs: header 15, styling 19, keyboard 28 and animation 26; zero failures/skips. The final header/styling run passed all 34 cases, including real SearchBox forwarding/default isolation, preserving the active calendar when hiding its switch, shared panel/grid parent structure, logical absolute arrow positioning, hidden-title accessible names and actual semantic divider token resolution in both themes. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` exited 0. Structural DOM and actual CSS-declaration checks cannot prove rendered title centering. Browser inventory exposes no available app/browser session; real desktop/mobile RTL, single/two-month title alignment and Light/Dark appearance remain explicitly unverified.
 
 ## Optional anchored popup animation (6F-16K1C)
 

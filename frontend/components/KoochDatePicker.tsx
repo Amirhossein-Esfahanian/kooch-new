@@ -28,6 +28,7 @@ type BaseDatePickerProps = DatePickerAccessibilityProps & CalendarNavigationOpti
   confirmText?: string;
   cancelText?: string;
   showGregorianToggle?: boolean;
+  showTitle?: boolean;
   controlClassName?: string;
   showCalendarIcon?: boolean;
   triggerIcon?: ReactNode;

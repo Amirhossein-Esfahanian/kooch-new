@@ -108,6 +108,13 @@ it.each([false, true])("uses a 4px background-only seam with unchanged theme col
 it("keeps titles on full-width month columns and comfortable spacing opt-in", () => {
   expect(declaration(scoped, ".monthNavigation", "position")).toBe("relative");
   expect(declaration(scoped, '.monthNavigation > :global([data-picker-nav])', "position")).toBe("absolute");
+  expect(declaration(scoped, '.monthNavigation > :global([data-picker-nav])', "inset-block-start")).toBe("calc(var(--date-month-header-height) / 2)");
+  expect(declaration(scoped, '.monthNavigation > :global([data-navigation-side="previous"])', "inset-inline-start")).toBe("0");
+  expect(declaration(scoped, '.monthNavigation > :global([data-navigation-side="next"])', "inset-inline-end")).toBe("0");
+  expect(declaration(scoped, ".monthHeading", "inline-size")).toBe("100%");
+  expect(declaration(scoped, ".monthHeading", "place-items")).toBe("center");
+  expect(declaration(scoped, ".monthHeading", "text-align")).toBe("center");
+  expect(declaration(scoped, ".monthHeading", "padding-inline")).toBe("2.75rem");
   expect(declaration(scoped, ".weekColumns", "grid-template-columns")).toBe("repeat(7, minmax(0, 1fr))");
   expect(declaration(scoped, ".weekColumns", "column-gap")).toBe("0");
   expect(declaration(scoped, '.calendar[data-calendar-day-spacing="comfortable"] :global([data-calendar-cell]),\n.calendar[data-calendar-day-spacing="comfortable"] :global([data-calendar-date])', "height")).toBe("44px");
@@ -122,6 +129,7 @@ function openSingle(props: Partial<KoochSingleDatePickerProps> = {}) {
 
 it.each([false, true])("resolves actual generated surface, day and footer tokens in dark=%s", dark => {
   const resolveToken = tokens(dark);
+  expect(resolveToken(declaration(scoped, ".weekdayRow", "border-block-end"))).toBe(`1px solid ${resolveToken("var(--border)")}`);
   const popup = openSingle({ disabledDates: ["2026-03-12"] });
   expect(popup.classList.contains("bg-popover")).toBe(true);
   expect(resolveToken(utility("bg-popover", "background-color"))).toBe(dark ? "#111720" : "#ffffff");

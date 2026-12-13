@@ -16,6 +16,8 @@ type DisabledDates = string[] | ((isoDate: string) => boolean);
 
 export type KoochCompactDateRangePickerProps = DatePickerAccessibilityProps & DateRangeSelectionOptions & CalendarNavigationOptions & {
   popupAnimation?: DatePickerPopupAnimation;
+  showTitle?: boolean;
+  showGregorianToggle?: boolean;
   value: SharedDateRangeValue;
   onChange: (value: SharedDateRangeValue) => void;
   calendarType?: CalendarType;

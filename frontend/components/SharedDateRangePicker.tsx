@@ -88,6 +88,7 @@ export interface SharedDateRangePickerProps extends DatePickerAccessibilityProps
   cancelText?: string;
   /** Show Jalali/Gregorian toggle. */
   showGregorianToggle?: boolean;
+  showTitle?: boolean;
   /** Use labels above fields. */
   labelsAbove?: boolean;
   /** Hide labels inside field buttons. */
@@ -191,6 +192,7 @@ export function SharedDateRangePicker({
   confirmText = "تایید",
   cancelText = "انصراف",
   showGregorianToggle = true,
+  showTitle = true,
   labelsAbove = false,
   showFieldLabels = true,
   controlClassName,
@@ -652,17 +654,13 @@ export function SharedDateRangePicker({
       data-calendar-day-spacing={daySpacing}
       role={!openOnDialog ? "dialog" : undefined}
     >
-      <div
+      {(showTitle || showGregorianToggle) && <div
+        data-picker-header-controls="true"
         className={`${daySpacing === "compact" ? "mb-3" : daySpacing === "comfortable" ? "mb-5" : "mb-4"} flex flex-wrap items-center justify-between gap-3`}
       >
-        <div>
-          {/* <p className="text-xs font-semibold text-muted-foreground">
-                مبدا · مقصد
-              </p> */}
-          <p className="mt-1 text-sm font-semibold text-foreground">
+          {showTitle && <p className="mt-1 text-sm font-semibold text-foreground">
             {toPersianDigits(text.rangeTitle)}
-          </p>
-        </div>
+          </p>}
         {showGregorianToggle && (
           <button
             data-picker-calendar-toggle="true"
@@ -685,9 +683,9 @@ export function SharedDateRangePicker({
             )}
           </button>
         )}
-      </div>
+      </div>}
       <div
-        className={`${styles.monthNavigation} ${daySpacing === "compact" ? "mb-3" : daySpacing === "comfortable" ? "mb-5" : "mb-4"}`}
+        className={styles.monthNavigation}
         dir="rtl"
       >
         <button
@@ -704,27 +702,6 @@ export function SharedDateRangePicker({
           ‹
         </button>
 
-        <div
-          className={`grid min-w-0 text-center ${visibleMonthCount === 1 ? "" : "sm:grid-cols-2"} ${daySpacing === "compact" ? "gap-3" : daySpacing === "comfortable" ? "gap-7" : "gap-5"}`}
-        >
-          {months.map((month, monthIndex) => (
-            <div
-              className={`${styles.monthHeading} truncate text-base font-bold text-foreground ${
-                monthIndex === 1 && visibleMonthCount === "auto" ? "hidden sm:block" : ""
-              }`}
-              key={`${activeCalendar}-title-${month.format("YYYY-MM")}-${monthIndex}`}
-            >
-              {inlineNavigation ? <button type="button" ref={node => { monthHeaderRefs.current[monthIndex] = node; }}
-                data-picker-month-year-toggle="true" aria-expanded={panelIndex === monthIndex} aria-controls={`${controlId}-month-year`}
-                onClick={() => setPanelIndex(current => current === monthIndex ? null : monthIndex)}
-                className="rounded-md px-2 py-2 text-sm font-bold text-foreground hover:bg-muted">{monthTitle(month, activeCalendar)}</button>
-                : showMonthYearSelectors === true ? <CalendarMonthYearPanel mode="native" visibleMonth={month} calendarType={activeCalendar}
-                  {...navigationBounds} onNavigate={next => navigateMonth(next, monthIndex)} />
-                : <h3>{monthTitle(month, activeCalendar)}</h3>}
-            </div>
-          ))}
-        </div>
-
         <button
           aria-label="ماه بعد"
           data-navigation-side="next"
@@ -738,22 +715,29 @@ export function SharedDateRangePicker({
         >
           ›
         </button>
-      </div>
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{months.slice(0, actualMonthCount).map(month => monthTitle(month, activeCalendar)).join("، ")}</p>
-      {inlineNavigation && panelIndex !== null && months[panelIndex] ? <CalendarMonthYearPanel id={`${controlId}-month-year`}
-        visibleMonth={months[panelIndex]} calendarType={activeCalendar} {...navigationBounds}
-        onNavigate={next => navigateMonth(next, panelIndex)} onClose={closePanel} /> : <div
+      <div
         data-visible-month-count={visibleMonthCount}
         className={`grid ${visibleMonthCount === 1 ? "" : "sm:grid-cols-2"} ${daySpacing === "compact" ? "gap-3" : daySpacing === "comfortable" ? "gap-7" : "gap-5"}`}
       >
         {months.map((month, monthIndex) => (
           <section
-            role="grid" aria-label={monthTitle(month, activeCalendar)} aria-multiselectable="true"
+            data-calendar-month-panel="true"
             data-calendar-hidden={monthIndex >= actualMonthCount ? "true" : undefined} aria-hidden={monthIndex >= actualMonthCount || undefined}
             className={`min-w-0 ${monthIndex === 1 && visibleMonthCount === "auto" ? "hidden sm:block" : ""}`}
             key={`${activeCalendar}-${month.format("YYYY-MM")}-${monthIndex}`}
           >
-            <div role="row" className={`${styles.weekColumns} text-center text-xs font-semibold text-muted-foreground`}>
+            <div data-picker-month-title="true" className={`${styles.monthHeading} text-sm font-bold text-foreground ${daySpacing === "compact" ? "mb-3" : daySpacing === "comfortable" ? "mb-5" : "mb-4"}`}>
+              {inlineNavigation ? <button type="button" ref={node => { monthHeaderRefs.current[monthIndex] = node; }}
+                data-picker-month-year-toggle="true" aria-expanded={panelIndex === monthIndex} aria-controls={`${controlId}-month-year`}
+                onClick={() => setPanelIndex(current => current === monthIndex ? null : monthIndex)}
+                className="rounded-md px-2 py-2 text-xs font-bold text-foreground hover:bg-muted">{monthTitle(month, activeCalendar)}</button>
+                : showMonthYearSelectors === true ? <CalendarMonthYearPanel mode="native" visibleMonth={month} calendarType={activeCalendar}
+                  {...navigationBounds} onNavigate={next => navigateMonth(next, monthIndex)} />
+                : <h3>{monthTitle(month, activeCalendar)}</h3>}
+            </div>
+            {!(inlineNavigation && panelIndex !== null) && <div role="grid" aria-label={monthTitle(month, activeCalendar)} aria-multiselectable="true">
+            <div role="row" className={`${styles.weekColumns} ${styles.weekdayRow} text-center text-xs font-semibold text-muted-foreground`}>
               {weekdayLabels.map((weekday) => (
                 <span role="columnheader" className="py-1" key={toPersianDigits(weekday)}>
                   {toPersianDigits(weekday)}
@@ -829,10 +813,14 @@ export function SharedDateRangePicker({
               })}
               </CalendarRows>
             </div>
+            </div>}
           </section>
         ))}
       </div>
-      }
+      {inlineNavigation && panelIndex !== null && months[panelIndex] && <CalendarMonthYearPanel id={`${controlId}-month-year`}
+        visibleMonth={months[panelIndex]} calendarType={activeCalendar} {...navigationBounds}
+        onNavigate={next => navigateMonth(next, panelIndex)} onClose={closePanel} />}
+      </div>
       {!manualInput && validationMessage && <p id={errorId} role="alert" className="mt-2 text-sm text-destructive">{validationMessage}</p>}
       {showFooterActions && (
         <div

@@ -29,6 +29,8 @@ export interface AccommodationSearchBoxProps {
   rangeClickBehavior?: "editEndpoint" | "restartRange";
   datePickerDaySpacing?: "compact" | "normal" | "comfortable";
   popupAnimation?: DatePickerPopupAnimation;
+  datePickerShowTitle?: boolean;
+  datePickerShowGregorianToggle?: boolean;
 
   /** Show optional title/subtitle above the fields. */
   showTitle?: boolean;
@@ -121,6 +123,8 @@ export function AccommodationSearchBox({
   rangeClickBehavior = "editEndpoint",
   datePickerDaySpacing = "normal",
   popupAnimation = "none",
+  datePickerShowTitle = true,
+  datePickerShowGregorianToggle = true,
   showTitle = false,
   title,
   subtitle,
@@ -323,6 +327,8 @@ export function AccommodationSearchBox({
       rangeClickBehavior={rangeClickBehavior}
       daySpacing={datePickerDaySpacing}
       popupAnimation={popupAnimation}
+      showTitle={datePickerShowTitle}
+      showGregorianToggle={datePickerShowGregorianToggle}
       calendarType="jalali"
       disablePastDates
       fieldSize={variant === "band" ? "compact" : "standard"}

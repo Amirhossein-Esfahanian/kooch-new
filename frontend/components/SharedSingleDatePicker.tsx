@@ -92,6 +92,7 @@ export interface SharedSingleDatePickerProps extends DatePickerAccessibilityProp
   cancelText?: string;
   /** Show Jalali/Gregorian toggle. */
   showGregorianToggle?: boolean;
+  showTitle?: boolean;
   /** Extra classes for field button. */
   controlClassName?: string;
 }
@@ -135,6 +136,7 @@ export function SharedSingleDatePicker({
   confirmText = "تایید",
   cancelText = "انصراف",
   showGregorianToggle = true,
+  showTitle = true,
   controlClassName,
 }: SharedSingleDatePickerProps) {
   const generatedId = useId();
@@ -348,12 +350,13 @@ export function SharedSingleDatePicker({
             transformOrigin: popup.animated && position ? `${position.originX}px ${position.originY}px` : undefined,
             visibility: position ? "visible" : "hidden" }}
         >
-          <div
+          {(showTitle || showGregorianToggle) && <div
+            data-picker-header-controls="true"
             className={`flex flex-wrap items-center justify-between ${
               size === "compact" ? "mb-3 gap-2" : "mb-4 gap-3"
             }`}
           >
-            <p
+            {showTitle && <p
               className={
                 size === "compact"
                   ? "text-xs font-bold text-foreground"
@@ -361,7 +364,7 @@ export function SharedSingleDatePicker({
               }
             >
               {text.title}
-            </p>
+            </p>}
             {showGregorianToggle && (
               <button
                 data-picker-calendar-toggle="true"
@@ -386,15 +389,16 @@ export function SharedSingleDatePicker({
                 {activeCalendar === "jalali" ? text.gregorian : text.jalali}
               </button>
             )}
-          </div>
+          </div>}
           <div
-            className={`flex items-center justify-between ${
+            className={`${styles.monthNavigation} ${
               size === "compact" ? "mb-3" : "mb-4"
             }`}
             dir="rtl"
           >
             <button
               aria-label="ماه قبل"
+              data-navigation-side="previous"
               data-picker-nav="true"
               disabled={Boolean(showMonthYearSelectors) && monthOutsideBounds(calendarMonth.add(-1, "month"))}
               className={
@@ -409,20 +413,23 @@ export function SharedSingleDatePicker({
             >
               ›
             </button>
+            <div data-picker-month-title="true" className={styles.monthHeading}>
             {showMonthYearSelectors === true ? <CalendarMonthYearPanel mode="native" visibleMonth={calendarMonth} calendarType={activeCalendar}
               {...navigationBounds} onNavigate={navigateMonth} /> : inlineNavigation ? <button type="button" ref={monthHeaderRef}
               data-picker-month-year-toggle="true" aria-expanded={panelOpen} aria-controls={`${controlId}-month-year`} onClick={() => setPanelOpen(current => !current)}
-              className="rounded-md px-2 py-2 text-sm font-bold text-foreground hover:bg-muted">{monthTitle(visibleMonth, activeCalendar)}</button> : <h3
+              className="rounded-md px-2 py-2 text-xs font-bold text-foreground hover:bg-muted">{monthTitle(visibleMonth, activeCalendar)}</button> : <h3
               className={
                 size === "compact"
-                  ? "text-center text-sm font-bold text-foreground"
-                  : "text-center text-base font-bold text-foreground"
+                  ? "text-center text-xs font-bold text-foreground"
+                  : "text-center text-sm font-bold text-foreground"
               }
             >
               {monthTitle(visibleMonth, activeCalendar)}
             </h3>}
+            </div>
             <button
               aria-label="ماه بعد"
+              data-navigation-side="next"
               data-picker-nav="true"
               disabled={Boolean(showMonthYearSelectors) && monthOutsideBounds(calendarMonth.add(1, "month"))}
               className={
@@ -442,7 +449,7 @@ export function SharedSingleDatePicker({
           {panelOpen && inlineNavigation ? <CalendarMonthYearPanel id={`${controlId}-month-year`} visibleMonth={calendarMonth}
             calendarType={activeCalendar} {...navigationBounds} onNavigate={navigateMonth} onClose={closePanel} /> : <div role="grid" aria-label={monthTitle(calendarMonth, activeCalendar)}><div
             role="row"
-            className={`grid grid-cols-7 text-center font-bold text-muted-foreground ${
+            className={`${styles.weekColumns} ${styles.weekdayRow} text-center font-bold text-muted-foreground ${
               size === "compact" ? "text-[11px]" : "text-xs"
             }`}
           >
