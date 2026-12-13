@@ -43,14 +43,52 @@
   position: absolute;
   inset-block: 0;
   inline-size: 44px;
+  block-size: 100%;
   min-block-size: 0;
   border: 0;
   background: transparent;
 }
-.integratedSingleField .calendarTrigger { inset-inline-start: 0; }
-.integratedSingleField .clearControl { inset-inline-end: 0; color: var(--destructive); }
+.integratedSingleField .calendarTrigger { inset-inline-start: 0; color: var(--muted-foreground); }
+.integratedSingleField .clearControl {
+  inset-inline-end: 0;
+  color: color-mix(in srgb, var(--theme-danger) 70%, var(--muted-foreground));
+}
+/* Inset paint, not the hit area, keeps hover/focus clear of the unified input border. */
+.integratedSingleField .calendarTrigger::before,
+.integratedSingleField .clearControl::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+.integratedSingleField .calendarTrigger > [aria-hidden="true"],
+.integratedSingleField .clearControl > [aria-hidden="true"] {
+  position: relative;
+  color: inherit;
+}
+.integratedSingleField .calendarTrigger:is(:hover, :focus-visible):not(:disabled) {
+  color: var(--theme-primary);
+  background: transparent;
+}
+.integratedSingleField .calendarTrigger:is(:hover, :focus-visible):not(:disabled)::before {
+  background: var(--theme-primary-soft);
+}
+.integratedSingleField .clearControl:is(:hover, :focus-visible):not(:disabled) {
+  color: var(--theme-danger);
+  background: transparent;
+}
+.integratedSingleField .clearControl:is(:hover, :focus-visible):not(:disabled)::before {
+  background: var(--theme-danger-soft);
+}
+.integratedSingleField .calendarTrigger:focus-visible,
+.integratedSingleField .clearControl:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -4px;
+  box-shadow: none;
+}
+.integratedSingleField .calendarTrigger:disabled,
 .integratedSingleField .clearControl:disabled { color: var(--muted-foreground); opacity: 0.5; }
-.integratedSingleField .clearControl:hover:not(:disabled) { background: var(--theme-danger-soft); }
 
 .monthYearPanel {
   --date-option-height: 36px;

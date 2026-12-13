@@ -1,6 +1,6 @@
 # KoochDatePicker
 
-Status: maintained component contract. Updated: 2026-12-13 (6F-16K1E/F).
+Status: maintained component contract. Updated: 2026-12-13 (6F-16K1G).
 Baseline: source audit 6F-16R; this document supersedes chat-only component notes.
 
 ## Maintenance rule
@@ -410,6 +410,7 @@ Manual entry was explicitly approved in 16H. Configurable locale/LTR and consume
 | Task | Change |
 | --- | --- |
 | 6F-16K1E/F | Hide equivalent internal modal titles at manual reservation/campaign consumers; integrate manual single input calendar/clear adornments; isolate single RTL arrow glyphs; compact side-by-side numbered month/year panel with explicit two-option auto-return and valid chosen-month focus. Native selectors, homepage and booking rules unchanged |
+| 6F-16K1G | Refine integrated single-field calendar/clear hover and focus paint with primary/danger theme tokens, inherited icon color and stable input-height action areas; no selection or consumer configuration changes |
 | 6F-16K1D | Month headings share their own day-grid panel, independently positioned arrows and explicit centered alignment; titles one typography step smaller, semantic weekday divider. New showTitle plus existing showGregorianToggle exposed through wrappers; homepage alone hides both optional controls |
 | 6F-16K1C | Shared opt-in anchored scale/fade/translation, resolved field-based origin, noninteractive exit presence and reduced-motion bypass. Homepage alone opts in; defaults, modal presentation, selection and booking contracts remain unchanged |
 | 6F-16K1B | Adjacent range endpoints on the same week row and calendar month receive a 4px background-only seam. Full click targets, centered labels, endpoint theme/radius, compact density and continuous interior highlighting remain unchanged |
@@ -558,11 +559,21 @@ All date controls reuse manual-input custom validity and capture-phase form subm
 
 Changelog: 6F-16J5 — shared financial date preset; withdrawal/settlement coordinated date and time controls; receipt/refund preset adoption; withdrawal review wired through existing form-validity protection. No new DateTimePicker or backend changes.
 
+## Integrated single-field action polish (6F-16K1G)
+
+No new props or configuration changes. Only manual single-date integrated fields are affected; homepage/range and button-based triggers retain their styling. Calendar hover/focus uses theme-primary and theme-primary-soft; clear uses a 70% theme-danger/muted-foreground idle mix and full theme-danger with theme-danger-soft on hover/focus. Decorative icons explicitly inherit the control color, including custom icons previously carrying a muted utility class. Disabled actions remain muted and do not receive active paint.
+
+Each action retains its 44px inline area and follows the actual input height instead of inheriting a competing fixed button height. Noninteractive pseudo-elements inset the tinted paint by 4px; an inset focus-visible outline replaces the outer button ring only here. This leaves the unified input border visible without clipping overflow, moving the controls, adding separators or changing text padding. Existing birth-date/gender controls already share the same height and label spacing. Guest create/edit layout and address/note textarea sizing are unchanged.
+
+Verification: 96 distinct focused tests passed, zero remaining failures/skips (styling 23, integrated controls 5, manual input 37, clearing 8, guest creation 14, guest editing 9). The first run passed 94 and exposed two stale guest-creation expectations for the display-days button after automatic panel return; these now assert that the panel is closed and retain the actual date-selection, ISO payload and clearing assertions. The guest-creation rerun passed all 14 cases. CSS-contract tests resolve Light/Dark semantic tokens and check inset paint, icon inheritance, focus treatment and fixed geometry; DOM regressions cover accessible actions, manual input, clearing and form payloads. These are simulated DOM/CSS checks, not real-browser visual verification. Desktop/mobile RTL hover, focus contrast, hit-area appearance and birth-date/gender alignment still need actual browser confirmation. No backend, validation, popup behavior or textarea dimensions changed.
+
+TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` passed. Existing Browserslist age and LF/CRLF notices remain; dependencies were not updated.
+
 ## Integrated controls and inline month/year refinement (6F-16K1E/F)
 
 No new public picker props. Modal consumers whose KoochDialog already displays the same range title explicitly pass showTitle=false: ManualReservationDialog and PromotionWorkspace. Their dialog headings, close controls, accessible names and calendar-switch settings are unchanged. Other popup/modal consumers retain their own title configuration; merely being inside an unrelated dialog is not a reason to hide a title.
 
-For manualInput single-date fields, the existing KoochInput provides the single border and unchanged control height. Sibling, absolutely positioned controls sit inside its right (calendar) and left (optional clear) edges in RTL; 44px logical text padding prevents overlap. No nested interactive elements or additional field border is introduced. Clear uses the semantic destructive color when enabled and muted/disabled empty state, staying present for clearable manual fields to avoid layout movement. Dirty typed text can be discarded once even when the committed value is null. Nonmanual single controls and manual range layouts retain their previous structure. Manual parsing, IME/caret editing, native invalid/stale-form protection and onChange contracts remain in the existing hook.
+For manualInput single-date fields, the existing KoochInput provides the single border and unchanged control height. Sibling, absolutely positioned controls sit inside its right (calendar) and left (optional clear) edges in RTL; 44px logical text padding prevents overlap. No nested interactive elements or additional field border is introduced. Clear uses a muted semantic danger color when enabled and muted/disabled empty state, staying present for clearable manual fields to avoid layout movement. Dirty typed text can be discarded once even when the committed value is null. Nonmanual single controls and manual range layouts retain their previous structure. Manual parsing, IME/caret editing, native invalid/stale-form protection and onChange contracts remain in the existing hook.
 
 Single previous/next arrows use existing glyphs isolated with dir=ltr to prevent RTL bidi mirroring: the right-side previous arrow visibly points right (›), left-side next points left (‹). Actual month offsets and disabled navigation bounds are unchanged. Range/homepage navigation markup is not migrated.
 

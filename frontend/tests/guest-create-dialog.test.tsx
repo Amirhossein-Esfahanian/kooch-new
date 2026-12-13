@@ -57,7 +57,7 @@ it("uses the immediate birth date picker with calendar icon and retains the ISO 
     fireEvent.click(document.querySelector<HTMLButtonElement>('button[aria-controls$="-month-year"]')!);
     fireEvent.click(screen.getByRole("button", { name: "سال ۱۳۷۰", hidden: true }));
     fireEvent.click(screen.getByRole("button", { name: "ماه فروردین", hidden: true }));
-    fireEvent.click(screen.getByRole("button", { name: "نمایش روزها", hidden: true }));
+    expect(document.querySelector('button[aria-controls$="-month-year"]')?.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByRole("button", { name: "تایید", hidden: true })).toBeNull();
   fireEvent.click(document.querySelector('[data-calendar-date="1991-03-21"]')!);
   expect(document.querySelector("[data-calendar-date]")).toBeNull();
@@ -76,7 +76,7 @@ it("clears the optional birth date without loading holidays or submitting the gu
     fireEvent.click(document.querySelector<HTMLButtonElement>('button[aria-controls$="-month-year"]')!);
     fireEvent.click(screen.getByRole("button", { name: "سال ۱۳۷۰", hidden: true }));
     fireEvent.click(screen.getByRole("button", { name: "ماه فروردین", hidden: true }));
-    fireEvent.click(screen.getByRole("button", { name: "نمایش روزها", hidden: true }));
+    expect(document.querySelector('button[aria-controls$="-month-year"]')?.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(document.querySelector('[data-calendar-date="1991-03-21"]')!);
     expect((screen.getByRole("textbox", { name: "انتخاب تاریخ تولد" }) as HTMLInputElement).value).toBe("۱۳۷۰/۰۱/۰۱");
     fireEvent.click(screen.getByRole("button", { name: "پاک کردن تاریخ" }));

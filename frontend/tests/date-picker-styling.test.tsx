@@ -62,9 +62,28 @@ it.each([false, true])("uses integrated controls and compact independent month/y
   expect(declaration(scoped, ".yearGrid", "overflow-y")).toBe("auto");
   expect(declaration(scoped, ".integratedSingleField .calendarTrigger", "inset-inline-start")).toBe("0");
   expect(declaration(scoped, ".integratedSingleField .clearControl", "inset-inline-end")).toBe("0");
-  expect(tokens(dark)(declaration(scoped, ".integratedSingleField .clearControl", "color"))).toBe(tokens(dark)("var(--destructive)"));
-  expect(declaration(scoped, ".integratedSingleField .clearControl:disabled", "color")).toBe("var(--muted-foreground)");
+  expect(tokens(dark)(declaration(scoped, ".integratedSingleField .clearControl", "color"))).toBe(tokens(dark)("color-mix(in srgb, var(--theme-danger) 70%, var(--muted-foreground))"));
+  expect(declaration(scoped, ".integratedSingleField .calendarTrigger:disabled,\n.integratedSingleField .clearControl:disabled", "color")).toBe("var(--muted-foreground)");
   expect(declaration(scoped, '.integratedSingleField[data-clearable="true"] .integratedInput', "padding-inline-end")).toBe("44px");
+});
+it.each([false, true])("keeps integrated action paint inset and icons semantic on hover/focus dark=%s", dark => {
+  const resolveToken = tokens(dark);
+  for (const [control, tone] of [["calendarTrigger", "primary"], ["clearControl", "danger"]]) {
+    const active = `.integratedSingleField .${control}:is(:hover, :focus-visible):not(:disabled)`;
+    expect(resolveToken(declaration(scoped, active, "color"))).toBe(resolveToken(`var(--theme-${tone})`));
+    expect(declaration(scoped, active, "background")).toBe("transparent");
+    expect(resolveToken(declaration(scoped, `${active}::before`, "background"))).toBe(resolveToken(`var(--theme-${tone}-soft)`));
+  }
+  const actions = ".integratedSingleField .calendarTrigger,\n.integratedSingleField .clearControl";
+  expect(declaration(scoped, actions, "inline-size")).toBe("44px");
+  expect(declaration(scoped, actions, "block-size")).toBe("100%");
+  expect(declaration(scoped, ".integratedSingleField .calendarTrigger::before,\n.integratedSingleField .clearControl::before", "inset")).toBe("4px");
+  expect(declaration(scoped, ".integratedSingleField .calendarTrigger::before,\n.integratedSingleField .clearControl::before", "pointer-events")).toBe("none");
+  expect(declaration(scoped, '.integratedSingleField .calendarTrigger > [aria-hidden="true"],\n.integratedSingleField .clearControl > [aria-hidden="true"]', "color")).toBe("inherit");
+  const focus = ".integratedSingleField .calendarTrigger:focus-visible,\n.integratedSingleField .clearControl:focus-visible";
+  expect(resolveToken(declaration(scoped, focus, "outline"))).toBe(resolveToken("2px solid var(--ring)"));
+  expect(declaration(scoped, focus, "outline-offset")).toBe("-4px");
+  expect(declaration(scoped, focus, "box-shadow")).toBe("none");
 });
 it.each(["jalali", "gregorian"] as const)("separates adjacent same-row endpoints without changing %s click targets", calendarType => {
   const onChange = vi.fn();
