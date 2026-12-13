@@ -53,6 +53,8 @@ export type KoochDialogProps = {
   backdropClassName?: string;
   bodyClassName?: string;
   className?: string;
+  /** Opt-in stacking for dialogs opened above existing floating editors. */
+  rootClassName?: string;
   children: ReactNode;
   closeButtonClassName?: string;
   closeDisabled?: boolean;
@@ -75,6 +77,7 @@ export function KoochDialog({
   backdropClassName = "",
   bodyClassName = "",
   className = "",
+  rootClassName = "",
   children,
   closeButtonClassName = "",
   closeDisabled = false,
@@ -227,6 +230,7 @@ export function KoochDialog({
         "fixed inset-0 z-[70] grid place-items-center p-4",
         "transition-opacity duration-200 ease-out motion-reduce:duration-100",
         isVisible ? "opacity-100" : "pointer-events-none opacity-0",
+        rootClassName,
       )}
       dir={dir}
       data-slot="dialog-root"

@@ -639,6 +639,39 @@ export interface PropertyInventoryResponse {
   roomTypes: InventoryRoomTypeResponse[];
 }
 
+export interface InventoryAdjustmentCell {
+  roomTypeId: number;
+  date: string;
+  physicalCapacity: number;
+  configuredCapacity: number;
+  claimedCapacity: number;
+  currentRemainingCapacity: number;
+  requestedRemainingCapacity: number;
+  maximumRemainingCapacity: number;
+  proposedRemainingCapacity: number;
+  proposedConfiguredCapacity: number;
+  hasInventoryRecord: boolean;
+  configuredStatus: AvailabilityStatus;
+  isClosed: boolean;
+  proposedStatus: AvailabilityStatus;
+  proposedIsClosed: boolean;
+  isAdjusted: boolean;
+}
+
+export interface InventoryAdjustmentPreview {
+  propertyId: number;
+  requestedRemainingCapacity: number;
+  reviewHash: string;
+  items: InventoryAdjustmentCell[];
+  conflicts: InventoryAdjustmentCell[];
+  hasConflicts: boolean;
+  affectedRoomTypeCount: number;
+  affectedDateCount: number;
+  affectedCellCount: number;
+  conflictingDateCount: number;
+  conflictingCellCount: number;
+}
+
 export type PricingGuestType = "Iranian" | "Foreign";
 
 export interface RoomDailyPriceResponse {

@@ -71,12 +71,12 @@ describe("multi-inventory availability and pricing grids", () => {
 
     expect(inventory).toContain("label: roomType.name");
     expect(inventory).toContain(
-      "maxValueResolver={(row) => row.totalInventory ?? 0}",
+      "remainingInventoryMaximum(row.totalInventory ?? 0",
     );
     expect(inventory).toContain('minValueResolver={() => 0}');
-    expect(inventory).toContain("/inventory/bulk-cells");
+    expect(inventory).toContain("remainingInventoryRequest(items, payload.value, payload.status)");
     expect(inventory).not.toContain("max === 1");
-    expect(editor).toContain("maxValueResolver?.(activeRow as Row)");
+    expect(editor).toContain("maxValueResolver?.(activeRow as Row, selectedItems.map(item => item.date))");
     expect(editor).not.toContain("totalInventory ?? max) === 1");
   });
 

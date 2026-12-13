@@ -74,7 +74,7 @@ export interface CalendarRangeGridEditorProps<
     state: CalendarRangeGridCellState,
   ) => ReactNode;
   /** Saves selected cells/range. `items` contains the exact selected cells. */
-  onApplyRange: (payload: CalendarRangeApplyPayload) => Promise<void> | void;
+  onApplyRange: (payload: CalendarRangeApplyPayload) => Promise<void | boolean> | void | boolean;
   /** Optional pricing action for copying selected cells between guest types. */
   onCopyPricing?: (payload: CalendarRangeApplyPayload) => Promise<void> | void;
   /** Optional confirmation gate before saving selected cells/range. */
@@ -90,7 +90,9 @@ export interface CalendarRangeGridEditorProps<
   /** Minimum valid value for a row. */
   minValueResolver?: (row: Row) => number;
   /** Maximum valid value for a row. */
-  maxValueResolver?: (row: Row) => number;
+  maxValueResolver?: (row: Row, selectedDates?: string[]) => number;
+  /** Management-only remaining-inventory contract; legacy editors keep their defaults. */
+  remainingInventory?: boolean;
   /** Optional status selector, used by inventory. */
   statusOptions?: { value: AvailabilityStatus; label: string }[];
   pricingMinValue?: number;
@@ -214,6 +216,7 @@ export interface CalendarSelectionEditorProps {
   statusOptions?: { value: AvailabilityStatus; label: string }[];
   minValue?: number;
   maxValue?: number;
+  remainingInventory?: boolean;
 }
 
 export function CalendarSelectionEditor({
@@ -249,6 +252,7 @@ export function CalendarSelectionEditor({
   statusOptions,
   minValue = 0,
   maxValue,
+  remainingInventory = false,
 }: CalendarSelectionEditorProps) {
   const priceInputId = useId();
   if (selectedCount <= 0) return null;
@@ -460,7 +464,7 @@ export function CalendarSelectionEditor({
 
                     <input
                       className="rounded-lg border border-border bg-background px-3 py-2 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                      disabled={inventoryStatus === "Unavailable"}
+                      disabled={saving || (!remainingInventory && inventoryStatus === "Unavailable")}
                       min={minValue}
                       max={maxValue}
                       inputMode={
@@ -475,7 +479,7 @@ export function CalendarSelectionEditor({
                         valueInputType === "number" ? "text" : valueInputType
                       }
                       value={
-                        inventoryStatus === "Unavailable"
+                        !remainingInventory && inventoryStatus === "Unavailable"
                           ? toPersianNumber(0)
                           : Number.isFinite(inventoryValue)
                             ? toPersianNumber(inventoryValue)
@@ -494,6 +498,7 @@ export function CalendarSelectionEditor({
                     <div className="grid w-fit shrink-0 gap-2 justify-self-start sm:justify-self-end sm:border-r sm:border-border/70 sm:pr-3">
                       {statusOptions.map((option) => (
                         <button
+                          disabled={saving}
                           className={`min-h-9 min-w-36 rounded border px-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
                             inventoryStatus === option.value
                               ? "border-primary bg-primary text-primary-foreground shadow-sm"
@@ -603,6 +608,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
   valueInputType = "number",
   minValueResolver,
   maxValueResolver,
+  remainingInventory = false,
   statusOptions,
   pricingMinValue = 0,
   pricingMaxValue = Number.MAX_SAFE_INTEGER,
@@ -626,6 +632,8 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
   const [isMinimized, setIsMinimized] = useState(true);
   const [value, setValue] = useState<number>(Number.NaN);
   const [status, setStatus] = useState<AvailabilityStatus | "">("Available");
+  const [inventoryStatusEdited, setInventoryStatusEdited] = useState(false);
+  const saveLock = useRef(false);
   const [mixedInventoryValue, setMixedInventoryValue] = useState(false);
   const [mixedInventoryStatus, setMixedInventoryStatus] = useState(false);
   const [basePrice, setBasePrice] = useState(0);
@@ -771,11 +779,15 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
         availabilityId?: number | null;
         availableCount?: number;
         status?: AvailabilityStatus;
+        remainingCapacity?: number;
+        configuredStatus?: AvailabilityStatus;
       };
       return {
         availabilityId: cellValue.availabilityId,
-        availableCount: cellValue.availableCount,
-        status: cellValue.status,
+        availableCount: remainingInventory ? cellValue.remainingCapacity ?? 0 : cellValue.availableCount,
+        status: remainingInventory
+          ? cellValue.configuredStatus === "OnRequest" ? "OnRequest" as const : "Available" as const
+          : cellValue.status,
       };
     });
 
@@ -788,14 +800,15 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
       values.some((item) => (item.availableCount ?? 1) !== firstCapacity);
     setMixedInventoryValue(capacityMixed);
     setValue(
-      allCapacityMissing ? 1 : capacityMixed ? Number.NaN : firstCapacity,
+      allCapacityMissing ? remainingInventory ? 0 : 1 : capacityMixed ? Number.NaN : firstCapacity,
     );
 
     const firstStatus = values[0]?.status;
     const statusMixed = values.some((item) => item.status !== firstStatus);
     setMixedInventoryStatus(statusMixed);
     setStatus(statusMixed ? "" : (firstStatus ?? "Available"));
-  }, [getCellValue, mode, selectedItems]);
+    setInventoryStatusEdited(false);
+  }, [getCellValue, mode, remainingInventory, selectedItems]);
 
   useEffect(() => {
     if (selectedRanges.length === 0) {
@@ -1167,19 +1180,19 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
     }
     const selectedRows = new Set(selectedItems.map((item) => item.rowId));
     const rowsToCheck = rows.filter((row) => selectedRows.has(String(row.id)));
-    if (mode === "inventory" && !status)
+    if (mode === "inventory" && !remainingInventory && !status)
       return "وضعیت روزهای انتخاب‌شده را انتخاب کنید.";
     if (
       mode === "inventory" &&
-      status !== "Unavailable" &&
-      !Number.isFinite(value)
+      (remainingInventory || status !== "Unavailable") &&
+      !Number.isSafeInteger(value)
     )
       return "برای ظرفیت مقدار معتبر وارد کنید.";
     const effectiveValue = status === "Unavailable" ? 0 : value;
 
     for (const row of rowsToCheck) {
       const min = minValueResolver?.(row) ?? 0;
-      const max = maxValueResolver?.(row) ?? Number.MAX_SAFE_INTEGER;
+      const max = maxValueResolver?.(row, selectedItems.map(item => item.date)) ?? Number.MAX_SAFE_INTEGER;
       if (effectiveValue < min || effectiveValue > max)
         return mode === "inventory"
           ? "ظرفیت وارد شده برای برخی اتاق‌ها معتبر نیست"
@@ -1189,6 +1202,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
   }
 
   async function applySelection() {
+    if (saveLock.current) return;
     const validation = validate();
     if (validation || selectedItems.length === 0) {
       setLocalError(validation);
@@ -1209,20 +1223,18 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
       endDate: sortedItems[sortedItems.length - 1].date,
       value:
         mode === "pricing" ? basePrice : status === "Unavailable" ? 0 : value,
-      status: mode === "inventory" ? status || undefined : undefined,
+      status: mode === "inventory" && (!remainingInventory || inventoryStatusEdited) ? status || undefined : undefined,
       basePrice: mode === "pricing" ? basePrice : undefined,
       items: sortedItems,
       selectionRangeCount: selectedRanges.length,
     };
 
-    if (confirmApplyRange && !(await confirmApplyRange(payload))) {
-      return;
-    }
-
+    saveLock.current = true;
     setSaving(true);
     setLocalError("");
     try {
-      await onApplyRange(payload);
+      if (confirmApplyRange && !(await confirmApplyRange(payload))) return;
+      if (await onApplyRange(payload) === false) return;
       clearSelections();
       toast.success(
         mode === "inventory"
@@ -1235,6 +1247,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
       setLocalError(saveError);
       toast.error(saveError, { id: "calendar-save-error" });
     } finally {
+      saveLock.current = false;
       setSaving(false);
     }
   }
@@ -1345,7 +1358,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
           inventoryValue={value}
           maxValue={
             activeRow
-              ? (maxValueResolver?.(activeRow as Row) ?? undefined)
+              ? (maxValueResolver?.(activeRow as Row, selectedItems.map(item => item.date)) ?? undefined)
               : undefined
           }
           message={mode === "pricing" ? message : undefined}
@@ -1354,6 +1367,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
           mixedInventoryValue={mixedInventoryValue}
           mixedPricingValue={mixedPricingFields.basePrice}
           mode={mode}
+          remainingInventory={remainingInventory}
           onCancel={clearSelections}
           onCopyPricing={
             mode === "pricing" && onCopyPricing
@@ -1362,6 +1376,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
           }
           onInventoryStatusChange={(nextStatus) => {
             setStatus(nextStatus);
+            setInventoryStatusEdited(true);
             setMixedInventoryStatus(false);
             setMixedInventoryValue(false);
             if (nextStatus === "Unavailable") setValue(0);

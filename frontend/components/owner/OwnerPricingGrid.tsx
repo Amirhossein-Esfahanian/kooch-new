@@ -38,6 +38,7 @@ import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { KoochDialog } from "@/components/KoochDialog";
+import { InventoryAdjustmentReview, remainingInventoryMaximum, remainingInventoryRequest, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
 import {
   KoochTable,
   KoochTableBody,
@@ -167,7 +168,6 @@ const compactInventoryStatusOptions: {
 }[] = [
   { value: "Available", label: "موجود" },
   { value: "OnRequest", label: "نیازمند استعلام" },
-  { value: "Unavailable", label: "ناموجود" },
 ];
 
 function datesBetween(startDate: string, endDate: string) {
@@ -285,6 +285,7 @@ export function OwnerPricingGrid({
   initialRoomTypeId?: number;
 }) {
   const router = useRouter();
+  const adjustment = useInventoryAdjustmentReview(propertyId);
   const [activeMonth, setActiveMonth] = useState(() =>
     dayjs().calendar("jalali").format("YYYY-MM"),
   );
@@ -353,7 +354,9 @@ export function OwnerPricingGrid({
   );
   const [calendarPriceMixed, setCalendarPriceMixed] = useState(false);
   const [calendarPriceSaving, setCalendarPriceSaving] = useState(false);
-  const [calendarInventoryValue, setCalendarInventoryValue] = useState(1);
+  const [calendarInventoryValue, setCalendarInventoryValue] = useState(0);
+  const [calendarInventoryStatusEdited, setCalendarInventoryStatusEdited] = useState(false);
+  const calendarInventorySaveLock = useRef(false);
   const [calendarInventoryValueMixed, setCalendarInventoryValueMixed] =
     useState(false);
   const [calendarInventoryStatus, setCalendarInventoryStatus] =
@@ -712,8 +715,8 @@ export function OwnerPricingGrid({
       const day = inventoryRoom?.days.find((item) => item.date === date);
       return {
         availabilityId: day?.availabilityId ?? null,
-        availableCount: day?.availableCount ?? 1,
-        status: day?.status ?? ("Available" as AvailabilityStatus),
+        availableCount: day?.remainingCapacity ?? 0,
+        status: day?.configuredStatus === "OnRequest" ? "OnRequest" as const : "Available" as const,
       };
     });
 
@@ -729,9 +732,10 @@ export function OwnerPricingGrid({
     setCalendarInventoryValueMixed(countMixed);
     setCalendarInventoryStatusMixed(statusMixed);
     setCalendarInventoryValue(
-      allMissing ? 1 : countMixed ? Number.NaN : firstCount,
+      allMissing ? 0 : countMixed ? Number.NaN : firstCount,
     );
     setCalendarInventoryStatus(statusMixed ? "Available" : firstStatus);
+    setCalendarInventoryStatusEdited(false);
     setCalendarEditorError("");
   }
 
@@ -838,26 +842,25 @@ export function OwnerPricingGrid({
   }
 
   async function saveCalendarInventory() {
+    if (calendarInventorySaveLock.current) return;
     if (calendarActiveRoomId == null) return;
     const selection = getCalendarSelection(calendarActiveRoomId);
     const payload = selectionPayload(calendarActiveRoomId, selection);
     if (!payload) return;
 
     const inventoryRoom = inventoryRoomById.get(calendarActiveRoomId);
-    const max = inventoryRoom?.totalInventory ?? 0;
-    const effectiveValue =
-      calendarInventoryStatus === "Unavailable" ? 0 : calendarInventoryValue;
+    const physical = inventoryRoom?.totalInventory ?? 0;
+    const max = selection.dates.length === 1
+      ? remainingInventoryMaximum(physical, inventoryRoom?.days.filter(day => day.date === selection.dates[0]) ?? [])
+      : physical;
+    const effectiveValue = calendarInventoryValue;
 
-    if (!Number.isFinite(effectiveValue)) {
+    if (!Number.isSafeInteger(effectiveValue)) {
       setCalendarEditorError("تعداد موجود را وارد کنید.");
       return;
     }
     if (effectiveValue < 0) {
       setCalendarEditorError("موجودی نمی‌تواند منفی باشد.");
-      return;
-    }
-    if (max === 1 && effectiveValue > 1) {
-      setCalendarEditorError("برای این اتاق موجودی فقط می‌تواند ۰ یا ۱ باشد.");
       return;
     }
     if (effectiveValue > max) {
@@ -870,30 +873,23 @@ export function OwnerPricingGrid({
     const inventoryPayload: CalendarRangeApplyPayload = {
       ...payload,
       value: effectiveValue,
-      status: calendarInventoryStatus,
+      status: calendarInventoryStatusEdited ? calendarInventoryStatus : undefined,
     };
 
     setCalendarInventorySaving(true);
+    calendarInventorySaveLock.current = true;
     setCalendarEditorError("");
     try {
       const confirmed = await confirmCalendarInventory(inventoryPayload);
       if (!confirmed) return;
 
-      const updated = await apiRequest<InventoryDayResponse[]>(
-        `/owner/properties/${propertyId}/inventory/bulk-cells`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            items: inventoryPayload.items.map((item) => ({
+      const updated = await adjustment.save(remainingInventoryRequest(
+            inventoryPayload.items.map((item) => ({
               roomTypeId: Number(item.rowId),
               date: item.date,
             })),
-            availableCount:
-              calendarInventoryStatus === "Unavailable" ? 0 : effectiveValue,
-            status: calendarInventoryStatus,
-          }),
-        },
-      );
+            effectiveValue, inventoryPayload.status));
+      if (!updated) return;
 
       const updateMap = new Map(
         updated.map((item) => [cellKey(item.roomTypeId, item.date), item]),
@@ -920,6 +916,7 @@ export function OwnerPricingGrid({
         caught instanceof Error ? caught.message : "ذخیره موجودی انجام نشد.",
       );
     } finally {
+      calendarInventorySaveLock.current = false;
       setCalendarInventorySaving(false);
     }
   }
@@ -1793,8 +1790,12 @@ export function OwnerPricingGrid({
           error={calendarEditorError}
           inventoryStatus={calendarInventoryStatus}
           inventoryValue={calendarInventoryValue}
+          remainingInventory
           maxValue={
-            inventoryRoomById.get(calendarActiveRoomId)?.totalInventory ?? 0
+            getCalendarSelection(calendarActiveRoomId).dates.length === 1
+              ? remainingInventoryMaximum(inventoryRoomById.get(calendarActiveRoomId)?.totalInventory ?? 0,
+                inventoryRoomById.get(calendarActiveRoomId)?.days.filter(day => day.date === getCalendarSelection(calendarActiveRoomId).dates[0]) ?? [])
+              : inventoryRoomById.get(calendarActiveRoomId)?.totalInventory ?? 0
           }
           minValue={0}
           mixedInventoryStatus={calendarInventoryStatusMixed}
@@ -1810,10 +1811,10 @@ export function OwnerPricingGrid({
           }
           onInventoryStatusChange={(status) => {
             setCalendarInventoryStatus(status);
+            setCalendarInventoryStatusEdited(true);
             setCalendarInventoryStatusMixed(false);
             setCalendarInventoryValueMixed(false);
             setCalendarEditorError("");
-            if (status === "Unavailable") setCalendarInventoryValue(0);
           }}
           onInventoryValueChange={(value) => {
             setCalendarInventoryValue(value);
@@ -1856,10 +1857,12 @@ export function OwnerPricingGrid({
           }
           statusOptions={compactInventoryStatusOptions}
           valueInputType="number"
-          valueLabel="تعداد موجود"
+          valueLabel="موجودی باقی‌مانده"
         />
       )}
 
+      <InventoryAdjustmentReview review={adjustment.review} onResolve={adjustment.resolve}
+        roomNames={new Map(rows.map(row => [row.roomTypeId, row.label]))} />
       <KoochConfirmDialog
         cancelText="انصراف"
         confirmText="تایید و ذخیره"

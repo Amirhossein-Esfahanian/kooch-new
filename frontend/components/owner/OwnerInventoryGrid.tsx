@@ -4,7 +4,7 @@ import dayjs, { Dayjs } from "dayjs";
 import jalaliday from "jalaliday/dayjs";
 import "dayjs/locale/fa";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   apiRequest,
   AvailabilityStatus,
@@ -23,6 +23,7 @@ import { KoochAlert } from "@/components/KoochAlert";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
+import { InventoryAdjustmentReview, remainingInventoryMaximum, remainingInventoryRequest, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
 
 dayjs.extend(jalaliday);
 
@@ -34,7 +35,6 @@ type InventoryRow = CalendarGridRow & {
 
 const statusOptions = [
   { value: "Available" as const, label: "موجود" },
-  { value: "Unavailable" as const, label: "ناموجود" },
   { value: "OnRequest" as const, label: "نیازمند استعلام" },
 ];
 function shortWeekdayLabel(value: string) {
@@ -98,6 +98,7 @@ function cellVariant(day: Pick<InventoryDayResponse, "availableCount" | "status"
 }
 
 function statusLabel(status: AvailabilityStatus | undefined) {
+  if (!status) return "حفظ حالت فعلی";
   return (
     statusOptions.find((option) => option.value === status)?.label ?? "نامشخص"
   );
@@ -111,6 +112,7 @@ export function OwnerInventoryGrid({
   propertyId: number;
 }) {
   const router = useRouter();
+  const adjustment = useInventoryAdjustmentReview(propertyId);
   const [activeMonth, setActiveMonth] = useState(() =>
     dayjs().calendar("jalali").format("YYYY-MM"),
   );
@@ -203,7 +205,7 @@ export function OwnerInventoryGrid({
     setActiveMonth(monthStart.add(direction, "month").format("YYYY-MM"));
   }
 
-  function getCellValue(rowId: string | number, date: string) {
+  const getCellValue = useCallback((rowId: string | number, date: string) => {
     const row = rows.find((item) => String(item.id) === String(rowId));
     return (
       row?.days.find((day) => day.date === date) ?? {
@@ -214,7 +216,7 @@ export function OwnerInventoryGrid({
         status: "Unavailable" as AvailabilityStatus,
       }
     );
-  }
+  }, [rows]);
 
   function getBulkConfirmDetails(payload: CalendarRangeApplyPayload | null) {
     if (!payload) {
@@ -286,17 +288,8 @@ export function OwnerInventoryGrid({
           roomTypeId,
           date,
         }));
-    const updated = await apiRequest<InventoryDayResponse[]>(
-      `/owner/properties/${propertyId}/inventory/bulk-cells`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          items,
-          availableCount: payload.status === "Unavailable" ? 0 : payload.value,
-          status: payload.status ?? "Available",
-        }),
-      },
-    );
+    const updated = await adjustment.save(remainingInventoryRequest(items, payload.value, payload.status));
+    if (!updated) return false;
 
     const updateMap = new Map(
       updated.map((item) => [cellKey(item.roomTypeId, item.date), item]),
@@ -422,9 +415,12 @@ export function OwnerInventoryGrid({
                 }
                 error={error}
                 getCellValue={getCellValue}
-                maxValueResolver={(row) => row.totalInventory ?? 0}
+                maxValueResolver={(row, selectedDates) => selectedDates?.length === 1
+                  ? remainingInventoryMaximum(row.totalInventory ?? 0, row.days.filter(day => day.date === selectedDates[0]))
+                  : row.totalInventory ?? 0}
                 minValueResolver={() => 0}
                 mode="inventory"
+                remainingInventory
                 confirmApplyRange={confirmBulkApply}
                 onApplyRange={applyRange}
                 renderCell={(_row, _date, day, state) => (
@@ -437,12 +433,14 @@ export function OwnerInventoryGrid({
                 rows={rows}
                 statusOptions={statusOptions}
                 valueInputType="number"
-                valueLabel="ظرفیت"
+                valueLabel="موجودی باقی‌مانده"
               />
             </div>
           </>
         )}
 
+        <InventoryAdjustmentReview review={adjustment.review} onResolve={adjustment.resolve}
+          roomNames={new Map(rows.map(row => [row.roomTypeId, row.label]))} />
         <KoochConfirmDialog
           cancelText="انصراف"
           confirmText="تایید و ذخیره"
