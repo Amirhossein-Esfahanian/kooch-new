@@ -11,6 +11,7 @@ import {
 } from "react";
 import { AvailabilityStatus } from "@/lib/owner-api";
 import { formatInventoryError } from "@/lib/inventory-errors";
+import { calendarSelectionDomain, pruneCalendarRanges } from "@/lib/calendar-selection";
 import { toast } from "sonner";
 import { QuickPriceSelector } from "@/components/pricing/QuickPriceSelector";
 import { KoochAmountInWords } from "@/components/KoochAmountInWords";
@@ -617,7 +618,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
 }: CalendarRangeGridEditorProps<Row, Value>) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const selectionSequence = useRef(0);
-  const [selectedRanges, setSelectedRanges] = useState<SelectedRange[]>([]);
+  const [storedRanges, setSelectedRanges] = useState<SelectedRange[]>([]);
   const [activeSelectionId, setActiveSelectionId] = useState<string | null>(
     null,
   );
@@ -637,6 +638,14 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
   });
   const [localError, setLocalError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const selectionDomain = useMemo(() => calendarSelectionDomain(rows, days, disabledDateResolver, readonly),
+    [rows, days, disabledDateResolver, readonly]);
+  const selectedRanges = useMemo(() => pruneCalendarRanges(storedRanges, days, selectionDomain),
+    [storedRanges, days, selectionDomain]);
+  useEffect(() => {
+    if (selectedRanges !== storedRanges) setSelectedRanges(selectedRanges);
+  }, [selectedRanges, storedRanges]);
 
   useEffect(() => {
     function endDrag() {
@@ -696,7 +705,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
       });
       return converted;
     });
-  }, [days, selectionMode]);
+  }, [days, selectionMode, selectionDomain]);
 
   const selectedKeys = useMemo(() => {
     const keys = new Set<string>();
@@ -709,7 +718,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
       );
     });
     return keys;
-  }, [days, selectedRanges]);
+  }, [days, selectedRanges, selectionDomain]);
   const selectedItems = useMemo(() => {
     return Array.from(selectedKeys).map((key) => {
       const separator = key.indexOf("|");
@@ -717,6 +726,9 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
     });
   }, [selectedKeys]);
   const selectedCount = selectedItems.length;
+  const selectionScope = `${[...selectedKeys].sort().join(",")}|${selectedRanges.length}`;
+  const latestSelectionScope = useRef(selectionScope);
+  latestSelectionScope.current = selectionScope;
   const selectedDayCount = useMemo(
     () => new Set(selectedItems.map((item) => item.date)).size,
     [selectedItems],
@@ -805,15 +817,23 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
   }, [getCellValue, mode, remainingInventory, selectedItems]);
 
   useEffect(() => {
+    if (dragTarget && !selectedRanges.some(range => range.id === dragTarget.selectionId)) {
+      setDragTarget(null);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    }
     if (selectedRanges.length === 0) {
       setActiveSelectionId(null);
       setIsMinimized(true);
+      setDragTarget(null);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
       return;
     }
     if (!selectedRanges.some((range) => range.id === activeSelectionId)) {
       setActiveSelectionId(selectedRanges[0].id);
     }
-  }, [activeSelectionId, selectedRanges]);
+  }, [activeSelectionId, selectedRanges, dragTarget]);
 
   const activeSelection = useMemo(
     () =>
@@ -847,7 +867,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
   );
 
   function dayDisabled(dayIndex: number) {
-    return Boolean(readonly || disabledDateResolver?.(days[dayIndex].date));
+    return !selectionDomain.dates.has(days[dayIndex].date);
   }
 
   function rangeKeys(
@@ -855,11 +875,12 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
     startIndex: number,
     endIndex: number,
   ) {
+    if (!selectionDomain.roomIds.has(String(rowId))) return [];
     const start = Math.min(startIndex, endIndex);
     const end = Math.max(startIndex, endIndex);
     return days
       .slice(start, end + 1)
-      .filter((day) => !disabledDateResolver?.(day.date))
+      .filter((day) => selectionDomain.dates.has(day.date))
       .map((day) => keyOf(rowId, day.date));
   }
 
@@ -1017,6 +1038,9 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
   function clearSelections() {
     setSelectedRanges([]);
     setActiveSelectionId(null);
+    setDragTarget(null);
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
     setIsMinimized(true);
     setLocalError("");
   }
@@ -1223,8 +1247,9 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
     setLocalError("");
     try {
       if (confirmApplyRange && !(await confirmApplyRange(payload))) return;
+      if (latestSelectionScope.current !== selectionScope) return;
       if (await onApplyRange(payload) === false) return;
-      clearSelections();
+      if (latestSelectionScope.current === selectionScope) clearSelections();
       toast.success(
         mode === "inventory"
           ? "تغییرات ظرفیت ذخیره شد"

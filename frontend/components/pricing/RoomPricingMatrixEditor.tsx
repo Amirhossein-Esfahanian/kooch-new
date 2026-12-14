@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { calendarSelectionDomain, pruneCalendarKeys } from "@/lib/calendar-selection";
 import {
   CalendarGridDay,
   CalendarRangeApplyPayload,
@@ -38,7 +39,7 @@ export interface RoomPricingMatrixEditorProps<
   rows: RowType[]; // rooms (columns)
   days: CalendarGridDay[]; // rows (days)
   getCellValue: (rowId: RowType["id"], date: string) => any;
-  onApplyRange: (payload: CalendarRangeApplyPayload) => Promise<void> | void;
+  onApplyRange: (payload: CalendarRangeApplyPayload) => Promise<void | boolean> | void | boolean;
   /** Optional confirmation gate before applying the selected pricing cells. */
   confirmApplyRange?: (
     payload: CalendarRangeApplyPayload,
@@ -90,7 +91,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
   readonly = false,
   renderCellOverlay,
 }: RoomPricingMatrixEditorProps<RowType>) {
-  const [selection, setSelection] = useState(() => new Set<string>());
+  const [storedSelection, setSelection] = useState(() => new Set<string>());
   const [editorValue, setEditorValue] = useState<number | "">("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingValue, setPendingValue] = useState<number | null>(null);
@@ -103,6 +104,15 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
     number | null
   >(null);
 
+  const selectionDomain = useMemo(() => calendarSelectionDomain(rows, days, disabledDateResolver, readonly),
+    [rows, days, disabledDateResolver, readonly]);
+  const selection = useMemo(() => pruneCalendarKeys(storedSelection, selectionDomain), [storedSelection, selectionDomain]);
+  useEffect(() => {
+    if (selection !== storedSelection) setSelection(selection);
+  }, [selection, storedSelection]);
+  const selectionScope = [...selection].sort().join(",");
+  const latestSelectionScope = useRef(selectionScope);
+  latestSelectionScope.current = selectionScope;
   const selectedItems = useMemo(() => Array.from(selection), [selection]);
   const selectedCells = useMemo(() => {
     return selectedItems
@@ -321,12 +331,15 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
     setLocalError("");
     try {
       if (confirmApplyRange && !(await confirmApplyRange(payload))) return;
-      await onApplyRange(payload);
+      if (latestSelectionScope.current !== selectionScope) return;
+      if (await onApplyRange(payload) === false) return;
       toast.success(
         `قیمت برای ${toPersianNumber(selectedItems.length)} سلول اعمال شد.`,
       );
-      clearSelections();
-      setPanelOpen(false);
+      if (latestSelectionScope.current === selectionScope) {
+        clearSelections();
+        setPanelOpen(false);
+      }
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "اعمال قیمت با خطا مواجه شد.";

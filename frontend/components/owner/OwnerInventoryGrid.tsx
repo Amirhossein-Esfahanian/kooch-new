@@ -1,5 +1,7 @@
 "use client";
 
+import { calendarSelectionDomain } from "@/lib/calendar-selection";
+
 import dayjs, { Dayjs } from "dayjs";
 import jalaliday from "jalaliday/dayjs";
 import "dayjs/locale/fa";
@@ -172,6 +174,12 @@ export function OwnerInventoryGrid({
       })) ?? [],
     [inventory],
   );
+  const today = dayjs().format("YYYY-MM-DD");
+  useEffect(() => {
+    const domain = calendarSelectionDomain(rows, gridDays, date => date < today);
+    if (adjustment.review?.preview.items.some(item =>
+      !domain.roomIds.has(String(item.roomTypeId)) || !domain.dates.has(item.date))) adjustment.resolve(false);
+  }, [rows, gridDays, today, adjustment.review, adjustment.resolve]);
   const roomsHref =
     context === "admin"
       ? `/admin/properties/${propertyId}/rooms`

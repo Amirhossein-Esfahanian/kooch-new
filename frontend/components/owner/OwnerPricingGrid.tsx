@@ -2,6 +2,7 @@
 
 import dayjs, { Dayjs } from "dayjs";
 import { formatInventoryError } from "@/lib/inventory-errors";
+import { calendarSelectionDomain } from "@/lib/calendar-selection";
 import jalaliday from "jalaliday/dayjs";
 import "dayjs/locale/fa";
 import { useRouter } from "next/navigation";
@@ -421,6 +422,34 @@ export function OwnerPricingGrid({
       })) ?? [],
     [pricing],
   );
+  const today = dayjs().format("YYYY-MM-DD");
+  const compactDomain = useMemo(() => calendarSelectionDomain(rows, gridDays, date => date < today), [rows, gridDays, today]);
+  useEffect(() => {
+    if (adjustment.review?.preview.items.some(item =>
+      !compactDomain.roomIds.has(String(item.roomTypeId)) || !compactDomain.dates.has(item.date))) adjustment.resolve(false);
+  }, [compactDomain, adjustment.review, adjustment.resolve]);
+  const validCalendarSelections = useMemo(() => {
+    let changed = false;
+    const valid: Record<number, CompactCalendarSelection> = {};
+    for (const [id, selection] of Object.entries(calendarSelections)) {
+      const dates = compactDomain.roomIds.has(id) ? selection.dates.filter(date => compactDomain.dates.has(date)) : [];
+      if (!dates.length) { changed = true; continue; }
+      const anchorDate = selection.anchorDate && dates.includes(selection.anchorDate) ? selection.anchorDate : null;
+      if (dates.length === selection.dates.length && anchorDate === selection.anchorDate) valid[Number(id)] = selection;
+      else { valid[Number(id)] = { ...selection, dates, anchorDate }; changed = true; }
+    }
+    return changed ? valid : calendarSelections;
+  }, [calendarSelections, compactDomain]);
+  useEffect(() => {
+    if (validCalendarSelections !== calendarSelections) setCalendarSelections(validCalendarSelections);
+    if (calendarActiveRoomId != null && !validCalendarSelections[calendarActiveRoomId]) {
+      setCalendarActiveRoomId(null);
+      setCalendarEditorOpen(false);
+    }
+  }, [validCalendarSelections, calendarSelections, calendarActiveRoomId]);
+  const compactScope = `${propertyId}|${activeMonth}|${JSON.stringify(validCalendarSelections)}`;
+  const latestCompactScope = useRef(compactScope);
+  latestCompactScope.current = compactScope;
   const inventoryRoomById = useMemo(
     () =>
       new Map(
@@ -490,7 +519,7 @@ export function OwnerPricingGrid({
     setCalendarActiveRoomId(null);
     setCalendarEditorOpen(false);
     setCalendarEditorError("");
-  }, [activeMonth]);
+  }, [activeMonth, propertyId]);
 
   const viewMode = usePricingCalendar
     ? "calendar"
@@ -595,7 +624,7 @@ export function OwnerPricingGrid({
 
   function getCalendarSelection(roomTypeId: number) {
     return (
-      calendarSelections[roomTypeId] ?? {
+      validCalendarSelections[roomTypeId] ?? {
         mode: "range" as CompactSelectionMode,
         anchorDate: null,
         dates: [],
@@ -803,10 +832,10 @@ export function OwnerPricingGrid({
     try {
       const confirmed = await confirmPriceApply(pricePayload);
       if (!confirmed) return;
+      if (latestCompactScope.current !== compactScope) return;
       await applyPrices(pricePayload);
       toast.success("قیمت روزهای انتخاب‌شده ذخیره شد.");
-      clearCalendarSelection(calendarActiveRoomId);
-      setCalendarEditorOpen(false);
+      if (latestCompactScope.current === compactScope) clearCalendarSelection(calendarActiveRoomId);
     } catch (caught) {
       setCalendarEditorError(
         caught instanceof Error ? caught.message : "ذخیره قیمت انجام نشد.",
@@ -915,8 +944,7 @@ export function OwnerPricingGrid({
       );
 
       toast.success("موجودی روزهای انتخاب‌شده ذخیره شد.");
-      clearCalendarSelection(calendarActiveRoomId);
-      setCalendarEditorOpen(false);
+      if (latestCompactScope.current === compactScope) clearCalendarSelection(calendarActiveRoomId);
     } catch (caught) {
       setCalendarEditorError(
         caught instanceof Error ? formatInventoryError(caught, "jalali") : "ذخیره موجودی انجام نشد.",

@@ -35,3 +35,14 @@
 - Localize known dated inventory errors using structured ISO metadata and the active calendar, not regex replacement in arbitrary messages. Existing physical-capacity review rows localize every affected date; raw ISO remains in machine contracts/audit/hash only. Current management calendars are Jalali; the shared grid can render Gregorian error dates via its existing calendar configuration.
 - Simulated DOM tests do not establish actual RTL, touch, scroll, Light/Dark or popover visual correctness. Those remain real-browser checks.
 - Focused verification: 75 distinct frontend cases passed; zero final failures, 22 nonmatching cases intentionally skipped. Existing preview/write, dot/popover, pricing warnings and selection interactions remain covered; TypeScript passed. No calendar layout or theme styles were changed.
+
+### Selection lifecycle (6F-17G3A/B)
+
+- The shared editor uses the existing unique effective cell count: «۳۳ اتاق/روز انتخاب شده», in both expanded and collapsed summaries. Do not multiply room and date counts.
+- Clear selection, groups, summary and active handles only after the actual save callback succeeds. Cancellation (`false`), failed requests, pending confirmation and stale HTTP 409 review preserve the valid selection. Price-copy retains its existing separate behavior.
+- Month navigation permanently removes previous-month selections; returning does not restore them. Same-month data refreshes and equivalent recreated props preserve valid selections. Do not remount the calendar or reset selection merely on a background refresh.
+- Effective cells must belong to current room IDs, current dates and the existing selectable-date predicate. Remove invalid coordinates permanently while preserving unrelated valid cells. Fully booked/zero-remaining cells remain selectable; capacity is not a selection constraint.
+- Preserve group provenance and historical counting differences: horizontal groups are stored ranges (invalid interior dates split them without merging independent groups), matrix groups remain selected cells, compact groups remain single-mode date count / one range-mode group. Empty groups cannot influence confirmation.
+- If a pending inventory review loses its valid calendar scope, dismiss it through its existing cancellation resolver, without submitting it. Valid fresh 409 reviews are not dismissed. A late save response must not clear a newly changed selection scope.
+- Existing thresholds, preview/hash/reconfirmation, capacity calculations, reservation overlays, theme styles and calendar dimensions are unchanged. Verification is simulated DOM, not real-browser visual approval.
+- Verification: 91 distinct affected frontend tests passed, zero final failures; the last targeted run intentionally skipped 15 nonmatching tests. TypeScript passed. Actual browser, RTL/mobile/theme and physical drag checks remain unverified.

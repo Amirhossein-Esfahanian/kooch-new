@@ -84,6 +84,8 @@ describe("management remaining inventory", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "اعمال موجودی مجاز" }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(JSON.parse(writes()[0][1].body)).toMatchObject({ remainingCapacity: 1, confirmAdjustedCapacity: true, adjustmentReviewHash: proposal.reviewHash });
+    await waitFor(() => expect(screen.queryByText(/اتاق\/روز انتخاب شده/)).toBeNull());
+    expect(document.querySelector('[data-calendar-selected="true"]')).toBeNull();
   });
   it("excludes a directly deselected row cell from inventory preview and confirmed write scope", async () => {
     mocks.api.mockImplementation((url: string, init?: RequestInit) => {
@@ -300,7 +302,14 @@ describe("atomic inventory adjustment review UI", () => {
 
   it.each([false, true])("keeps large inventory protection in the real calendar (conflicts=%s)", async conflict => {
     mocks.api.mockImplementation((url: string, init?: RequestInit) => {
-      if (url.endsWith("/preview")) return Promise.resolve(preview(conflict));
+      if (url.endsWith("/preview")) {
+        const proposal = preview(conflict);
+        const requested = JSON.parse(init!.body as string).items as { roomTypeId: number; date: string }[];
+        proposal.items = requested.map((item, index) => ({ ...proposal.items[Math.min(index, 1)], ...item }));
+        proposal.conflicts = conflict ? [proposal.items[1]] : [];
+        proposal.affectedDateCount = requested.length; proposal.affectedCellCount = requested.length;
+        return Promise.resolve(proposal);
+      }
       if (init?.method) return Promise.resolve([day()]);
       const { searchParams } = new URL(url, "http://test");
       const from = dayjs(searchParams.get("from")!); const to = dayjs(searchParams.get("to")!);
