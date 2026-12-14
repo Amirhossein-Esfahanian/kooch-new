@@ -33,7 +33,6 @@ public partial class AvailabilityService(
         CancellationToken cancellationToken = default)
     {
         var targets = await ResolveInventoryRangeAsync(userId, role, propertyId, request, cancellationToken);
-        var roomTypeIds = targets.Select(item => item.RoomTypeId).Distinct().ToArray();
         await using var transaction = await BeginInventoryTransactionAsync(cancellationToken);
         var plans = await PlanInventoryUpdatesAsync(propertyId, targets, request,
             request.AvailableCount == 0 ? AvailabilityStatus.Unavailable : AvailabilityStatus.Available, cancellationToken,
@@ -41,13 +40,13 @@ public partial class AvailabilityService(
         ValidateBulkAdjustment(userId, propertyId, request, plans);
         ApplyInventoryPlans(plans);
 
-        auditLogService.RecordInventoryChanges(userId, propertyId, roomTypeIds);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        var operationId = await PersistInventoryOperationAsync(userId, propertyId, plans, transaction, cancellationToken);
 
         var monthStart = new DateOnly(request.StartDate.Year, request.StartDate.Month, 1);
         var monthEnd = monthStart.AddMonths(1).AddDays(-1);
-        return await BuildPropertyInventoryAsync(propertyId, monthStart, monthEnd, cancellationToken);
+        var response = await BuildPropertyInventoryAsync(propertyId, monthStart, monthEnd, cancellationToken);
+        response.InventoryOperationId = operationId;
+        return response;
     }
 
     public async Task<IReadOnlyList<InventoryDayResponse>> BulkUpdateInventoryCellsAsync(
@@ -66,15 +65,17 @@ public partial class AvailabilityService(
         ValidateBulkAdjustment(userId, propertyId, request, plans);
         var updated = ApplyInventoryPlans(plans);
 
-        auditLogService.RecordInventoryChanges(userId, propertyId, roomTypeIds);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        var operationId = await PersistInventoryOperationAsync(userId, propertyId, plans, transaction, cancellationToken);
         var effectiveNights = await GetEffectiveNightsAsync(roomTypeIds, dates.Min(), dates.Max(), cancellationToken);
         return updated
             .OrderBy(item => item.Date)
             .ThenBy(item => item.RoomTypeId)
-            .Select(item => MapInventoryDay(item.Id, item.RoomTypeId,
-                effectiveNights[(item.RoomTypeId, item.Date)]))
+            .Select(item =>
+            {
+                var response = MapInventoryDay(item.Id, item.RoomTypeId, effectiveNights[(item.RoomTypeId, item.Date)]);
+                response.InventoryOperationId = operationId;
+                return response;
+            })
             .ToList();
     }
 
@@ -98,16 +99,16 @@ public partial class AvailabilityService(
         var plans = await PlanInventoryUpdatesAsync(propertyId, [(roomType.Id, request.Date)], request,
             request.AvailableCount == 0 ? AvailabilityStatus.Unavailable : AvailabilityStatus.Available, cancellationToken);
         var availability = ApplyInventoryPlans(plans).Single();
-        auditLogService.RecordInventoryChanges(userId, propertyId, [roomType.Id]);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        var operationId = await PersistInventoryOperationAsync(userId, propertyId, plans, transaction, cancellationToken);
         var effectiveNight = (await GetEffectiveNightsAsync(
             [roomType.Id],
             request.Date,
             request.Date,
             cancellationToken))[(roomType.Id, request.Date)];
 
-        return MapInventoryDay(availability?.Id, roomType.Id, effectiveNight);
+        var response = MapInventoryDay(availability.Id, roomType.Id, effectiveNight);
+        response.InventoryOperationId = operationId;
+        return response;
     }
 
     public async Task<InventoryDayResponse> UpdateInventoryDayAsync(
@@ -139,16 +140,16 @@ public partial class AvailabilityService(
             [(availability.RoomTypeId, availability.Date)], request,
             request.AvailableCount == 0 ? AvailabilityStatus.Unavailable : AvailabilityStatus.Available, cancellationToken);
         availability = ApplyInventoryPlans(plans).Single();
-        auditLogService.RecordInventoryChanges(userId, availability.RoomType.PropertyId, [availability.RoomTypeId]);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        var operationId = await PersistInventoryOperationAsync(userId, plans[0].RoomType.PropertyId, plans, transaction, cancellationToken);
         var effectiveNight = (await GetEffectiveNightsAsync(
             [availability.RoomTypeId],
             availability.Date,
             availability.Date,
             cancellationToken))[(availability.RoomTypeId, availability.Date)];
 
-        return MapInventoryDay(availability.Id, availability.RoomTypeId, effectiveNight);
+        var response = MapInventoryDay(availability.Id, availability.RoomTypeId, effectiveNight);
+        response.InventoryOperationId = operationId;
+        return response;
     }
 
     public async Task<IReadOnlyList<AvailabilityResponse>> GetAsync(
@@ -207,16 +208,16 @@ public partial class AvailabilityService(
             availability.MinNightsOverride = request.MinNightsOverride;
         }
 
-        auditLogService.RecordInventoryChanges(userId, roomType.PropertyId, [roomType.Id]);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
-        return await GetAsync(
+        var operationId = await PersistInventoryOperationAsync(userId, roomType.PropertyId, plans, transaction, cancellationToken);
+        var response = await GetAsync(
             userId,
             role,
             roomTypeId,
             request.StartDate,
             request.EndDate,
             cancellationToken);
+        foreach (var day in response) day.InventoryOperationId = operationId;
+        return response;
     }
 
     private async Task<PropertyInventoryResponse> BuildPropertyInventoryAsync(

@@ -5,6 +5,7 @@ namespace Kooch.Api.Dtos.Availability;
 
 public class PropertyInventoryResponse
 {
+    public Guid? InventoryOperationId { get; set; }
     public int PropertyId { get; set; }
     public string Month { get; set; } = string.Empty;
     public DateOnly StartDate { get; set; }
@@ -25,6 +26,7 @@ public class InventoryRoomTypeResponse
 
 public class InventoryDayResponse
 {
+    public Guid? InventoryOperationId { get; set; }
     public int? AvailabilityId { get; set; }
     public int RoomTypeId { get; set; }
     public DateOnly Date { get; set; }

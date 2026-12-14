@@ -4,6 +4,7 @@ namespace Kooch.Api.Dtos.Availability;
 
 public class AvailabilityResponse
 {
+    public Guid? InventoryOperationId { get; set; }
     public int Id { get; set; }
     public int RoomTypeId { get; set; }
     public DateOnly Date { get; set; }

@@ -12,7 +12,8 @@ public partial class AvailabilityService
 
     private sealed record InventoryPlan(RoomType RoomType, DateOnly Date, Availability? Existing,
         int ConfiguredCapacity, AvailabilityStatus Status, bool IsClosed,
-        EffectiveAvailabilityNight Night, int MaximumRemainingCapacity);
+        EffectiveAvailabilityNight Night, int MaximumRemainingCapacity,
+        InventoryRecordSnapshot? Before, IReadOnlyList<InventoryClaimSnapshot> Claims);
 
     private static IEnumerable<DateOnly> InventoryDates(DateOnly start, DateOnly end)
     {
@@ -44,13 +45,22 @@ public partial class AvailabilityService
         var lastDate = cells.Max(item => item.Date);
         var nights = await GetEffectiveNightsAsync(ids, firstDate, lastDate, ct);
         var existing = await dbContext.Availabilities.Where(row => ids.Contains(row.RoomTypeId) &&
-            row.Date >= firstDate && row.Date <= lastDate).ToDictionaryAsync(row => (row.RoomTypeId, row.Date), ct);
+            row.Date >= firstDate && row.Date <= lastDate)
+            .Select(row => new { Row = row, Before = new InventoryRecordSnapshot(row.Id, row.AvailableCount,
+                row.Status, row.IsClosed, row.MinNightsOverride, row.Price, row.OriginalPrice) })
+            .ToDictionaryAsync(item => (item.Row.RoomTypeId, item.Row.Date), ct);
+        var claims = await EffectiveAvailabilityService.ClaimingReservations(dbContext, ids, firstDate, lastDate.AddDays(1))
+            .OrderBy(row => row.Id)
+            .Select(row => new InventoryClaimSnapshot(row.Id, row.RoomTypeId, row.RoomId,
+                row.CheckInDate, row.CheckOutDate, row.Status, row.RowVersion))
+            .ToListAsync(ct);
         var plans = new List<InventoryPlan>();
         foreach (var cell in cells)
         {
             var night = nights[cell];
             var type = types[cell.RoomTypeId];
-            var row = existing.GetValueOrDefault(cell);
+            var stored = existing.GetValueOrDefault(cell);
+            var row = stored?.Row;
             InventoryDateValidationException Invalid(string code, string message) => new(code, message,
                 propertyId, type.Id, type.Name, cell.Date, type.TotalInventory, night.ConfiguredCapacity, night.ClaimedCapacity);
             var invalidConfigured = night.ConfiguredCapacity < night.ClaimedCapacity || night.ConfiguredCapacity > type.TotalInventory;
@@ -81,7 +91,10 @@ public partial class AvailabilityService
             // A closure-only request must never create or activate an unconfigured date.
             if (!legacy && row is null && !request.RemainingCapacity.HasValue)
                 throw new ArgumentException("برای این تاریخ هنوز موجودی تنظیم نشده است.");
-            plans.Add(new(type, cell.Date, row, (int)configured, status, closed, night, maximumRemaining));
+            plans.Add(new(type, cell.Date, row, (int)configured, status, closed, night, maximumRemaining,
+                stored?.Before,
+                claims.Where(claim => claim.RoomTypeId == cell.RoomTypeId &&
+                    claim.CheckInDate <= cell.Date && claim.CheckOutDate > cell.Date).ToArray()));
         }
         return plans;
     }
