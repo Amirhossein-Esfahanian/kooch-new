@@ -51,13 +51,17 @@ public partial class AvailabilityService
             var night = nights[cell];
             var type = types[cell.RoomTypeId];
             var row = existing.GetValueOrDefault(cell);
-            if (night.ConfiguredCapacity < night.ClaimedCapacity || night.ConfiguredCapacity > type.TotalInventory ||
-                night.ClaimedCapacity > type.TotalInventory)
-                throw new ArgumentException($"موجودی فعلی اتاق {type.Name} در تاریخ {cell.Date:yyyy-MM-dd} با ظرفیت یا رزروهای فعال سازگار نیست؛ بررسی دستی لازم است.");
+            InventoryDateValidationException Invalid(string code, string message) => new(code, message,
+                propertyId, type.Id, type.Name, cell.Date, type.TotalInventory, night.ConfiguredCapacity, night.ClaimedCapacity);
+            var invalidConfigured = night.ConfiguredCapacity < night.ClaimedCapacity || night.ConfiguredCapacity > type.TotalInventory;
+            // Only explicit bulk review can correct stored allocations; impossible physical claims still block it.
+            if (night.ClaimedCapacity > type.TotalInventory ||
+                invalidConfigured && !(proposeAdjustments && !legacy && request.RemainingCapacity.HasValue))
+                throw Invalid("InventoryInconsistentState", $"موجودی فعلی اتاق {type.Name} در تاریخ {cell.Date:yyyy-MM-dd} با ظرفیت یا رزروهای فعال سازگار نیست؛ بررسی دستی لازم است.");
             if (row is not null && (row.AvailableCount != night.ConfiguredCapacity || row.Status != night.ConfiguredStatus || row.IsClosed != night.IsClosed))
                 throw new InvalidOperationException("اطلاعات موجودی تغییر کرده است؛ اطلاعات را دوباره دریافت کنید.");
             if (proposeAdjustments && request.RemainingCapacity > type.TotalInventory)
-                throw new ArgumentException($"موجودی درخواستی نمی‌تواند بیشتر از ظرفیت فیزیکی {type.TotalInventory} باشد. ({type.Name}، {cell.Date:yyyy-MM-dd})");
+                throw Invalid("InventoryRequestedAbovePhysical", $"موجودی درخواستی نمی‌تواند بیشتر از ظرفیت فیزیکی {type.TotalInventory} باشد. ({type.Name}، {cell.Date:yyyy-MM-dd})");
             var maximumRemaining = type.TotalInventory - night.ClaimedCapacity;
             var remaining = proposeAdjustments && request.RemainingCapacity.HasValue
                 ? Math.Min(request.RemainingCapacity.Value, maximumRemaining) : request.RemainingCapacity;
@@ -71,9 +75,9 @@ public partial class AvailabilityService
             var configured = legacy ? (status == AvailabilityStatus.Unavailable ? 0L : request.AvailableCount!.Value) :
                 remaining.HasValue ? (long)night.ClaimedCapacity + remaining.Value : night.ConfiguredCapacity;
             if (configured > type.TotalInventory)
-                throw new ArgumentException($"ظرفیت انتخاب‌شده نمی‌تواند بیشتر از {type.TotalInventory} باشد. ({type.Name}، {cell.Date:yyyy-MM-dd})");
+                throw Invalid("InventoryConfiguredAbovePhysical", $"ظرفیت انتخاب‌شده نمی‌تواند بیشتر از {type.TotalInventory} باشد. ({type.Name}، {cell.Date:yyyy-MM-dd})");
             if (configured < night.ClaimedCapacity)
-                throw new ArgumentException("ظرفیت تنظیم‌شده نمی‌تواند کمتر از ظرفیت رزروهای فعال یا محافظت‌شده باشد.");
+                throw Invalid("InventoryBelowClaims", "ظرفیت تنظیم‌شده نمی‌تواند کمتر از ظرفیت رزروهای فعال یا محافظت‌شده باشد.");
             // A closure-only request must never create or activate an unconfigured date.
             if (!legacy && row is null && !request.RemainingCapacity.HasValue)
                 throw new ArgumentException("برای این تاریخ هنوز موجودی تنظیم نشده است.");

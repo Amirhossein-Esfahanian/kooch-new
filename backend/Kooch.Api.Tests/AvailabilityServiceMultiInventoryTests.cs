@@ -62,7 +62,7 @@ public sealed class AvailabilityServiceMultiInventoryTests
         await dbContext.SaveChangesAsync();
         var service = CreateService(dbContext);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => service.BulkUpdateInventoryAsync(
+        var operation = () => service.BulkUpdateInventoryAsync(
             1,
             UserRole.SuperAdmin,
             10,
@@ -72,7 +72,13 @@ public sealed class AvailabilityServiceMultiInventoryTests
                 StartDate = StartDate,
                 EndDate = StartDate.AddDays(1),
                 AvailableCount = availableCapacity
-            }));
+            });
+        if (availableCapacity < 0) await Assert.ThrowsAsync<ArgumentException>(operation);
+        else
+        {
+            var error = await Assert.ThrowsAsync<InventoryDateValidationException>(operation);
+            Assert.Equal("InventoryConfiguredAbovePhysical", error.Code);
+        }
 
         Assert.Empty(dbContext.Availabilities);
     }
@@ -86,7 +92,7 @@ public sealed class AvailabilityServiceMultiInventoryTests
         await dbContext.SaveChangesAsync();
         var service = CreateService(dbContext);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => service.BulkUpdateInventoryCellsAsync(
+        var error = await Assert.ThrowsAsync<InventoryDateValidationException>(() => service.BulkUpdateInventoryCellsAsync(
             1,
             UserRole.SuperAdmin,
             10,
@@ -99,6 +105,7 @@ public sealed class AvailabilityServiceMultiInventoryTests
                     new BulkInventoryCellItem { RoomTypeId = 21, Date = StartDate.AddDays(1) }
                 ]
             }));
+        Assert.Equal("InventoryConfiguredAbovePhysical", error.Code);
 
         Assert.Empty(dbContext.Availabilities);
     }

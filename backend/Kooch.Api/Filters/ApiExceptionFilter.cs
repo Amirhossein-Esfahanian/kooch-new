@@ -11,6 +11,13 @@ public class ApiExceptionFilter : IExceptionFilter
 {
     public void OnException(ExceptionContext context)
     {
+        if (context.Exception is InventoryDateValidationException datedInventory)
+        {
+            context.Result = new BadRequestObjectResult(new { message = datedInventory.Message,
+                code = datedInventory.Code, inventory = datedInventory.Inventory });
+            context.ExceptionHandled = true;
+            return;
+        }
         if (context.Exception is RoomPhysicalCapacityConflictException physical)
         {
             context.Result = new ObjectResult(new { message = physical.Message, code = physical.Code, preview = physical.Preview })

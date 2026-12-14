@@ -152,9 +152,18 @@ it("physical capacity reduction requires renewed explicit confirmation for stale
 });
 
 it("physical capacity below claims exposes blocking dates without an apply action", async () => {
-  await openPhysicalReduction([new ApiRequestError("کاهش زیر تعهدات مجاز نیست", 400, { code: "PhysicalCapacityClaimsConflict", preview: physicalPreview("c".repeat(64), false) })]);
+  const preview = physicalPreview("c".repeat(64), false);
+  preview.items = [
+    { ...preview.items[0], date: "2026-12-16" },
+    { ...preview.items[0], date: "2026-12-17" },
+  ];
+  await openPhysicalReduction([new ApiRequestError("کاهش زیر تعهدات مجاز نیست", 400, { code: "PhysicalCapacityClaimsConflict", preview })]);
   const review = screen.getByRole("dialog", { name: "بررسی کاهش تعداد واحد فیزیکی" });
-  expect(within(review).getByText("غیرمجاز")).toBeTruthy();
+  expect(within(review).getAllByText("غیرمجاز")).toHaveLength(2);
+  expect(within(review).getByText("۱۴۰۵/۰۹/۲۵")).toBeTruthy();
+  expect(within(review).getByText("۱۴۰۵/۰۹/۲۶")).toBeTruthy();
+  expect(review.textContent).not.toContain("2026-12-16");
+  expect(preview.items.map(item => item.date)).toEqual(["2026-12-16", "2026-12-17"]);
   expect(within(review).queryByRole("button", { name: "تأیید کاهش و تعدیل موجودی" })).toBeNull();
 });
 

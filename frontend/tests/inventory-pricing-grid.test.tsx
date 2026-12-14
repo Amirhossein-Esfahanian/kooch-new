@@ -71,7 +71,7 @@ describe("multi-inventory availability and pricing grids", () => {
 
     expect(inventory).toContain("label: roomType.name");
     expect(inventory).toContain(
-      "remainingInventoryMaximum(row.totalInventory ?? 0",
+      "maxValueResolver={(row) => row.totalInventory ?? 0}",
     );
     expect(inventory).toContain('minValueResolver={() => 0}');
     expect(inventory).toContain("remainingInventoryRequest(items, payload.value, payload.status)");

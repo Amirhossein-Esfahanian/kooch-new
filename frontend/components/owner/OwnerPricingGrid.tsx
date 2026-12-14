@@ -1,6 +1,7 @@
 "use client";
 
 import dayjs, { Dayjs } from "dayjs";
+import { formatInventoryError } from "@/lib/inventory-errors";
 import jalaliday from "jalaliday/dayjs";
 import "dayjs/locale/fa";
 import { useRouter } from "next/navigation";
@@ -38,7 +39,7 @@ import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { KoochDialog } from "@/components/KoochDialog";
-import { InventoryAdjustmentReview, remainingInventoryMaximum, remainingInventoryRequest, requiresBulkCalendarConfirmation, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
+import { InventoryAdjustmentReview, remainingInventoryRequest, requiresBulkCalendarConfirmation, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
 import { useInventoryReservations } from "./useInventoryReservations";
 import {
   KoochTable,
@@ -856,9 +857,7 @@ export function OwnerPricingGrid({
 
     const inventoryRoom = inventoryRoomById.get(calendarActiveRoomId);
     const physical = inventoryRoom?.totalInventory ?? 0;
-    const max = selection.dates.length === 1
-      ? remainingInventoryMaximum(physical, inventoryRoom?.days.filter(day => day.date === selection.dates[0]) ?? [])
-      : physical;
+    const max = physical;
     const effectiveValue = calendarInventoryValue;
 
     if (!Number.isSafeInteger(effectiveValue)) {
@@ -920,7 +919,7 @@ export function OwnerPricingGrid({
       setCalendarEditorOpen(false);
     } catch (caught) {
       setCalendarEditorError(
-        caught instanceof Error ? caught.message : "ذخیره موجودی انجام نشد.",
+        caught instanceof Error ? formatInventoryError(caught, "jalali") : "ذخیره موجودی انجام نشد.",
       );
     } finally {
       calendarInventorySaveLock.current = false;
@@ -1800,12 +1799,7 @@ export function OwnerPricingGrid({
           inventoryStatus={calendarInventoryStatus}
           inventoryValue={calendarInventoryValue}
           remainingInventory
-          maxValue={
-            getCalendarSelection(calendarActiveRoomId).dates.length === 1
-              ? remainingInventoryMaximum(inventoryRoomById.get(calendarActiveRoomId)?.totalInventory ?? 0,
-                inventoryRoomById.get(calendarActiveRoomId)?.days.filter(day => day.date === getCalendarSelection(calendarActiveRoomId).dates[0]) ?? [])
-              : inventoryRoomById.get(calendarActiveRoomId)?.totalInventory ?? 0
-          }
+          maxValue={inventoryRoomById.get(calendarActiveRoomId)?.totalInventory ?? 0}
           minValue={0}
           mixedInventoryStatus={calendarInventoryStatusMixed}
           mixedInventoryValue={calendarInventoryValueMixed}

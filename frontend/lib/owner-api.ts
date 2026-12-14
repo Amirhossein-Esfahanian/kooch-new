@@ -680,6 +680,7 @@ export interface InventoryAdjustmentCell {
   proposedStatus: AvailabilityStatus;
   proposedIsClosed: boolean;
   isAdjusted: boolean;
+  requiresCorrection?: boolean;
 }
 
 export interface InventoryAdjustmentPreview {

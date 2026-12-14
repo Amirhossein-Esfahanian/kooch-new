@@ -5,7 +5,7 @@ import dayjs from "dayjs";
 import { OwnerInventoryGrid } from "@/components/owner/OwnerInventoryGrid";
 import { OwnerPricingGrid } from "@/components/owner/OwnerPricingGrid";
 import { CalendarRangeGridEditor } from "@/components/CalendarRangeGridEditor";
-import { InventoryAdjustmentReview, remainingInventoryMaximum, remainingInventoryRequest, requiresBulkCalendarConfirmation, useInventoryAdjustmentReview } from "@/components/owner/InventoryAdjustmentReview";
+import { InventoryAdjustmentReview, remainingInventoryRequest, requiresBulkCalendarConfirmation, useInventoryAdjustmentReview } from "@/components/owner/InventoryAdjustmentReview";
 import { ApiRequestError, type InventoryAdjustmentPreview, type InventoryDayResponse } from "@/lib/owner-api";
 import { isOutlierPrice } from "@/components/pricing/PricingWarnings";
 
@@ -48,6 +48,77 @@ beforeEach(() => {
 });
 
 describe("management remaining inventory", () => {
+  it.each([false, true])("reviews a zero proposal for a fully booked single cell (compact=%s)", async compact => {
+    const today = dayjs().format("YYYY-MM-DD");
+    const cell = { ...preview().conflicts[0], date: today, physicalCapacity: 2, configuredCapacity: 2,
+      claimedCapacity: 2, requestedRemainingCapacity: 1, maximumRemainingCapacity: 0,
+      currentRemainingCapacity: 0, proposedRemainingCapacity: 0, proposedConfiguredCapacity: 2 };
+    const proposal = { ...preview(), requestedRemainingCapacity: 1, items: [cell], conflicts: [cell], affectedDateCount: 1, affectedCellCount: 1 };
+    mocks.api.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith("/preview")) return Promise.resolve(proposal);
+      if (init?.method) return Promise.resolve([day({ date: today, configuredCapacity: 2, claimedCapacity: 2 })]);
+      if (url.endsWith("/room-types") || url.endsWith("/pricing/history")) return Promise.resolve([]);
+      if (url.includes("/pricing?")) return Promise.resolve({ propertyId: 10, roomTypes: [{ roomTypeId: 20, name: "اتاق تست", days: [{ id: 1, date: today, basePrice: 100 }] }] });
+      if (url.includes("/inventory?")) {
+        const { searchParams } = new URL(url, "http://test");
+        const from = dayjs(searchParams.get("from")!); const to = dayjs(searchParams.get("to")!);
+        return Promise.resolve({ propertyId: 10, roomTypes: [{ roomTypeId: 20, name: "اتاق تست", totalInventory: 2, inventoryMode: "TypeBasedInventory",
+          days: Array.from({ length: to.diff(from, "day") + 1 }, (_, index) => day({ date: from.add(index, "day").format("YYYY-MM-DD"), configuredCapacity: 2, claimedCapacity: 2 })) }] });
+      }
+      return Promise.resolve({ id: 10, hasSeparateForeignPricing: false, childPrice: 100, extraGuestPrice: 100 });
+    });
+    render(compact ? <OwnerPricingGrid propertyId={10} initialRoomTypeId={20} /> : <OwnerInventoryGrid propertyId={10} />);
+    if (compact) fireEvent.click(await screen.findByRole("button", { name: /اتاق تست،.*۱۰۰ تومان/ }));
+    else {
+      await screen.findByRole("button", { name: "اتاق تست" });
+      fireEvent.click(screen.getAllByRole("button", { name: "۰" }).find(button => !(button as HTMLButtonElement).disabled)!);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "بازکردن پنل ویرایش" }));
+    if (compact) fireEvent.click(screen.getByRole("button", { name: "ظرفیت" }));
+    expect((screen.getByLabelText("موجودی باقی‌مانده") as HTMLInputElement).max).toBe("2");
+    fireEvent.change(screen.getByLabelText("موجودی باقی‌مانده"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
+    const dialog = await screen.findByRole("dialog", { name: "بررسی تعدیل موجودی" });
+    expect(writes()).toHaveLength(0);
+    expect(within(dialog).getByText("تعدیل پیشنهادی")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "اعمال موجودی مجاز" }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(JSON.parse(writes()[0][1].body)).toMatchObject({ remainingCapacity: 1, confirmAdjustedCapacity: true, adjustmentReviewHash: proposal.reviewHash });
+  });
+  it("excludes a directly deselected row cell from inventory preview and confirmed write scope", async () => {
+    mocks.api.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith("/preview")) return Promise.resolve(preview(false));
+      if (init?.method) return Promise.resolve([day()]);
+      const { searchParams } = new URL(url, "http://test");
+      const from = dayjs(searchParams.get("from")!); const to = dayjs(searchParams.get("to")!);
+      return Promise.resolve({ propertyId: 10, roomTypes: [{ roomTypeId: 20, name: "اتاق تست", totalInventory: 4, inventoryMode: "TypeBasedInventory",
+        days: Array.from({ length: to.diff(from, "day") + 1 }, (_, index) => day({ date: from.add(index, "day").format("YYYY-MM-DD"), claimedCapacity: 0 })) }] });
+    });
+    render(<OwnerInventoryGrid propertyId={10} />);
+    await screen.findByRole("button", { name: "اتاق تست" });
+    fireEvent.click(screen.getByRole("button", { name: "ماه بعد" }));
+    await waitFor(() => expect(mocks.api.mock.calls.filter(([url]) => url.includes("/inventory?")).length).toBe(2));
+    await waitFor(() => expect(screen.queryByText("در حال بارگذاری موجودی...")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "اتاق تست" }));
+    const cells = [...document.querySelectorAll<HTMLTableCellElement>('td[data-calendar-selected="true"]')];
+    expect(cells.length).toBeGreaterThan(1);
+    const excluded = cells[Math.floor(cells.length / 2)];
+    const expected = cells.filter(cell => cell !== excluded).length;
+    fireEvent.click(excluded.querySelector("button")!);
+    expect(excluded.dataset.calendarSelected).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: "بازکردن پنل ویرایش" }));
+    fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
+    const protective = await screen.findByRole("alertdialog", { name: "تغییر گروهی ظرفیت" });
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(within(protective).getByRole("button", { name: "تایید و ذخیره" }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    const previewCall = mocks.api.mock.calls.find(([url]) => url.endsWith("/preview"))!;
+    const previewBody = JSON.parse(previewCall[1].body);
+    const writeBody = JSON.parse(writes()[0][1].body);
+    expect(previewBody.items).toHaveLength(expected);
+    expect(writeBody.items).toEqual(previewBody.items);
+    expect(new Set(writeBody.items.map((item: { date: string }) => item.date)).size).toBe(expected);
+  });
   it.each([[4, 1, 0, 3], [10, 2, 0, 2], [10, 2, 4, 2], [4, 1, 2, 0]])("edits physical %i claimed %i from remaining %i to %i", async (physical, claimed, initial, remaining) => {
     mocks.api.mockImplementation((url: string, init?: RequestInit) => {
       if (url.endsWith("/preview")) return Promise.resolve(preview(false));
@@ -65,7 +136,7 @@ describe("management remaining inventory", () => {
     const input = screen.getByLabelText("موجودی باقی‌مانده") as HTMLInputElement;
     expect(input.disabled).toBe(false);
     expect(input.value).toBe(initial.toLocaleString("fa-IR"));
-    expect(input.max).toBe(String(physical - claimed));
+    expect(input.max).toBe(String(physical));
     expect(mocks.api.mock.calls.some(([, init]) => init?.method)).toBe(false);
     fireEvent.change(input, { target: { value: String(remaining) } });
     fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
@@ -84,12 +155,12 @@ describe("management remaining inventory", () => {
     render(<CalendarRangeGridEditor remainingInventory days={[{ date, label: "۱", weekday: "شنبه" }]}
       rows={[{ id: 20, label: "اتاق تست", totalInventory: 4 }]} mode="inventory" valueLabel="موجودی باقی‌مانده"
       getCellValue={() => day()} renderCell={() => <span>روز تکمیل ظرفیت</span>}
-      maxValueResolver={() => remainingInventoryMaximum(4, [day()])} onApplyRange={apply} />);
+      maxValueResolver={() => 4} onApplyRange={apply} />);
     fireEvent.click(screen.getByText("روز تکمیل ظرفیت"));
     fireEvent.click(screen.getByRole("button", { name: "بازکردن پنل ویرایش" }));
     const input = screen.getByLabelText("موجودی باقی‌مانده") as HTMLInputElement;
     expect(input.disabled).toBe(false);
-    fireEvent.change(input, { target: { value: "4" } });
+    fireEvent.change(input, { target: { value: "5" } });
     fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
     expect(apply).not.toHaveBeenCalled();
     expect(screen.getByText("ظرفیت وارد شده برای برخی اتاق‌ها معتبر نیست")).toBeTruthy();
@@ -147,7 +218,7 @@ describe("management remaining inventory", () => {
     fireEvent.click(screen.getByRole("button", { name: "ظرفیت" }));
     const input = screen.getByLabelText("موجودی باقی‌مانده") as HTMLInputElement;
     expect(input.value).toBe("۰");
-    expect(input.max).toBe("3");
+    expect(input.max).toBe("4");
     expect(input.disabled).toBe(false);
     expect(screen.queryByRole("button", { name: "ناموجود" })).toBeNull();
     expect(screen.getByRole("button", { name: "نیازمند استعلام" }).className).toContain("bg-primary");
@@ -170,6 +241,21 @@ describe("management remaining inventory", () => {
 });
 
 describe("atomic inventory adjustment review UI", () => {
+  it("makes historical correction explicit even when the requested remaining value needs no clamp", async () => {
+    const proposal = preview();
+    Object.assign(proposal.conflicts[0], { physicalCapacity: 5, maximumRemainingCapacity: 4, configuredCapacity: 0, claimedCapacity: 1, proposedRemainingCapacity: 4,
+      proposedConfiguredCapacity: 5, requiresCorrection: true });
+    mocks.api.mockResolvedValue(proposal);
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByText("ثبت"));
+    const dialog = await screen.findByRole("dialog", { name: "بررسی تعدیل موجودی" });
+    expect(within(dialog).getByText(/فقط با تأیید شما و بدون تغییر رزروها/)).toBeTruthy();
+    expect(within(dialog).getByText("ظرفیت تنظیم‌شدهٔ فعلی: ۰")).toBeTruthy();
+    expect(within(dialog).getByText("اصلاح ظرفیت تنظیم‌شده به ۵")).toBeTruthy();
+    expect(within(dialog).getAllByRole("row")).toHaveLength(2);
+    fireEvent.click(within(dialog).getByRole("button", { name: "انصراف" }));
+    expect(writes()).toHaveLength(0);
+  });
   it.each([[19, true], [20, false], [400, false], [401, true]])("preserves suspicious-price boundary %i", (price, expected) => {
     expect(isOutlierPrice(price, { minimum: 100, maximum: 100 })).toBe(expected);
     expect(isOutlierPrice(price, { minimum: null, maximum: null })).toBe(false);

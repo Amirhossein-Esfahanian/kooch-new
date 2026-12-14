@@ -195,7 +195,8 @@ public sealed partial class AdminAuditLogTests
         Assert.Equal(2, log.PreviousValues!["AvailableCount"].GetInt32());
         Assert.Equal(1, log.NewValues!["AvailableCount"].GetInt32());
         request.AvailableCount = 4;
-        await Assert.ThrowsAsync<ArgumentException>(() => service.UpsertInventoryDayAsync(1, UserRole.SuperAdmin, 10, request));
+        var error = await Assert.ThrowsAsync<InventoryDateValidationException>(() => service.UpsertInventoryDayAsync(1, UserRole.SuperAdmin, 10, request));
+        Assert.Equal("InventoryConfiguredAbovePhysical", error.Code);
         Assert.Equal(2, await db.AuditLogs.CountAsync());
     }
 

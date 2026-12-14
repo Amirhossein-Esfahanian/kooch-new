@@ -9,7 +9,8 @@ public sealed record InventoryAdjustmentCell(
     bool HasInventoryRecord, AvailabilityStatus ConfiguredStatus, bool IsClosed,
     AvailabilityStatus ProposedStatus, bool ProposedIsClosed)
 {
-    public bool IsAdjusted => ProposedRemainingCapacity != RequestedRemainingCapacity;
+    public bool RequiresCorrection => ConfiguredCapacity < ClaimedCapacity || ConfiguredCapacity > PhysicalCapacity;
+    public bool IsAdjusted => ProposedRemainingCapacity != RequestedRemainingCapacity || RequiresCorrection;
 }
 
 public sealed class InventoryAdjustmentPreview

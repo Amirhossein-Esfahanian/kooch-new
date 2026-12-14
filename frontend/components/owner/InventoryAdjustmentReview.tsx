@@ -16,11 +16,6 @@ export function requiresBulkCalendarConfirmation(payload: Pick<CalendarRangeAppl
   return new Set(payload.items.map(item => item.date)).size > 14 || (payload.selectionRangeCount ?? 1) > 3;
 }
 
-/** Display/input bound only; writes always revalidate authoritative claims under server locks. */
-export function remainingInventoryMaximum(physical: number, days: { claimedCapacity: number }[]) {
-  return Math.max(0, Math.min(physical, ...days.map(day => physical - day.claimedCapacity)));
-}
-
 type InventoryUpdate = {
   items: { roomTypeId: number; date: string }[];
   remainingCapacity: number;
@@ -115,6 +110,7 @@ export function InventoryAdjustmentReview({ review, onResolve, roomNames }: {
     {preview && <div className="space-y-3">
       {review.stale && <KoochAlert variant="warning">موجودی تغییر کرده است. پیشنهاد جدید را بررسی و دوباره تأیید کنید.</KoochAlert>}
       {review.protectiveWarning && <KoochAlert variant="warning">{review.protectiveWarning}</KoochAlert>}
+      {preview.conflicts.some(item => item.requiresCorrection) && <KoochAlert variant="warning">موجودی تنظیم‌شدهٔ برخی روزها ناسازگار است؛ فقط با تأیید شما و بدون تغییر رزروها، ظرفیت تنظیم‌شده اصلاح می‌شود.</KoochAlert>}
       <p className="text-sm text-foreground">موجودی درخواستی: {number(preview.requestedRemainingCapacity)}؛ {number(preview.affectedDateCount)} روز، {number(preview.affectedRoomTypeCount)} نوع اتاق، {number(preview.affectedCellCount)} سلول؛ {number(preview.conflicts.length)} تعارض.</p>
       <p className="text-sm text-muted-foreground">{preview.hasConflicts ? "موجودی مجاز هر تاریخ را بررسی کنید؛ مقدار روزهای دارای تعارض فقط با تأیید شما تعدیل می‌شود." : "تعارضی باقی نمانده است؛ نتیجهٔ جدید را دوباره تأیید کنید."}</p>
       <p className="text-sm text-muted-foreground">سلول‌های بدون تعارض، موجودی درخواستی اولیه را دریافت می‌کنند.</p>
@@ -122,7 +118,7 @@ export function InventoryAdjustmentReview({ review, onResolve, roomNames }: {
         <KoochTableHeader><tr><KoochTableHead>اتاق / تاریخ</KoochTableHead><KoochTableHead>مصرف‌شده</KoochTableHead><KoochTableHead>موجودی مجاز</KoochTableHead></tr></KoochTableHeader>
         <KoochTableBody>{preview.conflicts.map(item => <KoochTableRow key={`${item.roomTypeId}|${item.date}`}>
           <KoochTableCell>{roomNames.get(item.roomTypeId) ?? number(item.roomTypeId)}<span className="block text-xs text-muted-foreground">{formatCalendarDate(item.date, "jalali", item.date)}</span></KoochTableCell>
-          <KoochTableCell>{number(item.claimedCapacity)}</KoochTableCell><KoochTableCell>{number(item.proposedRemainingCapacity)}{item.isAdjusted && <span className="block text-xs text-[var(--theme-warning)]">تعدیل پیشنهادی</span>}</KoochTableCell>
+          <KoochTableCell>{number(item.claimedCapacity)}{item.requiresCorrection && <span className="block text-xs text-muted-foreground">ظرفیت تنظیم‌شدهٔ فعلی: {number(item.configuredCapacity)}</span>}</KoochTableCell><KoochTableCell>{number(item.proposedRemainingCapacity)}{item.isAdjusted && <span className="block text-xs text-[var(--theme-warning)]">{item.requiresCorrection ? `اصلاح ظرفیت تنظیم‌شده به ${number(item.proposedConfiguredCapacity)}` : "تعدیل پیشنهادی"}</span>}</KoochTableCell>
         </KoochTableRow>)}</KoochTableBody>
       </KoochTable>}
     </div>}

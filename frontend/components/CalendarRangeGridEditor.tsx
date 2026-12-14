@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { AvailabilityStatus } from "@/lib/owner-api";
+import { formatInventoryError } from "@/lib/inventory-errors";
 import { toast } from "sonner";
 import { QuickPriceSelector } from "@/components/pricing/QuickPriceSelector";
 import { KoochAmountInWords } from "@/components/KoochAmountInWords";
@@ -113,7 +114,7 @@ export interface CalendarRangeGridEditorProps<
     date: string,
     value: Value,
   ) => CalendarRangeGridCellState["variant"];
-  /** Informational calendar type; parent controls actual conversion. */
+  /** Error date presentation; parent controls the visible calendar conversion. */
   calendarType?: "jalali" | "gregorian";
   /** Read-only mode disables selection but keeps the grid visible. */
   readonly?: boolean;
@@ -602,6 +603,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
   getCellValue,
   renderCell,
   renderCellOverlay,
+  calendarType = "jalali",
   onApplyRange,
   onCopyPricing,
   confirmApplyRange,
@@ -1063,6 +1065,10 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
   function toggleCell(rowId: Row["id"], dayIndex: number) {
     if (dayDisabled(dayIndex)) return;
     setLocalError("");
+    if (selectedKeys.has(keyOf(rowId, days[dayIndex].date))) {
+      removeDateFromRows(new Set([String(rowId)]), dayIndex);
+      return;
+    }
     if (selectionMode === "range") {
       const nextRange = { rowId, startIndex: dayIndex, endIndex: dayIndex };
       const temporaryOneDayRange =
@@ -1075,16 +1081,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
       else addRange(nextRange);
       return;
     }
-    const exactSelection = selectedRanges.find(
-      (selection) =>
-        selection.mode === "single" &&
-        selection.roomTypeId === rowId &&
-        selection.startDate === days[dayIndex].date &&
-        selection.endDate === days[dayIndex].date,
-    );
-    if (exactSelection) removeSelection(exactSelection.id);
-    else
-      addRange({ rowId, startIndex: dayIndex, endIndex: dayIndex }, "single");
+    addRange({ rowId, startIndex: dayIndex, endIndex: dayIndex }, "single");
   }
 
   function toggleRow(row: Row) {
@@ -1245,8 +1242,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
           : "تغییرات با موفقیت ذخیره شد",
       );
     } catch (caught) {
-      const saveError =
-        caught instanceof Error ? caught.message : "ذخیره تغییرات انجام نشد.";
+      const saveError = formatInventoryError(caught, calendarType);
       setLocalError(saveError);
       toast.error(saveError, { id: "calendar-save-error" });
     } finally {

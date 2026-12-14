@@ -23,7 +23,7 @@ import { KoochAlert } from "@/components/KoochAlert";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
-import { InventoryAdjustmentReview, remainingInventoryMaximum, remainingInventoryRequest, requiresBulkCalendarConfirmation, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
+import { InventoryAdjustmentReview, remainingInventoryRequest, requiresBulkCalendarConfirmation, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
 import { useInventoryReservations } from "./useInventoryReservations";
 
 dayjs.extend(jalaliday);
@@ -425,9 +425,7 @@ export function OwnerInventoryGrid({
                 }
                 error={error}
                 getCellValue={getCellValue}
-                maxValueResolver={(row, selectedDates) => selectedDates?.length === 1
-                  ? remainingInventoryMaximum(row.totalInventory ?? 0, row.days.filter(day => day.date === selectedDates[0]))
-                  : row.totalInventory ?? 0}
+                maxValueResolver={(row) => row.totalInventory ?? 0}
                 minValueResolver={() => 0}
                 mode="inventory"
                 remainingInventory

@@ -125,13 +125,22 @@ public sealed partial class AvailabilityServiceWriteTests
     }
 
     [Theory]
-    [InlineData(-1, 1, 1)] [InlineData(4, 1, 1)] [InlineData(2, 4, 1)] [InlineData(2, 0, 1)]
-    public async Task AdjustmentNeverHidesNegativeOversizedOrInconsistentInventory(int requested, int configured, int claims)
+    [InlineData(-1, 1, 1)] [InlineData(4, 1, 1)] [InlineData(2, 4, 4)]
+    public async Task AdjustmentNeverHidesNegativeOversizedOrImpossibleClaims(int requested, int configured, int claims)
     {
         await using var db = Open(); await Seed(db, 3, configured, claims);
         var request = CellRequest(requested);
-        await Assert.ThrowsAsync<ArgumentException>(() => Service(db).PreviewInventoryCellsAsync(1, UserRole.SuperAdmin, 10, request));
-        await Assert.ThrowsAsync<ArgumentException>(() => Service(db).BulkUpdateInventoryCellsAsync(1, UserRole.SuperAdmin, 10, request));
+        if (requested < 0)
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() => Service(db).PreviewInventoryCellsAsync(1, UserRole.SuperAdmin, 10, request));
+            await Assert.ThrowsAsync<ArgumentException>(() => Service(db).BulkUpdateInventoryCellsAsync(1, UserRole.SuperAdmin, 10, request));
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<InventoryDateValidationException>(() => Service(db).PreviewInventoryCellsAsync(1, UserRole.SuperAdmin, 10, request));
+            Assert.Equal(claims > 3 ? "InventoryInconsistentState" : "InventoryRequestedAbovePhysical", error.Code);
+            await Assert.ThrowsAsync<InventoryDateValidationException>(() => Service(db).BulkUpdateInventoryCellsAsync(1, UserRole.SuperAdmin, 10, request));
+        }
         Assert.Equal(configured, (await db.Availabilities.SingleAsync()).AvailableCount); Assert.Empty(db.AuditLogs);
     }
 

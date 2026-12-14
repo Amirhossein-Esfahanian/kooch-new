@@ -62,8 +62,10 @@ public sealed partial class AvailabilityServiceWriteTests
     public async Task NegativeOrOverflowSellableDoesNotMutate(int remaining)
     {
         await using var db = Open(); await Seed(db);
-        var error = await Assert.ThrowsAsync<ArgumentException>(() => Service(db).UpsertInventoryDayAsync(
-            1, UserRole.SuperAdmin, 10, Update(remaining)));
+        var operation = () => Service(db).UpsertInventoryDayAsync(1, UserRole.SuperAdmin, 10, Update(remaining));
+        ArgumentException error = remaining < 0
+            ? await Assert.ThrowsAsync<ArgumentException>(operation)
+            : await Assert.ThrowsAsync<InventoryDateValidationException>(operation);
         Assert.Contains(remaining < 0 ? "منفی" : "بیشتر", error.Message);
         Assert.Equal(1, (await db.Availabilities.SingleAsync()).AvailableCount);
         Assert.Empty(db.AuditLogs);
@@ -75,7 +77,7 @@ public sealed partial class AvailabilityServiceWriteTests
     {
         await using var db = Open(); await Seed(db, configured: 3, claims: 2);
         var service = Service(db);
-        await Assert.ThrowsAsync<ArgumentException>(async () =>
+        var error = await Assert.ThrowsAsync<InventoryDateValidationException>(async () =>
         {
             switch (route)
             {
@@ -86,6 +88,7 @@ public sealed partial class AvailabilityServiceWriteTests
                 default: await service.SetAsync(1, UserRole.SuperAdmin, 20, new() { StartDate = Day, EndDate = Day, AvailableCount = 1, Price = 999 }); break;
             }
         });
+        Assert.Equal("InventoryBelowClaims", error.Code);
         Assert.Equal(3, (await db.Availabilities.SingleAsync()).AvailableCount);
         Assert.Equal(0, (await db.Availabilities.SingleAsync()).Price);
         Assert.Empty(db.AuditLogs);
@@ -153,7 +156,8 @@ public sealed partial class AvailabilityServiceWriteTests
     public async Task InconsistentExistingInventoryIsRejectedWithoutRepair(int configured, int claims)
     {
         await using var db = Open(); await Seed(db, configured: configured, claims: claims);
-        var error = await Assert.ThrowsAsync<ArgumentException>(() => Service(db).UpsertInventoryDayAsync(1, UserRole.SuperAdmin, 10, Update(0)));
+        var error = await Assert.ThrowsAsync<InventoryDateValidationException>(() => Service(db).UpsertInventoryDayAsync(1, UserRole.SuperAdmin, 10, Update(0)));
+        Assert.Equal("InventoryInconsistentState", error.Code);
         Assert.Contains("بررسی دستی", error.Message);
         Assert.Equal(configured, (await db.Availabilities.SingleAsync()).AvailableCount);
         Assert.Empty(db.AuditLogs);
