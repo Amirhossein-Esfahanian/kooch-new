@@ -28,6 +28,7 @@ public sealed class EffectiveAvailabilityNight
     public DateOnly Date { get; init; }
     public int ConfiguredCapacity { get; init; }
     public int ClaimedCapacity { get; init; }
+    public int ReservationCount { get; init; }
     public int RemainingCapacity { get; init; }
     public AvailabilityStatus ConfiguredStatus { get; init; }
     public AvailabilityStatus EffectiveStatus { get; init; }

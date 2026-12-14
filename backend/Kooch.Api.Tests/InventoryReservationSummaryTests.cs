@@ -41,6 +41,7 @@ public sealed class InventoryReservationSummaryTests
         });
         var effective = (await h.EffectiveAvailability.GetRangeAsync([20], h.CheckIn, h.CheckOut))[20];
         Assert.Equal(effective.Nights[h.CheckIn].ClaimedCapacity, result.ClaimedCapacity);
+        Assert.Equal(result.Reservations.Select(row => row.ReservationId).Distinct().Count(), effective.Nights[h.CheckIn].ReservationCount);
         if (mode == InventoryMode.NamedRooms)
             Assert.Equal(new[] { 30, 32 }, effective.ClaimedRoomIds.Order().ToArray());
         Assert.Equal(2, result.ClaimedCapacity);

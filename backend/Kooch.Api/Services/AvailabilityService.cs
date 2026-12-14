@@ -284,6 +284,7 @@ public partial class AvailabilityService(
         ConfiguredCapacity = night.ConfiguredCapacity,
         ConfiguredStatus = night.ConfiguredStatus,
         ClaimedCapacity = night.ClaimedCapacity,
+        ReservationCount = night.ReservationCount,
         IsClosed = night.IsClosed
     };
 

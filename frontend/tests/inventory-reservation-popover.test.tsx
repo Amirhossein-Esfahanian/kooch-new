@@ -30,14 +30,14 @@ function deferred<T>() {
   const promise = new Promise<T>(done => { resolve = done; });
   return { promise, resolve };
 }
-function Harness({ propertyId = 10, claimed = 2, scope = "month", context = "owner" as "owner" | "admin" }) {
+function Harness({ propertyId = 10, claimed = 2, reservationCount = 1, scope = "month", context = "owner" as "owner" | "admin" }) {
   const reservations = useInventoryReservations(propertyId, context, scope, mocks.refresh);
   return <><CalendarRangeGridEditor days={[{ date, label: "۱", weekday: "شنبه" }, { date: "2035-04-02", label: "۲", weekday: "یکشنبه" }]}
     rows={[{ id: 20, label: "اتاق تست" }]} mode="inventory" valueLabel="موجودی باقی‌مانده" getCellValue={() => ({ availableCount: 0 })}
     renderCell={() => <span>موجودی صفر</span>} onApplyRange={vi.fn()}
-    renderCellOverlay={(row, day) => reservations.indicator(Number(row.id), row.label, day, claimed)} />{reservations.overlay}</>;
+    renderCellOverlay={(row, day) => reservations.indicator(Number(row.id), row.label, day, claimed, reservationCount)} />{reservations.overlay}</>;
 }
-const indicators = () => screen.getAllByRole("button", { name: /واحد متعهد؛ رزروهای/ });
+const indicators = () => screen.getAllByRole("button", { name: /رزرو؛ رزروهای/ });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -60,6 +60,7 @@ it("loads only on demand, shows claimed units rather than reservation count, and
   render(<Harness />);
   expect(mocks.summaries).not.toHaveBeenCalled();
   expect(document.querySelector("button button")).toBeNull();
+  expect(indicators()[0].querySelectorAll("[data-reservation-dot]")).toHaveLength(1);
   fireEvent.pointerDown(indicators()[0]); fireEvent.click(indicators()[0]);
   const popup = await screen.findByRole("dialog", { name: /رزروهای اتاق تست/ });
   expect(await within(popup).findByText("مهمان مجاز")).toBeTruthy();
@@ -76,25 +77,39 @@ it("loads only on demand, shows claimed units rather than reservation count, and
 
 it("hides controls for zero claims, inventory-only permissions and another property", () => {
   const view = render(<Harness claimed={0} />);
-  expect(screen.queryByRole("button", { name: /واحد متعهد؛/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /رزرو؛ رزروهای/ })).toBeNull();
   mocks.session.propertyMemberships[0].effectivePermissions.Bookings.view = false;
   view.rerender(<Harness />);
-  expect(screen.queryByRole("button", { name: /واحد متعهد؛/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /رزرو؛ رزروهای/ })).toBeNull();
   mocks.session.propertyMemberships[0].effectivePermissions.Bookings.view = true;
   view.rerender(<Harness propertyId={11} />);
-  expect(screen.queryByRole("button", { name: /واحد متعهد؛/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /رزرو؛ رزروهای/ })).toBeNull();
   expect(mocks.summaries).not.toHaveBeenCalled();
+});
+
+it.each([1, 5, 6, 12])("renders at most five dots and an overflow plus for %i distinct reservations", count => {
+  render(<Harness claimed={count * 2} reservationCount={count} />);
+  const control = indicators()[0];
+  expect(control.querySelectorAll("[data-reservation-dot]")).toHaveLength(Math.min(count, 5));
+  expect(control.textContent).toBe(count > 5 ? "+" : "");
+  expect(control.getAttribute("aria-label")).toContain(`${count.toLocaleString("fa-IR")} رزرو؛`);
+  expect([...control.querySelectorAll("[data-reservation-dot]")].every(dot => dot.classList.contains("bg-primary"))).toBe(true);
+});
+
+it("does not infer distinct reservation count from claimed capacity in an old response", () => {
+  render(<Harness reservationCount={0} claimed={5} />);
+  expect(screen.queryByRole("button", { name: /رزرو؛ رزروهای/ })).toBeNull();
 });
 
 it("honors AdminAssistant platform ceilings and SuperAdmin behavior", () => {
   mocks.session.platformRole = "AdminAssistant";
   const view = render(<Harness context="admin" />);
-  expect(screen.queryByRole("button", { name: /واحد متعهد؛/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /رزرو؛ رزروهای/ })).toBeNull();
   mocks.session.platformPermissions = ["ManageReservations"];
   view.rerender(<Harness context="admin" />); expect(indicators()).toHaveLength(2);
   mocks.session.propertyMemberships[0].effectivePermissions.Bookings.view = false;
   view.rerender(<Harness context="admin" />);
-  expect(screen.queryByRole("button", { name: /واحد متعهد؛/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /رزرو؛ رزروهای/ })).toBeNull();
   mocks.session.platformRole = "SuperAdmin";
   view.rerender(<Harness context="admin" />); expect(indicators()).toHaveLength(2);
 });
@@ -179,7 +194,7 @@ it.each(["inventory", "pricing"])("integrates indicators in the real %s grid wit
   mocks.api.mockImplementation(async (url: string) => {
     const inventoryDate = new URL(url, "http://test").searchParams.get("from") ?? date;
     if (url.includes("/inventory?")) return { propertyId: 10, roomTypes: [{ roomTypeId: 20, name: "اتاق تست", totalInventory: 4, inventoryMode: "TypeBasedInventory",
-      days: [{ date: inventoryDate, claimedCapacity: 2, availableCount: 0, status: "Unavailable" }] }] };
+      days: [{ date: inventoryDate, claimedCapacity: 2, reservationCount: 1, availableCount: 0, status: "Unavailable" }] }] };
     if (url.includes("/pricing?")) return { propertyId: 10, roomTypes: [{ roomTypeId: 20, name: "اتاق تست", days: [] }] };
     if (url.endsWith("/room-types")) return [];
     if (url.endsWith("/properties/10")) return { id: 10, name: "اقامتگاه تست" };
@@ -187,7 +202,7 @@ it.each(["inventory", "pricing"])("integrates indicators in the real %s grid wit
   });
   render(kind === "inventory" ? <OwnerInventoryGrid propertyId={10} /> : <OwnerPricingGrid propertyId={10} initialRoomTypeId={20} />);
   await waitFor(() => expect(mocks.api.mock.calls.some(([url]) => url.includes("/inventory?"))).toBe(true));
-  expect(await screen.findByRole("button", { name: /۲ واحد متعهد؛/ })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: /۱ رزرو؛/ })).toBeTruthy();
   expect(mocks.summaries).not.toHaveBeenCalled();
   expect(mocks.api.mock.calls.filter(([url]) => url.includes("/inventory?")).length).toBe(1);
 });

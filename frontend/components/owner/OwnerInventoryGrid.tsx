@@ -23,7 +23,7 @@ import { KoochAlert } from "@/components/KoochAlert";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
-import { InventoryAdjustmentReview, remainingInventoryMaximum, remainingInventoryRequest, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
+import { InventoryAdjustmentReview, remainingInventoryMaximum, remainingInventoryRequest, requiresBulkCalendarConfirmation, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
 import { useInventoryReservations } from "./useInventoryReservations";
 
 dayjs.extend(jalaliday);
@@ -256,8 +256,7 @@ export function OwnerInventoryGrid({
   }
 
   function shouldConfirmBulkApply(payload: CalendarRangeApplyPayload) {
-    const affectedDays = new Set(payload.items.map((item) => item.date)).size;
-    return affectedDays > 14 || (payload.selectionRangeCount ?? 1) > 3;
+    return requiresBulkCalendarConfirmation(payload);
   }
 
   function resolveBulkConfirmation(confirmed: boolean) {
@@ -296,7 +295,10 @@ export function OwnerInventoryGrid({
           roomTypeId,
           date,
         }));
-    const updated = await adjustment.save(remainingInventoryRequest(items, payload.value, payload.status));
+    const updated = await adjustment.save(remainingInventoryRequest(items, payload.value, payload.status), {
+      confirm: () => confirmBulkApply(payload),
+      protectiveWarning: shouldConfirmBulkApply(payload) ? "این تغییر روی تعداد زیادی روز یا اتاق اعمال می‌شود. آیا مطمئن هستید؟" : undefined,
+    });
     if (!updated) return false;
 
     const updateMap = new Map(
@@ -429,7 +431,6 @@ export function OwnerInventoryGrid({
                 minValueResolver={() => 0}
                 mode="inventory"
                 remainingInventory
-                confirmApplyRange={confirmBulkApply}
                 onApplyRange={applyRange}
                 renderCell={(_row, _date, day, state) => (
                   <div
@@ -439,7 +440,7 @@ export function OwnerInventoryGrid({
                   </div>
                 )}
                 renderCellOverlay={(row, date) => <span className="absolute bottom-0 end-0 z-10" data-calendar-reservation-control>
-                  {reservations.indicator(row.roomTypeId, row.label, date, row.days.find(day => day.date === date)?.claimedCapacity)}
+                  {reservations.indicator(row.roomTypeId, row.label, date, row.days.find(day => day.date === date)?.claimedCapacity, row.days.find(day => day.date === date)?.reservationCount)}
                 </span>}
                 rows={rows}
                 statusOptions={statusOptions}

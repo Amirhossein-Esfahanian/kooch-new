@@ -33,6 +33,7 @@ public class InventoryDayResponse
     public int ConfiguredCapacity { get; set; }
     public AvailabilityStatus ConfiguredStatus { get; set; }
     public int ClaimedCapacity { get; set; }
+    public int ReservationCount { get; set; }
     public int RemainingCapacity => AvailableCount;
     public bool IsClosed { get; set; }
 }

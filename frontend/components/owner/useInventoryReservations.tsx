@@ -13,7 +13,7 @@ import { formatCalendarDate } from "@/lib/date-utils";
 import { toPersianDigits } from "@/lib/persian-digits";
 import { useAnchoredPopover } from "@/lib/use-anchored-popover";
 
-type ActiveCell = { key: string; scope: string; roomTypeId: number; roomName: string; date: string; claimed: number; keyboard: boolean };
+type ActiveCell = { key: string; scope: string; roomTypeId: number; roomName: string; date: string; claimed: number; reservationCount: number; keyboard: boolean };
 
 /** One on-demand layer per management calendar, never one request/detail dialog per cell. */
 export function useInventoryReservations(propertyId: number, context: "admin" | "owner", scopeKey: string,
@@ -70,7 +70,8 @@ export function useInventoryReservations(propertyId: number, context: "admin" | 
         if (cancelled) return;
         setResponse({ key: active.key, data: result });
         // Once per response, not an effect of the refreshed calendar value (which can change again).
-        if (result.claimedCapacity !== active.claimed) Promise.resolve(refresh.current()).catch(() => undefined);
+        if (result.claimedCapacity !== active.claimed || result.reservations.length !== active.reservationCount)
+          Promise.resolve(refresh.current()).catch(() => undefined);
       }).catch(caught => {
         if (!cancelled) setError(caught instanceof Error ? caught.message : "دریافت رزروها ناموفق بود.");
       });
@@ -136,22 +137,25 @@ export function useInventoryReservations(propertyId: number, context: "admin" | 
 
   return {
     canView,
-    indicator(roomTypeId: number, roomName: string, date: string, claimed: number | undefined) {
-      if (!canView || !claimed || claimed <= 0) return null;
+    indicator(roomTypeId: number, roomName: string, date: string, claimed: number | undefined, reservationCount: number | undefined) {
+      // Older responses without the distinct count must not reinterpret claimed units as reservations.
+      if (!canView || !reservationCount || reservationCount <= 0 || !claimed || claimed <= 0) return null;
       const key = `${scope}:${roomTypeId}:${date}`;
       function activate(button: HTMLButtonElement, keyboard: boolean) {
         cancelLeave(); triggerRef.current = button;
         if (keyboard && active?.key === key) panelRef.current?.focus({ preventScroll: true });
-        setActive(current => current?.key === key ? current : { key, scope, roomTypeId, roomName, date, claimed: claimed!, keyboard });
+        setActive(current => current?.key === key ? current : { key, scope, roomTypeId, roomName, date, claimed: claimed!, reservationCount: reservationCount!, keyboard });
       }
       return <KoochButton type="button" size="sm" variant="ghost"
-        className="!min-h-5 !h-5 !gap-0.5 !rounded !px-0.5 !py-0 text-[9px] !text-primary"
-        aria-label={`${toPersianDigits(claimed)} واحد متعهد؛ رزروهای ${roomName} در ${formatCalendarDate(date, "jalali", "")}`}
+        className="!min-h-5 !h-5 !w-8 !max-w-full !flex-wrap !content-center !gap-[3px] !rounded !px-0.5 !py-0 text-[9px] !text-primary"
+        aria-label={`${toPersianDigits(reservationCount)} رزرو؛ رزروهای ${roomName} در ${formatCalendarDate(date, "jalali", "")}`}
         aria-haspopup="dialog" aria-expanded={open && active?.key === key} aria-controls={open && active?.key === key ? popupId : undefined}
         onPointerDown={event => event.stopPropagation()} onPointerEnter={event => { if (event.pointerType === "mouse") activate(event.currentTarget, false); }}
         onPointerLeave={leave} onClick={event => { event.stopPropagation(); activate(event.currentTarget, event.detail === 0); }}
         onKeyDown={event => { if (event.key === "ArrowDown") { event.preventDefault(); event.stopPropagation(); activate(event.currentTarget, true); } }}>
-        <KoochIcon name="capacity" className="!h-3 !w-3" />{toPersianDigits(claimed)}
+        {Array.from({ length: Math.min(reservationCount, 5) }, (_, index) => <span key={index} aria-hidden="true"
+          data-reservation-dot className="h-[6px] w-[6px] shrink-0 rounded-full bg-primary" />)}
+        {reservationCount > 5 && <span aria-hidden="true" className="text-[9px] leading-[6px]">+</span>}
       </KoochButton>;
     },
     overlay: <>{popup && (portalTarget ? createPortal(popup, portalTarget) : popup)}

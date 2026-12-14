@@ -47,6 +47,7 @@ public sealed class EffectiveAvailabilityService(KoochDbContext dbContext) : IEf
         var consumingReservations = await ClaimingReservations(dbContext, ids, checkInDate, checkOutDate, excludedReservationId)
             .Select(reservation => new
             {
+                reservation.Id,
                 reservation.RoomTypeId,
                 reservation.RoomId,
                 reservation.CheckInDate,
@@ -77,6 +78,9 @@ public sealed class EffectiveAvailabilityService(KoochDbContext dbContext) : IEf
                     Date = date,
                     ConfiguredCapacity = configuredCapacity,
                     ClaimedCapacity = claimedCapacity,
+                    ReservationCount = consumingReservations.Where(reservation =>
+                        reservation.RoomTypeId == roomType.Id && reservation.CheckInDate <= date && reservation.CheckOutDate > date)
+                        .Select(reservation => reservation.Id).Distinct().Count(),
                     RemainingCapacity = remainingCapacity,
                     ConfiguredStatus = configuredStatus,
                     EffectiveStatus = configured?.IsClosed == true || remainingCapacity == 0

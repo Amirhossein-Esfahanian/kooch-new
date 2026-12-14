@@ -617,6 +617,8 @@ export interface InventoryDayResponse {
   configuredCapacity: number;
   configuredStatus: AvailabilityStatus;
   claimedCapacity: number;
+  /** Distinct claiming Reservation records; absent only in older cached responses. */
+  reservationCount?: number;
   remainingCapacity: number;
   isClosed: boolean;
 }

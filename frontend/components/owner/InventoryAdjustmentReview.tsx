@@ -7,8 +7,14 @@ import { KoochDialog } from "@/components/KoochDialog";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochAlert } from "@/components/KoochAlert";
 import { KoochTable, KoochTableHeader, KoochTableHead, KoochTableBody, KoochTableRow, KoochTableCell } from "@/components/KoochTable";
+import type { CalendarRangeApplyPayload } from "@/components/CalendarRangeGridEditor";
 
 const number = (value: number) => value.toLocaleString("fa-IR");
+
+/** Existing calendar safeguard, shared without changing its historical thresholds. */
+export function requiresBulkCalendarConfirmation(payload: Pick<CalendarRangeApplyPayload, "items" | "selectionRangeCount">) {
+  return new Set(payload.items.map(item => item.date)).size > 14 || (payload.selectionRangeCount ?? 1) > 3;
+}
 
 /** Display/input bound only; writes always revalidate authoritative claims under server locks. */
 export function remainingInventoryMaximum(physical: number, days: { claimedCapacity: number }[]) {
@@ -31,7 +37,7 @@ export function remainingInventoryRequest(items: InventoryUpdate["items"], value
 }
 
 export function useInventoryAdjustmentReview(propertyId: number) {
-  const [review, setReview] = useState<{ preview: InventoryAdjustmentPreview; stale: boolean } | null>(null);
+  const [review, setReview] = useState<{ preview: InventoryAdjustmentPreview; stale: boolean; protectiveWarning?: string } | null>(null);
   const resolver = useRef<((value: boolean) => void) | null>(null);
   const busy = useRef(false);
   const mounted = useRef(true);
@@ -53,21 +59,24 @@ export function useInventoryAdjustmentReview(propertyId: number) {
     setReview(null);
   }
 
-  async function save(request: InventoryUpdate): Promise<InventoryDayResponse[] | null> {
+  async function save(request: InventoryUpdate, options?: { confirm: () => boolean | Promise<boolean>; protectiveWarning?: string }): Promise<InventoryDayResponse[] | null> {
     if (busy.current) return null;
     busy.current = true;
     const path = `/owner/properties/${propertyId}/inventory/bulk-cells`;
     const post = <T,>(url: string, body: object) => apiRequest<T>(url, { method: "POST", body: JSON.stringify(body) });
     try {
       let preview = await post<InventoryAdjustmentPreview>(`${path}/preview`, request);
+      if (!mounted.current || currentProperty.current !== propertyId) return null;
       let needsReview = preview.hasConflicts;
       let stale = false;
+      // Preview first: a conflict review absorbs the existing protective warning, not a second dialog.
+      if (!needsReview && options && !(await options.confirm())) return null;
       for (;;) {
         if (!mounted.current || currentProperty.current !== propertyId) return null;
         if (needsReview) {
           const confirmed = await new Promise<boolean>(accept => {
             resolver.current = accept;
-            setReview({ preview, stale });
+            setReview({ preview, stale, protectiveWarning: options?.protectiveWarning });
           });
           if (!confirmed) return null;
         }
@@ -94,7 +103,7 @@ export function useInventoryAdjustmentReview(propertyId: number) {
 }
 
 export function InventoryAdjustmentReview({ review, onResolve, roomNames }: {
-  review: { preview: InventoryAdjustmentPreview; stale: boolean } | null;
+  review: { preview: InventoryAdjustmentPreview; stale: boolean; protectiveWarning?: string } | null;
   onResolve: (confirmed: boolean) => void;
   roomNames: ReadonlyMap<number, string>;
 }) {
@@ -105,15 +114,17 @@ export function InventoryAdjustmentReview({ review, onResolve, roomNames }: {
       <KoochButton type="button" onClick={() => onResolve(true)}>اعمال موجودی مجاز</KoochButton></>}>
     {preview && <div className="space-y-3">
       {review.stale && <KoochAlert variant="warning">موجودی تغییر کرده است. پیشنهاد جدید را بررسی و دوباره تأیید کنید.</KoochAlert>}
-      <p className="text-sm text-foreground">موجودی درخواستی: {number(preview.requestedRemainingCapacity)}؛ {number(preview.affectedDateCount)} روز و {number(preview.affectedRoomTypeCount)} نوع اتاق.</p>
+      {review.protectiveWarning && <KoochAlert variant="warning">{review.protectiveWarning}</KoochAlert>}
+      <p className="text-sm text-foreground">موجودی درخواستی: {number(preview.requestedRemainingCapacity)}؛ {number(preview.affectedDateCount)} روز، {number(preview.affectedRoomTypeCount)} نوع اتاق، {number(preview.affectedCellCount)} سلول؛ {number(preview.conflicts.length)} تعارض.</p>
       <p className="text-sm text-muted-foreground">{preview.hasConflicts ? "موجودی مجاز هر تاریخ را بررسی کنید؛ مقدار روزهای دارای تعارض فقط با تأیید شما تعدیل می‌شود." : "تعارضی باقی نمانده است؛ نتیجهٔ جدید را دوباره تأیید کنید."}</p>
-      <KoochTable className="!min-w-0">
+      <p className="text-sm text-muted-foreground">سلول‌های بدون تعارض، موجودی درخواستی اولیه را دریافت می‌کنند.</p>
+      {preview.conflicts.length > 0 && <KoochTable className="!min-w-0">
         <KoochTableHeader><tr><KoochTableHead>اتاق / تاریخ</KoochTableHead><KoochTableHead>مصرف‌شده</KoochTableHead><KoochTableHead>موجودی مجاز</KoochTableHead></tr></KoochTableHeader>
-        <KoochTableBody>{preview.items.map(item => <KoochTableRow key={`${item.roomTypeId}|${item.date}`}>
+        <KoochTableBody>{preview.conflicts.map(item => <KoochTableRow key={`${item.roomTypeId}|${item.date}`}>
           <KoochTableCell>{roomNames.get(item.roomTypeId) ?? number(item.roomTypeId)}<span className="block text-xs text-muted-foreground">{formatCalendarDate(item.date, "jalali", item.date)}</span></KoochTableCell>
           <KoochTableCell>{number(item.claimedCapacity)}</KoochTableCell><KoochTableCell>{number(item.proposedRemainingCapacity)}{item.isAdjusted && <span className="block text-xs text-[var(--theme-warning)]">تعدیل پیشنهادی</span>}</KoochTableCell>
         </KoochTableRow>)}</KoochTableBody>
-      </KoochTable>
+      </KoochTable>}
     </div>}
   </KoochDialog>;
 }

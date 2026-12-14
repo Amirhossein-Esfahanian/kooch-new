@@ -38,7 +38,7 @@ import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { KoochDialog } from "@/components/KoochDialog";
-import { InventoryAdjustmentReview, remainingInventoryMaximum, remainingInventoryRequest, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
+import { InventoryAdjustmentReview, remainingInventoryMaximum, remainingInventoryRequest, requiresBulkCalendarConfirmation, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
 import { useInventoryReservations } from "./useInventoryReservations";
 import {
   KoochTable,
@@ -315,7 +315,8 @@ export function OwnerPricingGrid({
   const reservations = useInventoryReservations(propertyId, context, `${activeMonth}:${initialRoomTypeId ?? "all"}`,
     () => loadInventoryMonth(true).catch((caught: Error) => setInventoryError(caught.message)));
   function reservationIndicator(roomTypeId: number, roomName: string, date: string) {
-    const indicator = reservations.indicator(roomTypeId, roomName, date, inventory?.roomTypes.find(room => room.roomTypeId === roomTypeId)?.days.find(day => day.date === date)?.claimedCapacity);
+    const inventoryDay = inventory?.roomTypes.find(room => room.roomTypeId === roomTypeId)?.days.find(day => day.date === date);
+    const indicator = reservations.indicator(roomTypeId, roomName, date, inventoryDay?.claimedCapacity, inventoryDay?.reservationCount);
     if (!indicator) return null;
     return <span className="absolute bottom-0 end-0 z-10" data-calendar-reservation-control>
       {indicator}
@@ -827,8 +828,7 @@ export function OwnerPricingGrid({
   }
 
   function shouldConfirmCalendarInventory(payload: CalendarRangeApplyPayload) {
-    const affectedDays = new Set(payload.items.map((item) => item.date)).size;
-    return affectedDays > 14 || (payload.selectionRangeCount ?? 1) > 3;
+    return requiresBulkCalendarConfirmation(payload);
   }
 
   function resolveCalendarInventoryConfirmation(confirmed: boolean) {
@@ -886,15 +886,16 @@ export function OwnerPricingGrid({
     calendarInventorySaveLock.current = true;
     setCalendarEditorError("");
     try {
-      const confirmed = await confirmCalendarInventory(inventoryPayload);
-      if (!confirmed) return;
-
       const updated = await adjustment.save(remainingInventoryRequest(
             inventoryPayload.items.map((item) => ({
               roomTypeId: Number(item.rowId),
               date: item.date,
             })),
-            effectiveValue, inventoryPayload.status));
+            effectiveValue, inventoryPayload.status), {
+              confirm: () => confirmCalendarInventory(inventoryPayload),
+              protectiveWarning: shouldConfirmCalendarInventory(inventoryPayload)
+                ? "این تغییر موجودی روی تعداد زیادی روز اعمال می‌شود. آیا مطمئن هستید؟" : undefined,
+            });
       if (!updated) return;
 
       const updateMap = new Map(
@@ -1184,8 +1185,7 @@ export function OwnerPricingGrid({
   }
 
   function shouldReviewBulkApply(payload: CalendarRangeApplyPayload) {
-    const affectedDays = new Set(payload.items.map((item) => item.date)).size;
-    return affectedDays > 14 || (payload.selectionRangeCount ?? 1) > 3;
+    return requiresBulkCalendarConfirmation(payload);
   }
 
   function resolveBulkReviewConfirmation(confirmed: boolean) {

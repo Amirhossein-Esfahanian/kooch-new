@@ -1,12 +1,13 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import dayjs from "dayjs";
 import { OwnerInventoryGrid } from "@/components/owner/OwnerInventoryGrid";
 import { OwnerPricingGrid } from "@/components/owner/OwnerPricingGrid";
 import { CalendarRangeGridEditor } from "@/components/CalendarRangeGridEditor";
-import { InventoryAdjustmentReview, remainingInventoryMaximum, remainingInventoryRequest, useInventoryAdjustmentReview } from "@/components/owner/InventoryAdjustmentReview";
+import { InventoryAdjustmentReview, remainingInventoryMaximum, remainingInventoryRequest, requiresBulkCalendarConfirmation, useInventoryAdjustmentReview } from "@/components/owner/InventoryAdjustmentReview";
 import { ApiRequestError, type InventoryAdjustmentPreview, type InventoryDayResponse } from "@/lib/owner-api";
+import { isOutlierPrice } from "@/components/pricing/PricingWarnings";
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), push: vi.fn() }));
 vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: false, propertyMemberships: [] }) }));
@@ -32,11 +33,11 @@ function preview(conflicts = true, hash = "a".repeat(64)): InventoryAdjustmentPr
     affectedDateCount: 2, affectedCellCount: 2, conflictingDateCount: conflicts ? 1 : 0, conflictingCellCount: conflicts ? 1 : 0 };
 }
 const writes = () => mocks.api.mock.calls.filter(([url]) => url.endsWith("/bulk-cells"));
-function ReviewHarness() {
+function ReviewHarness({ confirm, protectiveWarning }: { confirm?: () => boolean | Promise<boolean>; protectiveWarning?: string } = {}) {
   const update = useInventoryAdjustmentReview(10);
   const [result, setResult] = useState("انتخاب محفوظ");
   return <><button onClick={async () => {
-    const saved = await update.save(remainingInventoryRequest(items, 4));
+    const saved = await update.save(remainingInventoryRequest(items, 4), confirm ? { confirm, protectiveWarning } : undefined);
     if (saved) setResult(`ذخیره ${saved[0].remainingCapacity}`);
   }}>ثبت</button><span>{result}</span><InventoryAdjustmentReview review={update.review} onResolve={update.resolve} roomNames={new Map([[20, "اتاق تست"]])} /></>;
 }
@@ -169,6 +170,74 @@ describe("management remaining inventory", () => {
 });
 
 describe("atomic inventory adjustment review UI", () => {
+  it.each([[19, true], [20, false], [400, false], [401, true]])("preserves suspicious-price boundary %i", (price, expected) => {
+    expect(isOutlierPrice(price, { minimum: 100, maximum: 100 })).toBe(expected);
+    expect(isOutlierPrice(price, { minimum: null, maximum: null })).toBe(false);
+  });
+  it.each([[14, 3, false], [15, 1, true], [1, 4, true], [0, 1, false]])("preserves historical %i day / %i range thresholds", (days, ranges, expected) => {
+    const selection = Array.from({ length: days }, (_, index) => ({ rowId: 20, date: dayjs(date).add(index, "day").format("YYYY-MM-DD") }));
+    expect(requiresBulkCalendarConfirmation({ items: selection, selectionRangeCount: ranges })).toBe(expected);
+    expect(requiresBulkCalendarConfirmation({ items: selection.flatMap(item => [item, { ...item, rowId: 21 }]), selectionRangeCount: ranges })).toBe(expected);
+  });
+
+  it("keeps conflict-free protective confirmation pending before writes and supports cancellation", async () => {
+    let resolve!: (value: boolean) => void;
+    const confirm = vi.fn(() => new Promise<boolean>(accept => { resolve = accept; }));
+    mocks.api.mockResolvedValue(preview(false));
+    render(<ReviewHarness confirm={confirm} protectiveWarning="تغییر بزرگ" />);
+    fireEvent.click(screen.getByText("ثبت"));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText("ثبت"));
+    expect(writes()).toHaveLength(0);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => resolve(false));
+    expect(writes()).toHaveLength(0);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("combines the protective warning and conflict-only review, preserving the complete request and hash", async () => {
+    const confirm = vi.fn().mockResolvedValue(true);
+    const proposal = preview();
+    mocks.api.mockResolvedValueOnce(proposal).mockResolvedValueOnce([day({ remainingCapacity: 3 })]);
+    render(<ReviewHarness confirm={confirm} protectiveWarning="هشدار تغییر گسترده" />);
+    fireEvent.click(screen.getByText("ثبت"));
+    const dialog = await screen.findByRole("dialog", { name: "بررسی تعدیل موجودی" });
+    expect(within(dialog).getByText("هشدار تغییر گسترده")).toBeTruthy();
+    expect(within(dialog).getAllByRole("row")).toHaveLength(2);
+    expect(within(dialog).getByText("سلول‌های بدون تعارض، موجودی درخواستی اولیه را دریافت می‌کنند.")).toBeTruthy();
+    expect(confirm).not.toHaveBeenCalled(); expect(writes()).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: "اعمال موجودی مجاز" }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(JSON.parse(writes()[0][1].body)).toEqual({ ...remainingInventoryRequest(items, 4), confirmAdjustedCapacity: true, adjustmentReviewHash: proposal.reviewHash });
+    expect(proposal.items).toHaveLength(2);
+  });
+
+  it.each([false, true])("keeps large inventory protection in the real calendar (conflicts=%s)", async conflict => {
+    mocks.api.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith("/preview")) return Promise.resolve(preview(conflict));
+      if (init?.method) return Promise.resolve([day()]);
+      const { searchParams } = new URL(url, "http://test");
+      const from = dayjs(searchParams.get("from")!); const to = dayjs(searchParams.get("to")!);
+      return Promise.resolve({ propertyId: 10, roomTypes: [{ roomTypeId: 20, name: "اتاق تست", totalInventory: 4, inventoryMode: "TypeBasedInventory",
+        days: Array.from({ length: to.diff(from, "day") + 1 }, (_, index) => day({ date: from.add(index, "day").format("YYYY-MM-DD"), claimedCapacity: 0 })) }] });
+    });
+    render(<OwnerInventoryGrid propertyId={10} />);
+    await screen.findByRole("button", { name: "اتاق تست" });
+    fireEvent.click(screen.getByRole("button", { name: "ماه بعد" }));
+    await waitFor(() => expect(mocks.api.mock.calls.filter(([url]) => url.includes("/inventory?")).length).toBe(2));
+    await waitFor(() => expect(screen.queryByText("در حال بارگذاری موجودی...")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "اتاق تست" }));
+    fireEvent.click(screen.getByRole("button", { name: "بازکردن پنل ویرایش" }));
+    fireEvent.change(screen.getByLabelText("موجودی باقی‌مانده"), { target: { value: "4" } });
+    fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
+    const dialog = await screen.findByRole(conflict ? "dialog" : "alertdialog", { name: conflict ? "بررسی تعدیل موجودی" : "تغییر گروهی ظرفیت" });
+    expect(document.querySelectorAll('[role="dialog"], [role="alertdialog"]')).toHaveLength(1);
+    expect(within(dialog).getByText("این تغییر روی تعداد زیادی روز یا اتاق اعمال می‌شود. آیا مطمئن هستید؟")).toBeTruthy();
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: "انصراف" }));
+    expect(writes()).toHaveLength(0);
+    expect(document.querySelector('[data-calendar-selected="true"]')).toBeTruthy();
+  });
   it("previews a conflict-free bulk update then sends an ordinary strict write", async () => {
     mocks.api.mockResolvedValueOnce(preview(false)).mockResolvedValueOnce([day({ remainingCapacity: 4 })]);
     render(<ReviewHarness />);

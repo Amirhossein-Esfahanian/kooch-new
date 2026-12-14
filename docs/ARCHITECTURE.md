@@ -219,6 +219,27 @@ Claim mismatch uses server-returned rows/quantities and one background inventory
 
 Verification: 42 distinct focused frontend cases passed (11 new discovery/details cases and 31 existing pricing/inventory cases), zero failed/skipped in final relevant runs. After the final refresh/focus refinements, 37 affected cases were rerun successfully; the five unchanged grid regressions had already passed. Two initial new-test failures were an ambiguous close-button test query, corrected to target the existing dialog close control. TypeScript, git diff --check and the scoped design detector passed. Tests are simulated DOM with mocked APIs, not real-browser layout or live permission enforcement. Desktop/mobile RTL, Light/Dark, hit areas and actual popup clipping/positioning remain browser-unverified. The independent skill reviewer could not run because of usage limits; the final code review was performed in-thread, not presented as visual approval.
 
+### Reservation dots and combined inventory review (6F-17G1)
+
+Management `InventoryDayResponse.reservationCount` is the count of distinct claiming Reservation IDs for the selected type/night, materialized from the same existing `EffectiveAvailabilityService` claim query. It is not derived from `claimedCapacity`, room quantity or BookingSession membership. The existing model currently persists one room unit per Reservation, so these two values often equal each other; their meanings remain separate. Only a projected ID and an in-memory distinct count are added: no per-cell queries, receipt joins, detail loading, schema or write-algorithm changes. Existing management authorization/public response boundaries remain unchanged. The frontend field is optional only for older cached responses; missing counts never fall back to claimed units.
+
+The existing on-demand trigger now draws up to five 6px primary dots at 3px spacing, plus `+` for overflow, within its existing cell action area. One trigger retains hover/touch/keyboard, summaries, role-scoped read-only details, selection and refresh behavior. Summary quantities continue to display claimed units independently. Differences in either claimed units or distinct record count initiate the existing bounded background refresh.
+
+Git investigation compared pre-6F-17C `ebbd7af` with `d78c6e2` and current `7c49112`. No removed/bypassed protective condition was found in 6F-17C: the confirmed regression is consecutive protective and adjustment dialogs, not missing protection. Original safeguards:
+
+| Existing method / component | Original condition retained |
+| --- | --- |
+| OwnerInventoryGrid.shouldConfirmBulkApply | More than 14 distinct dates OR more than 3 selection groups |
+| OwnerPricingGrid.shouldConfirmCalendarInventory / shouldReviewBulkApply | Same strict `>14` / `>3` thresholds |
+| OwnerPricingGrid.confirmPriceApply | Suspicious-price confirmation first, then existing bulk-scope review |
+| PricingWarnings.isOutlierPrice / PricingBulkEditDialog.getOutlierMessages | Below 20% of minimum positive reference price OR above 4 times maximum positive reference price; equality does not trigger |
+| RoomPricingMatrixEditor.isOutlierValue | Standalone fallback below configured minimum / above configured maximum when no parent confirmation handler exists |
+| OwnerPricingGrid.openCopyPricingDialog / confirmCopyPricing | Existing explicit copy confirmation, only with separate foreign pricing enabled |
+
+`requiresBulkCalendarConfirmation` shares only the identical historical scope predicate; pricing validation, reference calculations, warning text and confirmation order remain unchanged. Inventory callers now pass their existing protective callback/warning to `useInventoryAdjustmentReview.save`. A conflict-free preview invokes that callback (which returns immediately for small updates); a conflict preview combines its applicable warning into InventoryAdjustmentReview without invoking a separate protective dialog. Only `preview.conflicts` render as rows, while the full proposal/request and `adjustmentReviewHash` remain unfiltered. No protected write happens before confirmation. Existing busy guards, full selected scope, strict writes, `confirmAdjustedCapacity`, stale HTTP 409 review and backend transactions/locks remain unchanged. Renewed review is still mandatory after a material server proposal change, even if conflicts disappear.
+
+Verification: 23 focused backend cases and 60 distinct focused frontend cases passed; zero final failures. The frontend count includes four strict suspicious-price boundary cases and one existing suspicious-price confirmation regression. A name-filtered run intentionally skipped 32 nonmatching cases (previously covered cases were not needlessly rerun). One initial new test queried the protective dialog as `dialog` rather than its existing `alertdialog` role; the query was corrected and all affected tests passed. API Debug compilation with isolated output, TypeScript, git diff --check and the scoped design detector passed. Existing ImageSharp/compiler warnings remain. Backend fixtures use isolated EF InMemory and frontend tests use simulated DOM/mocked APIs; real-browser RTL, touch, wrapping/hit areas and Light/Dark appearance remain unverified. No application database, service, inventory calculation, locking or transaction logic changed.
+
 ## 8. Financial architecture
 
 ### Historical truth

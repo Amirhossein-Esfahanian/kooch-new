@@ -61,6 +61,7 @@ public sealed class EffectiveAvailabilityServiceTests
             night =>
             {
                 Assert.Equal(expectedClaimedCapacity, night.ClaimedCapacity);
+                Assert.Equal(expectedClaimedCapacity, night.ReservationCount);
                 Assert.Equal(2 - expectedClaimedCapacity, night.RemainingCapacity);
             });
     }
