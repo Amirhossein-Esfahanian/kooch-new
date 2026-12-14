@@ -228,9 +228,6 @@ export function CalendarSelectionEditor({
   availableModes = [mode],
   onModeChange,
   selectedCount,
-  selectedDayCount,
-  selectedRoomLabels = [],
-  selectionRangeCount,
   open,
   onOpenChange,
   saving = false,
@@ -263,15 +260,7 @@ export function CalendarSelectionEditor({
   const writtenPriceValue =
     Number.isSafeInteger(priceValue) && priceValue >= 0 ? priceValue : null;
 
-  const uniqueSelectedRoomLabels = Array.from(
-    new Set(selectedRoomLabels.filter(Boolean)),
-  );
-  const selectionSummary =
-    uniqueSelectedRoomLabels.length === 1
-      ? `${toPersianNumber(selectedDayCount)} روز در اتاق ${uniqueSelectedRoomLabels[0]}`
-      : uniqueSelectedRoomLabels.length > 1
-        ? `${toPersianNumber(selectedDayCount)} روز در ${toPersianNumber(uniqueSelectedRoomLabels.length)} اتاق`
-        : `${toPersianNumber(selectedDayCount)} روز انتخاب شده`;
+  const selectionSummary = `${toPersianNumber(selectedCount)} اتاق/روز انتخاب شده`;
 
   const inventoryPanelTone =
     mode !== "inventory"
@@ -293,7 +282,7 @@ export function CalendarSelectionEditor({
         <div className="fixed bottom-4 left-1/2 z-[80] -translate-x-1/2">
           <div className="flex h-12 items-center gap-3 rounded-full border border-white/40 bg-card/80 py-1 pl-1 pr-4 shadow-lg backdrop-blur-xl">
             <span className="whitespace-nowrap text-sm font-semibold text-foreground">
-              {toPersianNumber(selectedDayCount)} روز انتخاب شده
+              {selectionSummary}
             </span>
 
             <button
