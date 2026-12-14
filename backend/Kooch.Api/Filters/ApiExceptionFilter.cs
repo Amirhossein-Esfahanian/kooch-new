@@ -11,6 +11,12 @@ public class ApiExceptionFilter : IExceptionFilter
 {
     public void OnException(ExceptionContext context)
     {
+        if (context.Exception is InventoryUndoConflictException undo)
+        {
+            context.Result = new ConflictObjectResult(new { message = undo.Message, code = undo.Code, preview = undo.Preview });
+            context.ExceptionHandled = true;
+            return;
+        }
         if (context.Exception is InventoryDateValidationException datedInventory)
         {
             context.Result = new BadRequestObjectResult(new { message = datedInventory.Message,

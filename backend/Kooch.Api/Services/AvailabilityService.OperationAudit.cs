@@ -9,10 +9,10 @@ namespace Kooch.Api.Services;
 public partial class AvailabilityService
 {
     private sealed record InventoryRecordSnapshot(int Id, int AvailableCount, AvailabilityStatus Status,
-        bool IsClosed, int? MinNightsOverride, decimal Price, decimal? OriginalPrice)
+        bool IsClosed, int? MinNightsOverride, decimal Price, decimal? OriginalPrice, byte[]? RowVersion = null)
     {
         internal static InventoryRecordSnapshot From(Availability row) => new(row.Id, row.AvailableCount,
-            row.Status, row.IsClosed, row.MinNightsOverride, row.Price, row.OriginalPrice);
+            row.Status, row.IsClosed, row.MinNightsOverride, row.Price, row.OriginalPrice, row.RowVersion);
     }
 
     private sealed record InventoryClaimSnapshot(int ReservationId, int RoomTypeId, int? RoomId,

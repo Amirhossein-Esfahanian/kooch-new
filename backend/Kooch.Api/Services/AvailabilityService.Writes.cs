@@ -47,7 +47,7 @@ public partial class AvailabilityService
         var existing = await dbContext.Availabilities.Where(row => ids.Contains(row.RoomTypeId) &&
             row.Date >= firstDate && row.Date <= lastDate)
             .Select(row => new { Row = row, Before = new InventoryRecordSnapshot(row.Id, row.AvailableCount,
-                row.Status, row.IsClosed, row.MinNightsOverride, row.Price, row.OriginalPrice) })
+                row.Status, row.IsClosed, row.MinNightsOverride, row.Price, row.OriginalPrice, row.RowVersion) })
             .ToDictionaryAsync(item => (item.Row.RoomTypeId, item.Row.Date), ct);
         var claims = await EffectiveAvailabilityService.ClaimingReservations(dbContext, ids, firstDate, lastDate.AddDays(1))
             .OrderBy(row => row.Id)

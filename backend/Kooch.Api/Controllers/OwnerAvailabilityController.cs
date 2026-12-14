@@ -12,6 +12,22 @@ namespace Kooch.Api.Controllers;
 public class OwnerAvailabilityController(IAvailabilityService availabilityService)
     : AuthenticatedControllerBase
 {
+    [HttpPost("properties/{propertyId:int}/inventory/operations/{operationId:guid}/undo/preview")]
+    public async Task<ActionResult<InventoryUndoPreview>> PreviewUndo(int propertyId, Guid operationId,
+        CancellationToken cancellationToken)
+    {
+        var user = GetCurrentUser();
+        return Ok(await availabilityService.PreviewInventoryUndoAsync(user.UserId, user.Role, propertyId, operationId, cancellationToken));
+    }
+
+    [HttpPost("properties/{propertyId:int}/inventory/operations/{operationId:guid}/undo")]
+    public async Task<ActionResult<InventoryUndoResult>> ApplyUndo(int propertyId, Guid operationId,
+        InventoryUndoRequest request, CancellationToken cancellationToken)
+    {
+        var user = GetCurrentUser();
+        return Ok(await availabilityService.ApplyInventoryUndoAsync(user.UserId, user.Role, propertyId, operationId, request, cancellationToken));
+    }
+
     [HttpGet("properties/{propertyId:int}/inventory")]
     [ProducesResponseType<PropertyInventoryResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PropertyInventoryResponse>> GetPropertyInventory(

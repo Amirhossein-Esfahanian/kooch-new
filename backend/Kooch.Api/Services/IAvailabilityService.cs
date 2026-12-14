@@ -5,6 +5,10 @@ namespace Kooch.Api.Services;
 
 public interface IAvailabilityService
 {
+    Task<InventoryUndoPreview> PreviewInventoryUndoAsync(int userId, UserRole role, int propertyId,
+        Guid operationId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task<InventoryUndoResult> ApplyInventoryUndoAsync(int userId, UserRole role, int propertyId,
+        Guid operationId, InventoryUndoRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     Task<InventoryAdjustmentPreview> PreviewInventoryRangeAsync(int userId, UserRole role, int propertyId,
         BulkInventoryRequest request, CancellationToken cancellationToken = default);
 
