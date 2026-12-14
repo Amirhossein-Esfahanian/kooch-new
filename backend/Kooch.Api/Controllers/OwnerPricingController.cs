@@ -11,6 +11,22 @@ namespace Kooch.Api.Controllers;
 [Route("api/owner/properties/{propertyId:int}/pricing")]
 public class OwnerPricingController(IRoomDailyPriceService pricingService) : AuthenticatedControllerBase
 {
+    [HttpPost("operations/{operationId:guid}/undo/preview")]
+    [ProducesResponseType<PricingUndoPreview>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<PricingUndoPreview>> PreviewUndo(int propertyId, Guid operationId, CancellationToken cancellationToken)
+    {
+        var user = GetCurrentUser();
+        return Ok(await pricingService.PreviewPricingUndoAsync(user.UserId, user.Role, propertyId, operationId, cancellationToken));
+    }
+
+    [HttpPost("operations/{operationId:guid}/undo")]
+    [ProducesResponseType<PricingUndoResult>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<PricingUndoResult>> ApplyUndo(int propertyId, Guid operationId, PricingUndoRequest request, CancellationToken cancellationToken)
+    {
+        var user = GetCurrentUser();
+        return Ok(await pricingService.ApplyPricingUndoAsync(user.UserId, user.Role, propertyId, operationId, request, cancellationToken));
+    }
+
     [HttpGet]
     [ProducesResponseType<PropertyPricingResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PropertyPricingResponse>> Get(
