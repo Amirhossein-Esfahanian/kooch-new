@@ -23,6 +23,7 @@ public class PricingRoomTypeResponse
 
 public class RoomDailyPriceResponse
 {
+    public Guid? PricingOperationId { get; set; }
     public int? Id { get; set; }
     public int RoomTypeId { get; set; }
     public DateOnly Date { get; set; }

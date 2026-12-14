@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kooch.Api.Services;
 
-public class RoomDailyPriceService(
+public partial class RoomDailyPriceService(
     KoochDbContext dbContext,
     IPropertyAccessService propertyAccessService,
     IAuditLogService auditLogService)
@@ -73,47 +73,34 @@ public class RoomDailyPriceService(
         var items = request.Items.DistinctBy(item => (item.RoomTypeId, item.Date)).ToList();
         EnsureNoPastDates(items.Select(item => item.Date));
         var roomTypeIds = items.Select(item => item.RoomTypeId).Distinct().ToArray();
-        var roomNames = await dbContext.RoomTypes.AsNoTracking().Where(roomType =>
-            roomType.PropertyId == propertyId && roomType.IsActive && roomTypeIds.Contains(roomType.Id))
-            .ToDictionaryAsync(roomType => roomType.Id, roomType => roomType.Name, cancellationToken);
-        var validRoomTypeCount = roomNames.Count;
-        if (validRoomTypeCount != roomTypeIds.Length) throw new KeyNotFoundException("یک یا چند نوع اتاق پیدا نشد.");
+        await using var transaction = await InventoryWriteScope.BeginAsync(dbContext, cancellationToken);
+        var roomNames = await LockPricingRoomsAsync(roomTypeIds, propertyId, cancellationToken);
+        var previousAuditIds = await ReadPricingAuditHeadsAsync(propertyId, roomTypeIds, cancellationToken);
 
         var dates = items.Select(item => item.Date).Distinct().ToArray();
-        var existing = await dbContext.RoomDailyPrices
+        var existing = await dbContext.RoomDailyPrices.AsNoTracking()
             .Where(price => roomTypeIds.Contains(price.RoomTypeId) && dates.Contains(price.Date) && price.GuestType == request.GuestType)
             .ToDictionaryAsync(price => (price.RoomTypeId, price.Date), cancellationToken);
         var updated = new List<RoomDailyPrice>();
-        var historyCandidates = new List<PriceHistoryChange>();
+        var snapshots = new List<PricingWriteCell>();
         foreach (var item in items)
         {
             var price = existing.GetValueOrDefault((item.RoomTypeId, item.Date));
-            var oldBasePrice = price?.BasePrice ?? 0;
+            var before = price is null ? null : PricingRecordSnapshot.From(price);
             if (price is null)
             {
                 price = new RoomDailyPrice { RoomTypeId = item.RoomTypeId, Date = item.Date, GuestType = request.GuestType };
                 dbContext.RoomDailyPrices.Add(price);
             }
-            if (oldBasePrice != request.BasePrice)
-            {
-                historyCandidates.Add(new PriceHistoryChange(
-                    item.RoomTypeId,
-                    item.Date,
-                    request.GuestType,
-                    oldBasePrice,
-                    request.BasePrice));
-            }
+            else TrackPricingRecord(price);
             price.GuestType = request.GuestType;
             price.BasePrice = request.BasePrice;
             updated.Add(price);
+            snapshots.Add(new(price.RoomTypeId, price.Date, price.GuestType, before, null));
         }
 
-        var history = BuildHistory(propertyId, userId, historyCandidates).ToList();
-        dbContext.RoomDailyPriceHistory.AddRange(history);
-        auditLogService.RecordPriceChanges(userId, propertyId, history, roomNames);
-
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return updated.OrderBy(price => price.Date).ThenBy(price => price.RoomTypeId).Select(Map).ToList();
+        return await PersistPricingOperationAsync(userId, propertyId, "BulkUpdate", null, snapshots, updated,
+            roomNames, previousAuditIds, transaction, cancellationToken);
     }
 
     public async Task<IReadOnlyList<RoomDailyPriceResponse>> CopyAsync(
@@ -131,11 +118,9 @@ public class RoomDailyPriceService(
         ValidateDateRange(dates.First(), dates.Last());
 
         var roomTypeIds = items.Select(item => item.RoomTypeId).Distinct().ToArray();
-        var roomNames = await dbContext.RoomTypes.AsNoTracking().Where(roomType =>
-            roomType.PropertyId == propertyId && roomType.IsActive && roomTypeIds.Contains(roomType.Id))
-            .ToDictionaryAsync(roomType => roomType.Id, roomType => roomType.Name, cancellationToken);
-        var validRoomTypeCount = roomNames.Count;
-        if (validRoomTypeCount != roomTypeIds.Length) throw new KeyNotFoundException("یک یا چند نوع اتاق پیدا نشد.");
+        await using var transaction = await InventoryWriteScope.BeginAsync(dbContext, cancellationToken);
+        var roomNames = await LockPricingRoomsAsync(roomTypeIds, propertyId, cancellationToken);
+        var previousAuditIds = await ReadPricingAuditHeadsAsync(propertyId, roomTypeIds, cancellationToken);
 
         var sourcePrices = await dbContext.RoomDailyPrices.AsNoTracking()
             .Where(price =>
@@ -144,7 +129,7 @@ public class RoomDailyPriceService(
                 price.GuestType == request.SourceGuestType)
             .ToDictionaryAsync(price => (price.RoomTypeId, price.Date), cancellationToken);
 
-        var destinationPrices = await dbContext.RoomDailyPrices
+        var destinationPrices = await dbContext.RoomDailyPrices.AsNoTracking()
             .Where(price =>
                 roomTypeIds.Contains(price.RoomTypeId) &&
                 dates.Contains(price.Date) &&
@@ -152,14 +137,14 @@ public class RoomDailyPriceService(
             .ToDictionaryAsync(price => (price.RoomTypeId, price.Date), cancellationToken);
 
         var updated = new List<RoomDailyPrice>();
-        var historyCandidates = new List<PriceHistoryChange>();
+        var snapshots = new List<PricingWriteCell>();
 
         foreach (var item in items.OrderBy(item => item.RoomTypeId).ThenBy(item => item.Date))
         {
             if (!sourcePrices.TryGetValue((item.RoomTypeId, item.Date), out var sourcePrice)) continue;
 
             var destinationPrice = destinationPrices.GetValueOrDefault((item.RoomTypeId, item.Date));
-            var oldBasePrice = destinationPrice?.BasePrice ?? 0;
+            var before = destinationPrice is null ? null : PricingRecordSnapshot.From(destinationPrice);
             if (destinationPrice is null)
             {
                 destinationPrice = new RoomDailyPrice
@@ -171,27 +156,17 @@ public class RoomDailyPriceService(
                 dbContext.RoomDailyPrices.Add(destinationPrice);
             }
 
-            if (oldBasePrice != sourcePrice.BasePrice)
-            {
-                historyCandidates.Add(new PriceHistoryChange(
-                    item.RoomTypeId,
-                    item.Date,
-                    request.DestinationGuestType,
-                    oldBasePrice,
-                    sourcePrice.BasePrice));
-            }
+            else TrackPricingRecord(destinationPrice);
 
             destinationPrice.GuestType = request.DestinationGuestType;
             destinationPrice.BasePrice = sourcePrice.BasePrice;
             updated.Add(destinationPrice);
+            snapshots.Add(new(destinationPrice.RoomTypeId, destinationPrice.Date, destinationPrice.GuestType,
+                before, PricingRecordSnapshot.From(sourcePrice)));
         }
 
-        var history = BuildHistory(propertyId, userId, historyCandidates).ToList();
-        dbContext.RoomDailyPriceHistory.AddRange(history);
-        auditLogService.RecordPriceChanges(userId, propertyId, history, roomNames);
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        return updated.OrderBy(price => price.Date).ThenBy(price => price.RoomTypeId).Select(Map).ToList();
+        return await PersistPricingOperationAsync(userId, propertyId, "Copy", request.SourceGuestType, snapshots,
+            updated, roomNames, previousAuditIds, transaction, cancellationToken);
     }
 
     public async Task<IReadOnlyList<RoomDailyPriceHistoryResponse>> GetHistoryAsync(
