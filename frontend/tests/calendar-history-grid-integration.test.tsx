@@ -62,6 +62,10 @@ it("records committed inventory writes using preview cells rather than returned 
   expect(readCalendarOperationHistory({ ...baseScope, calendarType: "inventory" })[0]).toMatchObject({ operationId: inventoryId, affectedRoomDayCount: 2 });
   expect(mocks.inventoryPreview).toHaveBeenCalledWith(10, inventoryId);
   expect(screen.getByRole("region", { name: "تغییرات اخیر تقویم" })).toBeTruthy();
+  expect(screen.queryByText("تقویم ظرفیت اتاق‌ها")).toBeNull();
+  expect(screen.getByRole("button", { name: "بازگردانی تغییر" })).toBeTruthy();
+  const help = screen.getByText("روی یک سلول کلیک کنید و بازه را با دستگیره‌ها تغییر دهید.");
+  expect(screen.getByRole("button", { name: "ثبت آزمایشی" }).compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it("records pricing writes and price copy in the destination guest scope", async () => {

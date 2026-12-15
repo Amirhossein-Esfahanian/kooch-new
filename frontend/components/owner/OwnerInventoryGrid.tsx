@@ -348,19 +348,13 @@ export function OwnerInventoryGrid({
         className="w-full max-w-full min-w-0 overflow-hidden"
         variant="elevated"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-bold text-foreground">
-              تقویم ظرفیت اتاق‌ها
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              روی یک سلول کلیک کنید و بازه را با دستگیره‌ها تغییر دهید.
-            </p>
+        <div className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-[1fr_auto_1fr] lg:items-center" dir="ltr">
+          <div className="min-w-0 lg:col-start-1 lg:row-start-1" dir="rtl">
+            <CalendarRecentChanges history={operations} presentation="inventory" />
           </div>
-
-          <CalendarRecentChanges history={operations} />
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-3 gap-2 lg:col-start-2 lg:row-start-1 lg:justify-self-center" dir="rtl">
             <KoochButton
+              className="w-full sm:w-auto"
               onClick={() => moveMonth(-1)}
               disabled={operations.busy}
               size="sm"
@@ -370,11 +364,12 @@ export function OwnerInventoryGrid({
               ماه قبل
             </KoochButton>
 
-            <strong className="min-w-32 rounded-lg bg-muted px-4 py-2 text-center text-foreground">
+            <strong className="min-w-0 rounded-lg bg-muted px-3 py-2 text-center text-sm text-foreground sm:min-w-32">
               {monthTitle}
             </strong>
 
             <KoochButton
+              className="w-full sm:w-auto"
               onClick={() => moveMonth(1)}
               disabled={operations.busy}
               size="sm"
@@ -439,6 +434,7 @@ export function OwnerInventoryGrid({
             <div className="mt-5 w-full max-w-full min-w-0 overflow-hidden">
               <CalendarRangeGridEditor
                 calendarType="jalali"
+                compactSelectionModeControls
                 cellStateResolver={(_row, _date, day) => cellVariant(day)}
                 days={gridDays}
                 disabledDateResolver={(date) =>
@@ -467,6 +463,9 @@ export function OwnerInventoryGrid({
                 valueLabel="موجودی باقی‌مانده"
               />
             </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              روی یک سلول کلیک کنید و بازه را با دستگیره‌ها تغییر دهید.
+            </p>
           </>
         )}
 

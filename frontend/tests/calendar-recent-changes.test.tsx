@@ -13,9 +13,9 @@ vi.mock("@/lib/owner-api", async original => ({ ...await original<typeof import(
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const scope = { userId: 7, propertyId: 10, calendarType: "inventory" as const };
 let operations: ReturnType<typeof useCalendarOperationHistory>;
-function Harness({ propertyId = 10, calendarType = "inventory" as "inventory" | "pricing" }) {
+function Harness({ propertyId = 10, calendarType = "inventory" as "inventory" | "pricing", presentation = "compact" as "compact" | "inventory" }) {
   operations = useCalendarOperationHistory(propertyId, calendarType, "Iranian", mocks.refresh);
-  return <CalendarRecentChanges history={operations} />;
+  return <CalendarRecentChanges history={operations} presentation={presentation} />;
 }
 function preview(propertyId: number, operationId: string): InventoryUndoPreview {
   return { propertyId, operationId, canUndo: true, reviewHash: "A".repeat(64), conflicts: [],
@@ -52,6 +52,28 @@ it("records authoritative unique cell counts, shows three newest entries and res
   expect(readCalendarOperationHistory(scope).map(item => item.operationId)).toEqual([id(4), id(3), id(2), id(1)]);
   expect(readCalendarOperationHistory(scope)[0].affectedRoomDayCount).toBe(1);
   view.unmount(); render(<Harness />); expect(screen.getAllByRole("listitem")).toHaveLength(3);
+});
+
+it("keeps all inventory entries in a three-row scroll area with primary hold progress and unchanged Undo", async () => {
+  render(<Harness presentation="inventory" />);
+  for (let n = 1; n <= 4; n++) { await record(n); act(() => vi.advanceTimersByTime(1000)); }
+  const list = screen.getByRole("list", { name: "فهرست تغییرات اخیر" });
+  expect(list.className).toContain("max-h-[3.75rem]");
+  expect(list.className).toContain("overflow-y-auto");
+  expect(list.tabIndex).toBe(0);
+  const rows = within(list).getAllByRole("listitem");
+  expect(rows).toHaveLength(4);
+  expect(rows.every(row => row.className.includes("h-5") && row.className.includes("grid-cols-"))).toBe(true);
+  expect(readCalendarOperationHistory(scope).map(item => item.operationId)).toEqual([id(4), id(3), id(2), id(1)]);
+  mocks.preview.mockClear();
+  const button = screen.getByRole("button", { name: "بازگردانی تغییر" });
+  expect(button.style.getPropertyValue("--kooch-hold-progress-color")).toBe("var(--primary)");
+  fireEvent.keyDown(button, { key: "Enter" });
+  act(() => vi.advanceTimersByTime(2999)); expect(mocks.preview).not.toHaveBeenCalled();
+  await act(async () => { vi.advanceTimersByTime(1); });
+  expect(mocks.apply).toHaveBeenCalledTimes(1);
+  expect(mocks.apply.mock.calls[0][1]).toBe(id(4));
+  expect(within(list).getAllByRole("listitem")).toHaveLength(3);
 });
 
 it("binds hold, preview, apply and refresh to one latest operation and blocks concurrent writes/duplicates", async () => {
