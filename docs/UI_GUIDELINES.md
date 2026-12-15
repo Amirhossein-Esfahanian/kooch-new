@@ -9,6 +9,56 @@
 -   Every future date picker change must update the affected sections of `KoochDatePicker.md`.
 -   Wizard forms
 
+## Shared button hold activation (6F-17H3A)
+
+`frontend/components/KoochButton.tsx` remains the shared button. Existing click mode, appearance context, variants (`primary`, `outline`, `utility`, `charcoal`, `ghost`, `destructive`), sizes, forwarded ref, native attributes and `leftIcon`/`rightIcon` defaults are unchanged. Hold mode reuses `frontend/lib/use-hold-activation.ts` and local `KoochButton.module.css`; it is not a second button or a calendar-specific action.
+
+| Prop | Type | Default / contract |
+| --- | --- | --- |
+| `activationMode` | `"click" \| "hold"` | `"click"`; only hold mode gates activation and tracks returned Promises. |
+| `holdDuration` | `number` (milliseconds) | `3000`; non-finite/non-positive values fall back to 3000, never immediate activation. |
+| `progressColor` | CSS color string | Inherits semantic `currentColor`; use a theme variable for overrides. The fill mixes the color with transparency to retain readable foregrounds. |
+| `progressDirection` | `"start-to-end" \| "end-to-start"` | `"start-to-end"`; logical direction, right-to-left in RTL and left-to-right in LTR. |
+| `icon` | `ReactNode` | Optional main decorative icon; existing `leftIcon`/`rightIcon` remain supported. |
+| `holdingIcon` | `ReactNode` | Optional hold-state icon; falls back to `icon`. |
+| `loadingIcon` | `ReactNode` | Optional loading icon; falls back to the existing spinner. |
+| `iconPosition` | `"start" \| "end"` | `"start"`, logical placement of the state icon. |
+| `loadingText` | `ReactNode` | Optional; otherwise retain children while loading. |
+| `loading`, `disabled`, `onClick` | Existing props | Controlled loading still works. In hold mode return the async Promise from `onClick` for automatic pending protection. |
+
+```tsx
+// Existing buttons do not require migration.
+<KoochButton variant="outline" onClick={openDetails}>جزئیات</KoochButton>
+
+// Generic opt-in example; not integrated into a calendar in H3A.
+<KoochButton
+  activationMode="hold"
+  holdDuration={3000}
+  variant="outline"
+  icon={<KoochIcon name="reset" />}
+  holdingIcon={<KoochIcon name="reset" />}
+  iconPosition="start"
+  progressColor="var(--primary)"
+  progressDirection="start-to-end"
+  loadingText="در حال اجرا…"
+  onClick={async () => {
+    try { await existingAction(); }
+    catch { toast.error("عملیات انجام نشد؛ دوباره تلاش کنید."); }
+  }}
+>
+  برای اجرا نگه دارید
+</KoochButton>
+```
+
+- Start with a primary pointer press (mouse, touch or pen), or focused Enter/Space keydown. Repeated keydown and secondary pointers cannot restart the timer. At the threshold the hook invokes one real button click, reusing the existing handler and native form prevention/submit semantics. Ordinary clicks, touch-generated follow-up clicks and keyboard-generated clicks cannot bypass the hold. A completed gesture does not repeat while still held. There is no delayed activation after release, automatic retry or Redo.
+- Early release, pointer exit/cancel, blur/window focus loss, hidden document, disable/loading, configuration change and unmount cancel/reset the active hold. Cancelled holds do not execute later. Pointer release outside the button is also handled. Touch scrolling may cancel the gesture normally; the component does not capture pointers or disable page scrolling.
+- A returned Promise keeps the hold button disabled and `aria-busy` until it fulfills or rejects. A synchronous ref guard prevents reentrant/duplicate execution before a render. Both outcomes reset the UI; the component does not abort an already-started action or retry it. Callers own business errors/toasts and should handle them inside the returned Promise; the component consumes rejection for UI cleanup, not success reporting. A fire-and-forget callback must use controlled `loading` instead. Standard click-mode async behavior is deliberately unchanged.
+- Hold mode reserves one state-icon slot and overlays normal/loading labels in the same intrinsic grid footprint. Visibility, rather than display removal, keeps the maximum label width/height reserved. The progress layer is absolute and does not change hit area, button size or neighboring layout. Existing left/right icon slots remain reserved while loading. For icon-only buttons provide `aria-label`; passed state icons are decorative.
+- A unique described-by hint explains the hold duration in Persian and preserves consumer `aria-describedby`. Existing focus-visible treatment, labels, form attributes and appearance scope survive. Keyboard Tab is not intercepted. This timed gesture is not a security/authorization barrier; consumers must retain normal server validation and provide an appropriate alternative workflow where a timed hold is unsuitable for a user.
+- The fill uses transform-only animation and logical RTL/LTR origin, with semantic foreground/theme colors in both themes. Under reduced motion the continuous fill and default spinner motion are removed; a static holding tint remains and the required duration does not change. Arbitrary custom loading icons remain the caller's reduced-motion responsibility.
+
+Verification: 26 distinct focused cases passed (17 hold cases and nine existing appearance/default/ref/form/portal regressions), zero remaining failures. The first run passed 25 and failed only the new CSS fixture's non-file URL; correcting that file-read path made its targeted rerun pass, with the other 16 hold cases intentionally excluded because they had already passed. TypeScript passed using `npm run typecheck -- --incremental false`; `git diff --check` passed. Tests verify state/timers, mouse/touch PointerEvents, keyboard, async success/failure, cancellation, duplicate prevention, controlled loading, cleanup, native click prevention and actual CSS token/direction/reduced-motion declarations. These are simulated DOM/timer and source-CSS checks, not proof of computed dimensions, physical touch, Light/Dark contrast or real-browser animation/focus appearance. No production consumer or calendar is migrated in this task.
+
 ## Management inventory reservation indicators (6F-17F)
 
 - OwnerInventoryGrid and all OwnerPricingGrid views reuse one on-demand reservation layer per calendar. Since 6F-17G1, indicators show **distinct reservation records**, not claimed units: one 6px primary-colored dot per reservation, with 3px gaps, at most five dots and a small `+` for overflow. Positive claims and authorized property `Bookings.view` are still required. Existing AdminAssistant platform ceilings and SuperAdmin behavior apply. The accessible name states the actual reservation count.

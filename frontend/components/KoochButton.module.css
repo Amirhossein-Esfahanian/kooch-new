@@ -1,0 +1,50 @@
+.hold {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+.progress {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--kooch-hold-progress-color, currentColor) 18%, transparent);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+.hold:dir(rtl) .progress { transform-origin: right center; }
+.hold[data-progress-direction="end-to-start"] .progress { transform-origin: right center; }
+.hold:dir(rtl)[data-progress-direction="end-to-start"] .progress { transform-origin: left center; }
+.hold[data-hold-state="holding"] .progress { animation: fill var(--kooch-hold-duration) linear forwards; }
+.hold[data-hold-state="loading"] .progress { transform: scaleX(1); }
+
+.content {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+}
+
+.icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+.icon > *, .labels > * { grid-area: 1 / 1; }
+.labels { display: inline-grid; align-items: center; }
+.hidden { visibility: hidden; }
+
+@keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .hold[data-hold-state="holding"] .progress { animation: none; transform: scaleX(1); }
+}
