@@ -1,3 +1,5 @@
+import { clearCalendarOperationHistory } from "@/lib/calendar-operation-history";
+
 export const sessionRevokedCode = "session_revoked";
 
 const tokenKey = "kooch_owner_token";
@@ -147,6 +149,7 @@ export function setAuthUser(role: string, fullName?: string) {
 }
 
 export function clearToken() {
+  clearCalendarOperationHistory();
   if (!canUseBrowserStorage()) return;
 
   localStorage.removeItem(tokenKey);

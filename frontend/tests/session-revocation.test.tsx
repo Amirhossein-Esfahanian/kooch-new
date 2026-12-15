@@ -29,7 +29,9 @@ vi.mock("sonner", () => sonner);
 import {
   AuthSessionProvider,
   useAuthSession,
+  type AuthSessionContextValue,
 } from "@/components/auth/AuthSessionProvider";
+import { latestCalendarOperation, recordSuccessfulCalendarOperation, synchronizeCalendarHistoryUser } from "@/lib/calendar-operation-history";
 import {
   apiRequest,
   ApiRequestError,
@@ -95,6 +97,12 @@ function InlineRecoveryProbe({ recover }: { recover: () => void }) {
   return null;
 }
 
+function CalendarHistorySessionProbe({ onSession }: { onSession: (session: AuthSessionContextValue) => void }) {
+  const session = useAuthSession();
+  useEffect(() => onSession(session), [onSession, session]);
+  return <SessionProbe />;
+}
+
 async function renderLoadedProvider(fetchMock: ReturnType<typeof vi.fn>) {
   fetchMock.mockResolvedValueOnce(jsonResponse(authSessionResponse()));
 
@@ -137,6 +145,37 @@ describe("canonical session revocation handling", () => {
     localStorage.setItem(ownerPropertyKey, "42");
     fetchMock = vi.fn();
     global.fetch = fetchMock as unknown as typeof fetch;
+  });
+
+  it("calendar history follows the accepted account identity and survives same-account refresh", async () => {
+    const scope = { userId: 7, propertyId: 42, calendarType: "inventory" as const };
+    const operation = { operationId: "12345678-1234-4321-8000-123456789012", kind: "inventoryUpdate" as const,
+      affectedCells: [{ roomTypeId: 1, date: "2026-12-20" }] };
+    synchronizeCalendarHistoryUser(8); recordSuccessfulCalendarOperation({ ...scope, userId: 8 }, operation);
+    const onSession = vi.fn<(session: AuthSessionContextValue) => void>();
+    fetchMock.mockResolvedValueOnce(jsonResponse(authSessionResponse()));
+    render(<AuthSessionProvider><CalendarHistorySessionProbe onSession={onSession} /></AuthSessionProvider>);
+    await waitFor(() => expect(screen.getByTestId("authenticated").textContent).toBe("yes"));
+    expect(latestCalendarOperation({ ...scope, userId: 8 })).toBeNull();
+    expect(recordSuccessfulCalendarOperation(scope, operation)).toBe(true);
+    fetchMock.mockResolvedValueOnce(jsonResponse(authSessionResponse()));
+    await act(async () => { await onSession.mock.calls.at(-1)![0].refreshSession(); });
+    expect(latestCalendarOperation(scope)?.operationId).toBe(operation.operationId);
+  });
+
+  it("calendar history cannot be recreated by an auth response that arrives after logout", async () => {
+    const onSession = vi.fn<(session: AuthSessionContextValue) => void>();
+    fetchMock.mockResolvedValueOnce(jsonResponse(authSessionResponse()));
+    render(<AuthSessionProvider><CalendarHistorySessionProbe onSession={onSession} /></AuthSessionProvider>);
+    await waitFor(() => expect(screen.getByTestId("authenticated").textContent).toBe("yes"));
+    let respond!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { respond = resolve; }));
+    let pending!: Promise<unknown>;
+    act(() => { pending = onSession.mock.calls.at(-1)![0].refreshSession(); });
+    act(() => onSession.mock.calls.at(-1)![0].clearSession());
+    await act(async () => { respond(jsonResponse(authSessionResponse())); await pending; });
+    expect(sessionStorage.getItem("kooch:calendar-operation-history:v1")).toBeNull();
+    expect(screen.getByTestId("authenticated").textContent).toBe("no");
   });
 
   it("clears revoked credentials but lets an opted-in checkout recover without /login", async () => {

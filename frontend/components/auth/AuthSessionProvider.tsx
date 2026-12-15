@@ -12,6 +12,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { synchronizeCalendarHistoryUser } from "@/lib/calendar-operation-history";
 import {
   apiRequest,
   ApiRequestError,
@@ -242,6 +243,7 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
         );
 
         if (requestId === requestIdRef.current) {
+          synchronizeCalendarHistoryUser(nextSession.user.userId);
           setSession(nextSession);
           setLoading(false);
         }
@@ -287,6 +289,7 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
   );
   useEffect(() => {
     if (!getToken()) {
+      synchronizeCalendarHistoryUser(null);
       setSession(null);
       setLoading(false);
       return;

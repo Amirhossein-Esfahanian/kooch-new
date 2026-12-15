@@ -598,6 +598,7 @@ export interface PropertyCommonAreaInput {
 export type AvailabilityStatus = "Available" | "Unavailable" | "OnRequest";
 
 export interface AvailabilityResponse {
+  inventoryOperationId?: string | null;
   id: number;
   roomTypeId: number;
   date: string;
@@ -609,6 +610,7 @@ export interface AvailabilityResponse {
 }
 
 export interface InventoryDayResponse {
+  inventoryOperationId?: string | null;
   availabilityId: number | null;
   roomTypeId: number;
   date: string;
@@ -634,6 +636,7 @@ export interface InventoryRoomTypeResponse {
 }
 
 export interface PropertyInventoryResponse {
+  inventoryOperationId?: string | null;
   propertyId: number;
   month: string;
   startDate: string;
@@ -719,6 +722,7 @@ export interface RoomPhysicalCapacityPreview {
 export type PricingGuestType = "Iranian" | "Foreign";
 
 export interface RoomDailyPriceResponse {
+  pricingOperationId?: string | null;
   id: number | null;
   roomTypeId: number;
   date: string;
@@ -765,6 +769,76 @@ export interface CopyRoomDailyPriceRequest {
   sourceGuestType: PricingGuestType;
   destinationGuestType: PricingGuestType;
   items: { roomTypeId: number; date: string }[];
+}
+
+export interface InventoryUndoPreview {
+  operationId: string;
+  propertyId: number;
+  canUndo: boolean;
+  cells: {
+    roomTypeId: number;
+    date: string;
+    restoreRecordExists: boolean;
+    configuredCapacity: number | null;
+    status: AvailabilityStatus | null;
+    isClosed: boolean | null;
+  }[];
+  conflicts: { code: string; message: string; roomTypeId: number | null; date: string | null }[];
+  reviewHash: string | null;
+}
+
+export interface PricingUndoPreview {
+  operationId: string;
+  propertyId: number;
+  canUndo: boolean;
+  cells: {
+    roomTypeId: number;
+    date: string;
+    guestType: PricingGuestType;
+    restoreRecordExists: boolean;
+    basePrice: number | null;
+  }[];
+  conflicts: {
+    code: string;
+    message: string;
+    roomTypeId: number | null;
+    date: string | null;
+    guestType: PricingGuestType | null;
+  }[];
+  reviewHash: string | null;
+}
+
+export interface CalendarUndoResult {
+  operationId: string;
+  undoOperationId: string;
+}
+
+export function previewInventoryUndo(propertyId: number, operationId: string, signal?: AbortSignal) {
+  return apiRequest<InventoryUndoPreview>(
+    `/owner/properties/${propertyId}/inventory/operations/${encodeURIComponent(operationId)}/undo/preview`,
+    { method: "POST", signal },
+  );
+}
+
+export function applyInventoryUndo(propertyId: number, operationId: string, reviewHash: string, signal?: AbortSignal) {
+  return apiRequest<CalendarUndoResult>(
+    `/owner/properties/${propertyId}/inventory/operations/${encodeURIComponent(operationId)}/undo`,
+    { method: "POST", body: JSON.stringify({ reviewHash }), signal },
+  );
+}
+
+export function previewPricingUndo(propertyId: number, operationId: string, signal?: AbortSignal) {
+  return apiRequest<PricingUndoPreview>(
+    `/owner/properties/${propertyId}/pricing/operations/${encodeURIComponent(operationId)}/undo/preview`,
+    { method: "POST", signal },
+  );
+}
+
+export function applyPricingUndo(propertyId: number, operationId: string, reviewHash: string, signal?: AbortSignal) {
+  return apiRequest<CalendarUndoResult>(
+    `/owner/properties/${propertyId}/pricing/operations/${encodeURIComponent(operationId)}/undo`,
+    { method: "POST", body: JSON.stringify({ reviewHash }), signal },
+  );
 }
 
 export interface PropertyCompletionResponse {
