@@ -1,0 +1,144 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CalendarRecentChanges } from "@/components/owner/CalendarRecentChanges";
+import { useCalendarOperationHistory } from "@/components/owner/useCalendarOperationHistory";
+import { readCalendarOperationHistory, recordSuccessfulCalendarOperation, synchronizeCalendarHistoryUser } from "@/lib/calendar-operation-history";
+import type { InventoryUndoPreview } from "@/lib/owner-api";
+
+const mocks = vi.hoisted(() => ({ preview: vi.fn(), apply: vi.fn(), pricingPreview: vi.fn(), pricingApply: vi.fn(), refresh: vi.fn(), error: vi.fn() }));
+vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: true, loading: false, user: { userId: 7 } }) }));
+vi.mock("sonner", () => ({ toast: { error: mocks.error } }));
+vi.mock("@/lib/owner-api", async original => ({ ...await original<typeof import("@/lib/owner-api")>(),
+  previewInventoryUndo: mocks.preview, applyInventoryUndo: mocks.apply, previewPricingUndo: mocks.pricingPreview, applyPricingUndo: mocks.pricingApply }));
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const scope = { userId: 7, propertyId: 10, calendarType: "inventory" as const };
+let operations: ReturnType<typeof useCalendarOperationHistory>;
+function Harness({ propertyId = 10, calendarType = "inventory" as "inventory" | "pricing" }) {
+  operations = useCalendarOperationHistory(propertyId, calendarType, "Iranian", mocks.refresh);
+  return <CalendarRecentChanges history={operations} />;
+}
+function preview(propertyId: number, operationId: string): InventoryUndoPreview {
+  return { propertyId, operationId, canUndo: true, reviewHash: "A".repeat(64), conflicts: [],
+    cells: [{ roomTypeId: 20, date: "2035-04-01", restoreRecordExists: true, configuredCapacity: 1, status: "Available", isClosed: false }] };
+}
+async function record(n: number) {
+  await act(async () => {
+    const task = operations.startWrite()!;
+    try { await task.record(id(n), "inventoryUpdate"); } finally { task.finish(); }
+  });
+}
+const hold = () => {
+  const button = screen.getByRole("button", { name: "بازگشت آخرین تغییر" });
+  fireEvent.keyDown(button, { key: "Enter" });
+  act(() => vi.advanceTimersByTime(3000));
+  return button;
+};
+beforeEach(() => {
+  vi.clearAllMocks(); sessionStorage.clear(); synchronizeCalendarHistoryUser(7); vi.useFakeTimers();
+  mocks.preview.mockImplementation(async (property, op) => preview(property, op));
+  mocks.pricingPreview.mockImplementation(async (property, op) => ({ ...preview(property, op),
+    cells: preview(property, op).cells.map(cell => ({ ...cell, guestType: op === id(1) ? "Foreign" : "Iranian" })) }));
+  mocks.apply.mockImplementation(async (_property, op) => ({ operationId: op, undoOperationId: id(99) }));
+  mocks.pricingApply.mockImplementation(async (_property, op) => ({ operationId: op, undoOperationId: id(99) }));
+  mocks.refresh.mockResolvedValue(undefined);
+});
+afterEach(() => vi.useRealTimers());
+
+it("records authoritative unique cell counts, shows three newest entries and restores history on remount", async () => {
+  mocks.preview.mockImplementation(async (property, op) => ({ ...preview(property, op), cells: [...preview(property, op).cells, ...preview(property, op).cells] }));
+  const view = render(<Harness />);
+  for (let n = 1; n <= 4; n++) { await record(n); act(() => vi.advanceTimersByTime(1000)); }
+  const list = screen.getByRole("list"); expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+  expect(readCalendarOperationHistory(scope).map(item => item.operationId)).toEqual([id(4), id(3), id(2), id(1)]);
+  expect(readCalendarOperationHistory(scope)[0].affectedRoomDayCount).toBe(1);
+  view.unmount(); render(<Harness />); expect(screen.getAllByRole("listitem")).toHaveLength(3);
+});
+
+it("binds hold, preview, apply and refresh to one latest operation and blocks concurrent writes/duplicates", async () => {
+  render(<Harness />); await record(1); await record(2); mocks.preview.mockClear();
+  let respond!: (value: InventoryUndoPreview) => void;
+  mocks.preview.mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }));
+  const button = screen.getByRole("button", { name: "بازگشت آخرین تغییر" });
+  fireEvent.keyDown(button, { key: "Enter" }); act(() => vi.advanceTimersByTime(2999)); expect(mocks.preview).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(1));
+  expect(button.hasAttribute("disabled")).toBe(true); expect(screen.getByRole("button", { name: "در حال بازگردانی..." })).toBe(button);
+  expect(operations.startWrite()).toBeNull(); fireEvent.click(button);
+  await act(async () => { respond(preview(10, id(2))); });
+  expect(mocks.preview).toHaveBeenCalledTimes(1); expect(mocks.apply).toHaveBeenCalledTimes(1);
+  expect(mocks.apply).toHaveBeenCalledWith(10, id(2), "A".repeat(64), expect.any(AbortSignal));
+  expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  expect(readCalendarOperationHistory(scope).map(item => item.operationId)).toEqual([id(1)]);
+  await act(async () => { hold(); }); expect(readCalendarOperationHistory(scope)).toEqual([]);
+  expect(mocks.apply.mock.calls[1][1]).toBe(id(1));
+});
+
+it("does not request Undo after early release and does not skip a conflicting latest operation", async () => {
+  render(<Harness />); await record(1); await record(2); mocks.preview.mockClear();
+  const button = screen.getByRole("button"); fireEvent.keyDown(button, { key: "Enter" });
+  act(() => vi.advanceTimersByTime(1000)); fireEvent.keyUp(button, { key: "Enter" });
+  act(() => vi.advanceTimersByTime(3000)); expect(mocks.preview).not.toHaveBeenCalled();
+  mocks.preview.mockResolvedValueOnce({ ...preview(10, id(2)), canUndo: false, reviewHash: null, conflicts: [{ message: "موجودی تغییر کرده است." }] });
+  await act(async () => { hold(); });
+  expect(mocks.error).toHaveBeenCalledWith("موجودی تغییر کرده است."); expect(mocks.apply).not.toHaveBeenCalled();
+  expect(readCalendarOperationHistory(scope)).toHaveLength(2); expect(mocks.preview).toHaveBeenCalledTimes(1);
+});
+
+it.each(["اطلاعات بررسی تغییر کرده است.", "ارتباط برقرار نشد."])("preserves history and never retries an apply failure: %s", async message => {
+  render(<Harness />); await record(1); mocks.preview.mockClear(); mocks.apply.mockRejectedValueOnce(new Error(message));
+  await act(async () => { hold(); });
+  expect(readCalendarOperationHistory(scope)).toHaveLength(1); expect(mocks.error).toHaveBeenCalledWith(message);
+  expect(mocks.preview).toHaveBeenCalledTimes(1); expect(mocks.apply).toHaveBeenCalledTimes(1); expect(mocks.refresh).not.toHaveBeenCalled();
+});
+
+it("aborts old-scope preview and rejects late responses even after returning to the original scope", async () => {
+  const view = render(<Harness />); await record(1);
+  let respond!: (value: InventoryUndoPreview) => void;
+  mocks.preview.mockImplementationOnce(() => new Promise(resolve => { respond = resolve; })); hold();
+  view.rerender(<Harness propertyId={11} />); expect(screen.queryByRole("list")).toBeNull();
+  view.rerender(<Harness propertyId={10} />);
+  await act(async () => { respond(preview(10, id(1))); });
+  expect(mocks.apply).not.toHaveBeenCalled(); expect(mocks.refresh).not.toHaveBeenCalled();
+  expect(readCalendarOperationHistory(scope)).toHaveLength(1);
+});
+
+it("isolates pricing destination history and uses pricing Undo without touching inventory history", async () => {
+  render(<Harness calendarType="pricing" />);
+  await act(async () => { const task = operations.startWrite()!; await task.record(id(1), "pricingCopy", "Foreign"); task.finish(); });
+  expect(screen.queryByRole("list")).toBeNull(); expect(readCalendarOperationHistory({ ...scope, calendarType: "pricing", guestType: "Foreign" })[0].kind).toBe("pricingCopy");
+  await act(async () => { const task = operations.startWrite()!; await task.record(id(2), "pricingUpdate"); task.finish(); });
+  await act(async () => { hold(); });
+  expect(mocks.pricingApply).toHaveBeenCalledWith(10, id(2), "A".repeat(64), expect.any(AbortSignal));
+  expect(mocks.apply).not.toHaveBeenCalled();
+});
+
+it("does not treat failed metadata reads/no-op IDs as failed writes or fabricate counts", async () => {
+  render(<Harness />); mocks.preview.mockRejectedValueOnce(new Error("offline")); await record(1);
+  expect(readCalendarOperationHistory(scope)).toEqual([]); expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining("تغییر ذخیره شد"));
+  mocks.preview.mockClear();
+  await act(async () => { const task = operations.startWrite()!; await task.record(null, "inventoryUpdate"); task.finish(); });
+  expect(mocks.preview).not.toHaveBeenCalled();
+});
+
+it("removes a committed Undo even if the subsequent authoritative refresh fails", async () => {
+  render(<Harness />); await record(1); mocks.refresh.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => { hold(); }); expect(readCalendarOperationHistory(scope)).toEqual([]);
+  expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining("بازگردانی انجام شد"));
+});
+
+it("does not apply when the latest operation changes while its preview is pending", async () => {
+  render(<Harness />); await record(1);
+  let respond!: (value: InventoryUndoPreview) => void;
+  mocks.preview.mockImplementationOnce(() => new Promise(resolve => { respond = resolve; })); hold();
+  recordSuccessfulCalendarOperation(scope, { operationId: id(2), kind: "inventoryUpdate", affectedCells: preview(10, id(2)).cells });
+  await act(async () => { respond(preview(10, id(1))); });
+  expect(mocks.apply).not.toHaveBeenCalled(); expect(readCalendarOperationHistory(scope)).toHaveLength(2);
+});
+
+it("rejects a pricing preview for a different guest type even if its operation and property match", async () => {
+  render(<Harness calendarType="pricing" />);
+  await act(async () => { const task = operations.startWrite()!; await task.record(id(2), "pricingUpdate"); task.finish(); });
+  mocks.pricingPreview.mockResolvedValueOnce({ ...preview(10, id(2)), cells: preview(10, id(2)).cells.map(cell => ({ ...cell, guestType: "Foreign" })) });
+  await act(async () => { hold(); }); expect(mocks.pricingApply).not.toHaveBeenCalled();
+  expect(readCalendarOperationHistory({ ...scope, calendarType: "pricing", guestType: "Iranian" })).toHaveLength(1);
+  expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining("نوع مهمان"));
+});

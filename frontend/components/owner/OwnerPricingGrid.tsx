@@ -42,6 +42,8 @@ import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { KoochDialog } from "@/components/KoochDialog";
 import { InventoryAdjustmentReview, remainingInventoryRequest, requiresBulkCalendarConfirmation, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
 import { useInventoryReservations } from "./useInventoryReservations";
+import { useCalendarOperationHistory } from "./useCalendarOperationHistory";
+import { CalendarRecentChanges } from "./CalendarRecentChanges";
 import {
   KoochTable,
   KoochTableBody,
@@ -311,6 +313,7 @@ export function OwnerPricingGrid({
   });
   const currencyLabel = useSiteCurrencyLabel();
   const [loading, setLoading] = useState(false);
+  const pricingRequest = useRef(0);
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [inventoryError, setInventoryError] = useState("");
   const inventoryRequest = useRef(0);
@@ -388,6 +391,9 @@ export function OwnerPricingGrid({
   >(null);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [bulkSaving, setBulkSaving] = useState(false);
+  const operations = useCalendarOperationHistory(propertyId,
+    usePricingCalendar && calendarEditMode === "inventory" ? "inventory" : "pricing", pricingGuestType,
+    async () => { await Promise.all([loadMonth(), loadInventoryMonth(true)]); });
   const monthStart = useMemo(
     () => jalaliMonthStart(activeMonth),
     [activeMonth],
@@ -507,6 +513,7 @@ export function OwnerPricingGrid({
   useEffect(() => {
     if (!property) return;
     loadMonth().catch((caught: Error) => setError(caught.message));
+    return () => { pricingRequest.current++; };
   }, [activeMonth, pricingGuestType, property, propertyId]);
   useEffect(() => {
     loadInventoryMonth().catch((caught: Error) =>
@@ -572,19 +579,20 @@ export function OwnerPricingGrid({
       .catch(() => undefined);
   }, []);
   async function loadMonth() {
+    const request = ++pricingRequest.current;
     setLoading(true);
     setError("");
     try {
       const from = toIso(monthDays[0]);
       const to = toIso(monthDays[monthDays.length - 1]);
-      setPricing(
-        await apiRequest<PropertyPricingResponse>(
+      const result = await apiRequest<PropertyPricingResponse>(
           `/owner/properties/${propertyId}/pricing?from=${from}&to=${to}&guestType=${pricingGuestType}`,
-        ),
-      );
-      setMessage("");
+        );
+      if (request === pricingRequest.current) { setPricing(result); setMessage(""); }
+    } catch (caught) {
+      if (request === pricingRequest.current) throw caught;
     } finally {
-      setLoading(false);
+      if (request === pricingRequest.current) setLoading(false);
     }
   }
 
@@ -788,6 +796,7 @@ export function OwnerPricingGrid({
   }
 
   function changeCompactCalendarEditMode(nextMode: "pricing" | "inventory") {
+    if (operations.busy) return;
     if (calendarActiveRoomId == null || nextMode === calendarEditMode) return;
 
     if (nextMode === "pricing") {
@@ -833,7 +842,7 @@ export function OwnerPricingGrid({
       const confirmed = await confirmPriceApply(pricePayload);
       if (!confirmed) return;
       if (latestCompactScope.current !== compactScope) return;
-      await applyPrices(pricePayload);
+      if (await applyPrices(pricePayload) === false) return;
       toast.success("قیمت روزهای انتخاب‌شده ذخیره شد.");
       if (latestCompactScope.current === compactScope) clearCalendarSelection(calendarActiveRoomId);
     } catch (caught) {
@@ -878,6 +887,7 @@ export function OwnerPricingGrid({
   }
 
   async function saveCalendarInventory() {
+    if (operations.busy) return;
     if (calendarInventorySaveLock.current) return;
     if (calendarActiveRoomId == null) return;
     const selection = getCalendarSelection(calendarActiveRoomId);
@@ -911,6 +921,8 @@ export function OwnerPricingGrid({
     };
 
     setCalendarInventorySaving(true);
+    const write = operations.startWrite();
+    if (!write) { setCalendarInventorySaving(false); return; }
     calendarInventorySaveLock.current = true;
     setCalendarEditorError("");
     try {
@@ -925,6 +937,8 @@ export function OwnerPricingGrid({
                 ? "این تغییر موجودی روی تعداد زیادی روز اعمال می‌شود. آیا مطمئن هستید؟" : undefined,
             });
       if (!updated) return;
+      await write.record(updated.find(item => item.inventoryOperationId)?.inventoryOperationId, "inventoryUpdate");
+      if (!write.isCurrent()) return;
 
       const updateMap = new Map(
         updated.map((item) => [cellKey(item.roomTypeId, item.date), item]),
@@ -946,16 +960,21 @@ export function OwnerPricingGrid({
       toast.success("موجودی روزهای انتخاب‌شده ذخیره شد.");
       if (latestCompactScope.current === compactScope) clearCalendarSelection(calendarActiveRoomId);
     } catch (caught) {
+      if (!write.isCurrent()) return;
       setCalendarEditorError(
         caught instanceof Error ? formatInventoryError(caught, "jalali") : "ذخیره موجودی انجام نشد.",
       );
     } finally {
       calendarInventorySaveLock.current = false;
+      write.finish();
       setCalendarInventorySaving(false);
     }
   }
 
   async function applyPrices(payload: CalendarRangeApplyPayload) {
+    const write = operations.startWrite();
+    if (!write) return false;
+    try {
     const updated = await apiRequest<RoomDailyPriceResponse[]>(
       `/owner/properties/${propertyId}/pricing/bulk-cells`,
       {
@@ -970,6 +989,8 @@ export function OwnerPricingGrid({
         }),
       },
     );
+    await write.record(updated.find(item => item.pricingOperationId)?.pricingOperationId, "pricingUpdate");
+    if (!write.isCurrent()) return false;
     const updateMap = new Map(
       updated.map((item) => [cellKey(item.roomTypeId, item.date), item]),
     );
@@ -1019,9 +1040,14 @@ export function OwnerPricingGrid({
           ],
     );
     // setMessage("قیمت‌ها با موفقیت ذخیره شدند.");
+    } catch (caught) { if (write.isCurrent()) throw caught; return false; }
+    finally { write.finish(); }
   }
 
   async function handleBulkEditSubmit(payload: PricingBulkEditPayload) {
+    const write = operations.startWrite();
+    if (!write) return;
+    try {
     const dates = getDatesInWeekdays(
       payload.startDate,
       payload.endDate,
@@ -1055,9 +1081,10 @@ export function OwnerPricingGrid({
     setError("");
     setMessage("");
     try {
-      const updatedGroups = await Promise.all(
-        savePayloads.map((savePayload) =>
-          apiRequest<RoomDailyPriceResponse[]>(
+      const updatedGroups: RoomDailyPriceResponse[][] = [];
+      for (const savePayload of savePayloads) {
+        if (!write.isCurrent()) return;
+        const group = await apiRequest<RoomDailyPriceResponse[]>(
             `/owner/properties/${propertyId}/pricing/bulk-cells`,
             {
               method: "POST",
@@ -1070,9 +1097,11 @@ export function OwnerPricingGrid({
                 basePrice: savePayload.basePrice ?? 0,
               }),
             },
-          ),
-        ),
-      );
+          );
+        await write.record(group.find(item => item.pricingOperationId)?.pricingOperationId, "pricingUpdate");
+        updatedGroups.push(group);
+      }
+      if (!write.isCurrent()) return;
       const updated = updatedGroups.flat();
       const updateMap = new Map(
         updated.map((item) => [cellKey(item.roomTypeId, item.date), item]),
@@ -1133,11 +1162,13 @@ export function OwnerPricingGrid({
         caught instanceof Error
           ? caught.message
           : "ذخیره قیمت‌گذاری گروهی انجام نشد.";
+      if (!write.isCurrent()) return;
       setError(saveError);
       toast.error(saveError, { id: "pricing-bulk-edit-error" });
     } finally {
       setBulkSaving(false);
     }
+    } finally { write.finish(); }
   }
 
   async function openHistory() {
@@ -1248,6 +1279,9 @@ export function OwnerPricingGrid({
   }
 
   async function confirmCopyPricing() {
+    const write = operations.startWrite();
+    if (!write) return;
+    try {
     if (!hasSeparateForeignPricing || !copyPayload) return;
     const direction =
       copyPricingDirectionOptions.find(
@@ -1272,6 +1306,8 @@ export function OwnerPricingGrid({
           body: JSON.stringify(request),
         },
       );
+      await write.record(updated.find(item => item.pricingOperationId)?.pricingOperationId, "pricingCopy", direction.destination);
+      if (!write.isCurrent()) return;
       if (direction.destination === pricingGuestType) {
         const updateMap = new Map(
           updated.map((item) => [cellKey(item.roomTypeId, item.date), item]),
@@ -1305,6 +1341,7 @@ export function OwnerPricingGrid({
       setCopyDialogOpen(false);
       setCopyPayload(null);
     } catch (caught) {
+      if (!write.isCurrent()) return;
       setCopyError(
         caught instanceof Error ? caught.message : "کپی قیمت‌ها انجام نشد.",
       );
@@ -1316,6 +1353,7 @@ export function OwnerPricingGrid({
     } finally {
       setCopyLoading(false);
     }
+    } finally { write.finish(); }
   }
 
   const monthTitle = monthStart.locale("fa").format("MMMM YYYY");
@@ -1422,7 +1460,7 @@ export function OwnerPricingGrid({
         dir="ltr"
       >
         <div
-          className="flex flex-wrap items-center gap-2 lg:col-start-3 lg:row-start-1 lg:justify-self-end"
+          className="flex min-w-0 flex-wrap items-center gap-2 lg:col-start-3 lg:row-start-1 lg:flex-nowrap lg:justify-self-end"
           dir="rtl"
         >
           <div
@@ -1432,6 +1470,7 @@ export function OwnerPricingGrid({
           >
             <button
               aria-label="نمایش پیش‌فرض"
+              disabled={operations.busy}
               aria-pressed={viewMode === "default"}
               className={`grid size-9 place-items-center rounded-lg transition-colors duration-150 ease-out ${
                 viewMode === "default"
@@ -1464,6 +1503,7 @@ export function OwnerPricingGrid({
             </button>
             <button
               aria-label="نمایش جدول"
+              disabled={operations.busy}
               aria-pressed={viewMode === "table"}
               className={`grid size-9 place-items-center rounded-lg transition-colors duration-150 ease-out ${
                 viewMode === "table"
@@ -1496,6 +1536,7 @@ export function OwnerPricingGrid({
             </button>
             <button
               aria-label="نمایش تقویم"
+              disabled={operations.busy}
               aria-pressed={viewMode === "calendar"}
               className={`grid size-9 place-items-center rounded-lg transition-colors duration-150 ease-out ${
                 viewMode === "calendar"
@@ -1527,6 +1568,7 @@ export function OwnerPricingGrid({
               />
             </button>
           </div>
+          <CalendarRecentChanges history={operations} />
         </div>
 
         <div
@@ -1538,6 +1580,7 @@ export function OwnerPricingGrid({
             onClick={() =>
               setActiveMonth(monthStart.subtract(1, "month").format("YYYY-MM"))
             }
+            disabled={operations.busy}
             size="sm"
             type="button"
             variant="outline"
@@ -1554,6 +1597,7 @@ export function OwnerPricingGrid({
             onClick={() =>
               setActiveMonth(monthStart.add(1, "month").format("YYYY-MM"))
             }
+            disabled={operations.busy}
             size="sm"
             type="button"
             variant="outline"
@@ -1568,7 +1612,7 @@ export function OwnerPricingGrid({
         >
           <KoochButton
             className="w-full sm:w-auto"
-            disabled={!hasRooms}
+            disabled={!hasRooms || operations.busy}
             onClick={() => setBulkEditOpen(true)}
             size="sm"
             type="button"
@@ -1596,6 +1640,7 @@ export function OwnerPricingGrid({
           <div className="inline-flex rounded-xl border border-border bg-card p-1 shadow-sm">
             {pricingGuestTabs.map((tab) => (
               <button
+                disabled={operations.busy}
                 className={`rounded-lg px-5 py-2 text-sm font-bold transition ${
                   activeGuestType === tab.value
                     ? "bg-primary text-primary-foreground shadow-sm"
@@ -1868,9 +1913,9 @@ export function OwnerPricingGrid({
           pricingCurrencyLabel={currencyLabel}
           quickPricePresets={quickPricePresets}
           saving={
-            calendarEditMode === "pricing"
+            operations.undoing || (calendarEditMode === "pricing"
               ? calendarPriceSaving
-              : calendarInventorySaving
+              : calendarInventorySaving)
           }
           selectedCount={
             getCalendarSelection(calendarActiveRoomId).dates.length

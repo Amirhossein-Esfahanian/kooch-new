@@ -27,6 +27,8 @@ import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { InventoryAdjustmentReview, remainingInventoryRequest, requiresBulkCalendarConfirmation, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
 import { useInventoryReservations } from "./useInventoryReservations";
+import { useCalendarOperationHistory } from "./useCalendarOperationHistory";
+import { CalendarRecentChanges } from "./CalendarRecentChanges";
 
 dayjs.extend(jalaliday);
 
@@ -131,6 +133,7 @@ export function OwnerInventoryGrid({
     null,
   );
   const inventoryRequest = useRef(0);
+  const operations = useCalendarOperationHistory(propertyId, "inventory", "Iranian", () => loadMonth(true));
   const reservations = useInventoryReservations(propertyId, context, activeMonth,
     () => loadMonth(true).catch((caught: Error) => setError(caught.message)));
 
@@ -284,6 +287,9 @@ export function OwnerInventoryGrid({
   }
 
   async function applyRange(payload: CalendarRangeApplyPayload) {
+    const write = operations.startWrite();
+    if (!write) return false;
+    try {
     setError("");
     const roomTypeId = Number(payload.rowId);
     const row = rows.find((item) => item.roomTypeId === roomTypeId);
@@ -308,6 +314,8 @@ export function OwnerInventoryGrid({
       protectiveWarning: shouldConfirmBulkApply(payload) ? "این تغییر روی تعداد زیادی روز یا اتاق اعمال می‌شود. آیا مطمئن هستید؟" : undefined,
     });
     if (!updated) return false;
+    await write.record(updated.find(item => item.inventoryOperationId)?.inventoryOperationId, "inventoryUpdate");
+    if (!write.isCurrent()) return false;
 
     const updateMap = new Map(
       updated.map((item) => [cellKey(item.roomTypeId, item.date), item]),
@@ -325,6 +333,8 @@ export function OwnerInventoryGrid({
           })),
         },
     );
+    } catch (caught) { if (write.isCurrent()) throw caught; return false; }
+    finally { write.finish(); }
   }
 
   const monthTitle = toPersianDigits(
@@ -348,9 +358,11 @@ export function OwnerInventoryGrid({
             </p>
           </div>
 
+          <CalendarRecentChanges history={operations} />
           <div className="flex flex-wrap items-center gap-2">
             <KoochButton
               onClick={() => moveMonth(-1)}
+              disabled={operations.busy}
               size="sm"
               type="button"
               variant="outline"
@@ -364,6 +376,7 @@ export function OwnerInventoryGrid({
 
             <KoochButton
               onClick={() => moveMonth(1)}
+              disabled={operations.busy}
               size="sm"
               type="button"
               variant="outline"
