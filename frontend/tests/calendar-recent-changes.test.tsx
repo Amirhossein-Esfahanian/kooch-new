@@ -47,6 +47,29 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+it.each(["inventory", "pricing"] as const)("uses the shared RTL Undo icon without changing the %s hold button", async calendarType => {
+  render(<Harness calendarType={calendarType} presentation="inventory" />);
+  await act(async () => {
+    const task = operations.startWrite()!;
+    try { await task.record(id(2), calendarType === "inventory" ? "inventoryUpdate" : "pricingUpdate"); }
+    finally { task.finish(); }
+  });
+  const button = screen.getByRole("button", { name: "بازگردانی" });
+  const icon = button.querySelector<HTMLElement>('[style*="mask"]')!;
+  expect(icon.style.mask).toContain("/svgs/arrow-u-turn-up-left.svg");
+  expect(icon.className).toContain("mirrorInRtl");
+  expect(icon.style.getPropertyValue("--kooch-icon-size")).toBe("1.5rem");
+  expect(icon.getAttribute("aria-hidden")).toBe("true");
+  expect(button.className).toContain("w-fit min-w-0");
+  expect(button.style.getPropertyValue("--kooch-hold-progress-color")).toBe("var(--primary)");
+  mocks.preview.mockClear(); mocks.pricingPreview.mockClear();
+  fireEvent.keyDown(button, { key: "Enter" });
+  act(() => vi.advanceTimersByTime(2999));
+  expect(mocks.preview).not.toHaveBeenCalled();
+  expect(mocks.pricingPreview).not.toHaveBeenCalled();
+  fireEvent.keyUp(button, { key: "Enter" });
+});
+
 it("keeps panel motion local, reversible, semantic and reduced-motion aware", () => {
   const css = readFileSync("components/owner/InventoryRecentChangesPanel.module.css", "utf8");
   expect(css).toContain("clip-path: inset(0 100% 0 0)");

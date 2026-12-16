@@ -51,7 +51,7 @@ export function CalendarRecentChanges({ history, context, presentation = "compac
   const undo = <KoochButton key={history.items[0].operationId} activationMode="hold" holdDuration={3000} size="sm" variant="outline"
       className={structured ? "w-fit min-w-0 shrink-0 px-2" : undefined}
       progressColor={structured ? "var(--primary)" : undefined}
-      icon={<KoochIcon name="reset" />} loading={history.undoing} disabled={history.busy && !history.undoing}
+      icon={<KoochIcon name="undo" />} loading={history.undoing} disabled={history.busy && !history.undoing}
       loadingText={structured && !history.undoing ? undefined : "در حال بازگردانی..."} onClick={() => history.undo(history.items[0].operationId)}>
       {structured ? "بازگردانی" : "بازگشت آخرین تغییر"}
     </KoochButton>;
