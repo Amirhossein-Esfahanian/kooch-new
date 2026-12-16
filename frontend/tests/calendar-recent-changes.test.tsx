@@ -65,12 +65,12 @@ it("slides inventory history with one morphing trigger, safe hidden controls and
   const trigger = screen.getByRole("button", { name: "تغییرات اخیر" });
   const panel = document.getElementById(trigger.getAttribute("aria-controls")!)!;
   expect(panel.hasAttribute("inert")).toBe(true);
-  expect(screen.queryByRole("button", { name: "بازگردانی تغییر" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "بازگردانی" })).toBeNull();
   fireEvent.click(trigger);
   expect(trigger.getAttribute("aria-expanded")).toBe("true");
   expect(trigger.parentElement?.getAttribute("data-open")).toBe("true");
   expect(screen.getByRole("button", { name: "بستن تغییرات اخیر" })).toBe(trigger);
-  expect(screen.getByRole("button", { name: "بازگردانی تغییر" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "بازگردانی" })).toBeTruthy();
   expect(panel.hasAttribute("inert")).toBe(false);
   fireEvent.pointerDown(panel);
   expect(trigger.getAttribute("aria-expanded")).toBe("true");
@@ -106,7 +106,11 @@ it("keeps all inventory entries in a three-row scroll area with primary hold pro
   expect(rows.every(row => row.className.includes("h-5") && row.className.includes("grid-cols-"))).toBe(true);
   expect(readCalendarOperationHistory(scope).map(item => item.operationId)).toEqual([id(4), id(3), id(2), id(1)]);
   mocks.preview.mockClear();
-  const button = screen.getByRole("button", { name: "بازگردانی تغییر" });
+  const button = screen.getByRole("button", { name: "بازگردانی" });
+  expect(list.querySelector("time")).toBeNull();
+  expect(readCalendarOperationHistory(scope)[0].recordedAt).toBeTruthy();
+  expect(screen.getByText("هر بازگردانی آخرین تغییر را برمی‌گرداند.")).toBeTruthy();
+  expect(button.nextElementSibling?.contains(list)).toBe(true);
   expect(button.style.getPropertyValue("--kooch-hold-progress-color")).toBe("var(--primary)");
   fireEvent.keyDown(button, { key: "Enter" });
   act(() => vi.advanceTimersByTime(2999)); expect(mocks.preview).not.toHaveBeenCalled();

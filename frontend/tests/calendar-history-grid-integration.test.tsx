@@ -79,7 +79,7 @@ it("records committed inventory writes using preview cells rather than returned 
   fireEvent.click(screen.getByRole("button", { name: "تغییرات اخیر" }));
   expect(screen.getByRole("region", { name: "تغییرات اخیر تقویم" })).toBeTruthy();
   expect(screen.queryByText("تقویم ظرفیت اتاق‌ها")).toBeNull();
-  expect(screen.getByRole("button", { name: "بازگردانی تغییر" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "بازگردانی" })).toBeTruthy();
   const help = screen.getByText("روی یک سلول کلیک کنید و بازه را با دستگیره‌ها تغییر دهید.");
   expect(screen.getByRole("button", { name: "ثبت آزمایشی" }).compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

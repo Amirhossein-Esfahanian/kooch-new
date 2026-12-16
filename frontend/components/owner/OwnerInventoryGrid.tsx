@@ -25,6 +25,7 @@ import { KoochAlert } from "@/components/KoochAlert";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
+import { KoochCheckbox } from "@/components/KoochFormControls";
 import { InventoryAdjustmentReview, remainingInventoryRequest, requiresBulkCalendarConfirmation, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
 import { useInventoryReservations } from "./useInventoryReservations";
 import { useCalendarOperationHistory } from "./useCalendarOperationHistory";
@@ -353,22 +354,22 @@ export function OwnerInventoryGrid({
           <div className="min-w-0 lg:col-start-1 lg:row-start-1" data-inventory-history-slot>
             <InventoryRecentChangesPanel key={propertyId} history={operations} />
           </div>
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 lg:col-start-3 lg:row-start-1" dir="rtl">
-            <div role="group" aria-label="نوع نمایش موجودی" className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted p-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 lg:col-start-3 lg:row-start-1 lg:flex-nowrap lg:justify-self-end" dir="rtl">
+            <div role="group" aria-label="نوع نمایش موجودی" className="inline-flex rounded-lg border border-border bg-muted p-1">
               {[
                 { label: "نمایش پیش‌فرض", asset: "default.svg", active: true },
                 { label: "نمایش جدول", asset: "table-2.svg", active: false },
                 { label: "نمایش تقویم", asset: "calendar-2.svg", active: false },
               ].map(option => <KoochButton key={option.label} type="button" size="sm" variant={option.active ? "primary" : "ghost"}
+                className="size-9 shrink-0 p-0"
                 disabled={!option.active} aria-pressed={option.active} aria-label={option.label}
                 title={option.active ? option.label : `${option.label} برای موجودی در دسترس نیست`}>
                 <span aria-hidden="true" className="size-5 bg-current" style={{ mask: `url(/svgs/${option.asset}) center / contain no-repeat`, WebkitMask: `url(/svgs/${option.asset}) center / contain no-repeat` }} />
               </KoochButton>)}
             </div>
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <input type="checkbox" checked={showReservations} onChange={event => setShowReservations(event.target.checked)} />
-              نمایش رزروها
-            </label>
+            <KoochCheckbox label="نمایش رزروها" checked={showReservations}
+              labelClassName="whitespace-nowrap text-xs text-muted-foreground"
+              onChange={event => setShowReservations(event.target.checked)} />
           </div>
           <div className="grid grid-cols-3 gap-2 lg:col-start-2 lg:row-start-1 lg:justify-self-center" dir="rtl">
             <KoochButton
