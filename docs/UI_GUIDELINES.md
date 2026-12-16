@@ -59,6 +59,29 @@
 
 Verification: 26 distinct focused cases passed (17 hold cases and nine existing appearance/default/ref/form/portal regressions), zero remaining failures. The first run passed 25 and failed only the new CSS fixture's non-file URL; correcting that file-read path made its targeted rerun pass, with the other 16 hold cases intentionally excluded because they had already passed. TypeScript passed using `npm run typecheck -- --incremental false`; `git diff --check` passed. Tests verify state/timers, mouse/touch PointerEvents, keyboard, async success/failure, cancellation, duplicate prevention, controlled loading, cleanup, native click prevention and actual CSS token/direction/reduced-motion declarations. These are simulated DOM/timer and source-CSS checks, not proof of computed dimensions, physical touch, Light/Dark contrast or real-browser animation/focus appearance. No production consumer or calendar is migrated in this task.
 
+## Shared SVG icons (6F-18A)
+
+`frontend/components/KoochSvgIcon.tsx` is the shared mask renderer. `KoochIcon.tsx` delegates to it and retains the existing semantic name-to-asset registry. Static paths and approved SVG geometry are unchanged; uploaded facility assets, sanitization, WeatherIcon and logos are separate concerns. No local-icon migration is implied.
+
+| Prop | Contract |
+| --- | --- |
+| `name` / `src` | `KoochIcon` requires an existing `KoochIconName`; `KoochSvgIcon` requires an asset URL. |
+| `size` | Shared `KoochSvgIconSize`: `xs` 0.75rem, `sm` 1rem, `md` 1.25rem, `lg` 1.5rem, `xl` 2rem (12/16/20/24/32px at the default root size). Defaults remain `lg` for KoochIcon, `sm` for KoochSvgIcon. |
+| `className`, `style` | Native styling is preserved. Prefer `size` for new callers; existing `h-*`, `w-*`, `size-*`, responsive, arbitrary and important utilities override the zero-specificity CSS default on their respective axes. Inline width/height remain authoritative. Do not mix conflicting consumer size utilities. |
+| `mirrorInRtl` | Optional, default `false`. Opt in only for directional geometry. CSS `:dir(rtl)` follows inherited direction and respects nested LTR regions; independent `scale` preserves caller transforms. No asset is automatically mirrored by name. |
+| `aria-label`, `aria-labelledby` | A nonempty accessible name automatically exposes `role="img"`. Without either name, the icon is decorative (`aria-hidden=true`). `title` alone remains a tooltip, not an accessible name. Explicit native `role`/`aria-hidden` overrides are preserved; callers remain responsible for a meaningful name on explicitly exposed icons. |
+| Other span attributes | Native HTML/ARIA attributes are forwarded by both APIs. The renderer is not an interactive control. |
+
+```tsx
+<KoochIcon name="edit" size="sm" /> // Decorative inside a labeled action
+<KoochIcon name="logout" size="md" mirrorInRtl aria-label="خروج" />
+<KoochSvgIcon src="/svgs/calendar-2.svg" size="lg" className="text-primary" />
+```
+
+Both APIs use a single empty span, `bg-current` and CSS/WebKit masks: foreground color inherits semantic Light/Dark text colors, with existing inline background overrides preserved. Original SVG alpha remains part of the mask; this is intentionally monochrome, not a full-color SVG renderer. Defaults use `KoochSvgIcon.module.css` with `--kooch-icon-size`; there are no competing default Tailwind height/width classes. Opt-in mirroring requires browser support for `:dir()` and independent CSS `scale` (modern supported browsers).
+
+Verification: 32 focused tests passed across `shared-icons.test.tsx`, `amenity-selection-card.test.tsx` and `kooch-button-admin-appearance.test.tsx`, with zero failures or skips. Simulated-DOM and CSS-rule checks cover both APIs, default/explicit/legacy sizes, registry paths, masks/color overrides, decorative/labeled semantics and opt-in direction rules. These do not establish actual browser dimensions, computed Light/Dark colors, nested-direction rendering or screen-reader behavior; real-browser checks remain required.
+
 ## Calendar recent changes and Undo (6F-17H3B)
 
 - Owner inventory and all owner/admin pricing calendar views reuse `CalendarRecentChanges` in their existing header whitespace adjacent to month navigation. There is no new card, history page or toolbar row. Up to three newest entries use compact Persian time/type/room-day summaries; long rows truncate instead of expanding the header. Existing header grid, calendar dimensions and semantic Light/Dark styles remain in place. Browser viewport verification is still required, especially on narrow/mobile layouts.

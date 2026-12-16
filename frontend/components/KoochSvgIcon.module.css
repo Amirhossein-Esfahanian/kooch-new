@@ -1,0 +1,12 @@
+/* Zero specificity lets existing size/h/w utilities override defaults,
+   independently on each axis and regardless of stylesheet load order. */
+:where(.icon) {
+  width: var(--kooch-icon-size);
+  height: var(--kooch-icon-size);
+}
+
+/* :dir follows the nearest inherited direction, including nested LTR regions.
+   Independent scale preserves consumer transforms. No animation is introduced. */
+.mirrorInRtl:dir(rtl) {
+  scale: -1 1;
+}

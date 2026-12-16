@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { KoochSvgIcon, type KoochSvgIconProps } from "./KoochSvgIcon";
 
 const koochIcons = {
   calendar: "/svgs/calendar-2.svg",
@@ -33,53 +33,14 @@ const koochIcons = {
 
 export type KoochIconName = keyof typeof koochIcons;
 
-export type KoochIconProps = {
+export type KoochIconProps = Omit<KoochSvgIconProps, "src"> & {
   name: KoochIconName;
-  className?: string;
-  title?: string;
-  "aria-label"?: string;
-  style?: CSSProperties;
 };
 
 export function KoochIcon({
   name,
-  className = "",
-  title,
-  "aria-label": ariaLabel,
-  style,
+  size = "lg",
+  ...props
 }: KoochIconProps) {
-  const iconPath = koochIcons[name];
-  const isSvgPath = iconPath?.startsWith("/");
-
-  const baseClass = "inline-block h-6 w-6 shrink-0 bg-current";
-
-  if (!isSvgPath) {
-    return (
-      <span
-        className={[baseClass, className].filter(Boolean).join(" ")}
-        style={style}
-        title={title}
-        aria-hidden={ariaLabel ? undefined : true}
-        role={ariaLabel ? "img" : undefined}
-        aria-label={ariaLabel}
-      >
-        {iconPath}
-      </span>
-    );
-  }
-
-  return (
-    <span
-      className={[baseClass, className].filter(Boolean).join(" ")}
-      style={{
-        WebkitMask: `url(${iconPath}) center / contain no-repeat`,
-        mask: `url(${iconPath}) center / contain no-repeat`,
-        ...style,
-      }}
-      title={title}
-      aria-hidden={ariaLabel ? undefined : true}
-      role={ariaLabel ? "img" : undefined}
-      aria-label={ariaLabel}
-    />
-  );
+  return <KoochSvgIcon {...props} src={koochIcons[name]} size={size} />;
 }
