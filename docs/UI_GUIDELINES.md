@@ -59,92 +59,17 @@
 
 Verification: 26 distinct focused cases passed (17 hold cases and nine existing appearance/default/ref/form/portal regressions), zero remaining failures. The first run passed 25 and failed only the new CSS fixture's non-file URL; correcting that file-read path made its targeted rerun pass, with the other 16 hold cases intentionally excluded because they had already passed. TypeScript passed using `npm run typecheck -- --incremental false`; `git diff --check` passed. Tests verify state/timers, mouse/touch PointerEvents, keyboard, async success/failure, cancellation, duplicate prevention, controlled loading, cleanup, native click prevention and actual CSS token/direction/reduced-motion declarations. These are simulated DOM/timer and source-CSS checks, not proof of computed dimensions, physical touch, Light/Dark contrast or real-browser animation/focus appearance. No production consumer or calendar is migrated in this task.
 
-## Shared SVG icons (6F-18A)
+## Shared icon infrastructure
 
-`frontend/components/KoochSvgIcon.tsx` is the shared mask renderer. `KoochIcon.tsx` delegates to it and retains the existing semantic name-to-asset registry. Static paths and approved SVG geometry are unchanged; uploaded facility assets, sanitization, WeatherIcon and logos are separate concerns. No local-icon migration is implied.
+See [KoochIcons.md](KoochIcons.md) for the canonical implementation contract, props, sizing, colors, accessibility, RTL, registry inventory, SVG upload/security, licensing, compatibility and planned import workflow. The executable source of truth remains `koochIconRegistry` in `frontend/components/KoochIcon.tsx`; do not maintain a second application registry.
 
-| Prop | Contract |
-| --- | --- |
-| `name` / `src` | `KoochIcon` requires an existing `KoochIconName`; `KoochSvgIcon` requires an asset URL. |
-| `size` | Shared `KoochSvgIconSize`: `xs` 0.75rem, `sm` 1rem, `md` 1.25rem, `lg` 1.5rem, `xl` 2rem (12/16/20/24/32px at the default root size). Defaults remain `lg` for KoochIcon, `sm` for KoochSvgIcon. |
-| `className`, `style` | Native styling is preserved. Prefer `size` for new callers; existing `h-*`, `w-*`, `size-*`, responsive, arbitrary and important utilities override the zero-specificity CSS default on their respective axes. Inline width/height remain authoritative. Do not mix conflicting consumer size utilities. |
-| `mirrorInRtl` | Optional; shared renderer defaults to `false`. All legacy semantic names retain that default. New logical `undo`, `redo`, `previous`, `next` entries opt in through registry metadata; explicit `false` overrides them. CSS `:dir(rtl)` follows inherited direction and respects nested LTR regions; independent `scale` preserves caller transforms. |
-| `aria-label`, `aria-labelledby` | A nonempty accessible name automatically exposes `role="img"`. Without either name, the icon is decorative (`aria-hidden=true`). `title` alone remains a tooltip, not an accessible name. Explicit native `role`/`aria-hidden` overrides are preserved; callers remain responsible for a meaningful name on explicitly exposed icons. |
-| Other span attributes | Native HTML/ARIA attributes are forwarded by both APIs. The renderer is not an interactive control. |
-
-```tsx
-<KoochIcon name="edit" size="sm" /> // Decorative inside a labeled action
-<KoochIcon name="logout" size="md" mirrorInRtl aria-label="خروج" />
-<KoochSvgIcon src="/svgs/calendar-2.svg" size="lg" className="text-primary" />
-```
-
-Both APIs use a single empty span, `bg-current` and CSS/WebKit masks: foreground color inherits semantic Light/Dark text colors, with existing inline background overrides preserved. Original SVG alpha remains part of the mask; this is intentionally monochrome, not a full-color SVG renderer. Defaults use `KoochSvgIcon.module.css` with `--kooch-icon-size`; there are no competing default Tailwind height/width classes. Opt-in mirroring requires browser support for `:dir()` and independent CSS `scale` (modern supported browsers).
-
-Verification: 32 focused tests passed across `shared-icons.test.tsx`, `amenity-selection-card.test.tsx` and `kooch-button-admin-appearance.test.tsx`, with zero failures or skips. Simulated-DOM and CSS-rule checks cover both APIs, default/explicit/legacy sizes, registry paths, masks/color overrides, decorative/labeled semantics and opt-in direction rules. These do not establish actual browser dimensions, computed Light/Dark colors, nested-direction rendering or screen-reader behavior; real-browser checks remain required.
-
-### Canonical registry and candidate import (6F-18B)
-
-`koochIconRegistry` in `frontend/components/KoochIcon.tsx` is the single executable source of truth for semantic names, `src`, category and default RTL mirroring. `KoochIconName` is derived from its keys; do not introduce a second mapping in consumers. Static UI SVGs live in `frontend/public/svgs/`; uploaded facility icons remain separate. Existing screen usage is not migrated by this import.
-
-Inspection of `icon-candidates/`: **29 valid SVGs**, all monochrome `#212121`, no active/external content. 27 have a 640×640 viewBox and intrinsic dimensions, `download.svg` and `upload.svg` use 48×48. The mask renderer handles both without modifying geometry. **28 imported, zero identical candidates reused, one conflicting alternative withheld**: the incoming `history.svg` differs from the approved existing two-path/duotone asset. The new `history` semantic name reuses that existing asset; no file is overwritten, deleted or renamed. No exact duplicate or structurally equivalent geometry was found among the candidates or against the original 94 SVG assets. Comparison covers normalized XML/path tokens, transforms, opacity and paint structure, not a formal proof of equivalence for arbitrarily rewritten paths. Original candidates are unchanged; imported text preserves paths and comments, with only possible line-ending/final-newline normalization.
-
-| Semantic name | Filename under `/svgs/` | Category | Intended usage |
-| --- | --- | --- | --- |
-| `undo` | `arrow-u-turn-up-left.svg` | actions | Reverse the latest operation; logical RTL mirroring. |
-| `redo` | `arrow-u-turn-up-right.svg` | actions | Reapply a reverted operation, only if a workflow supports it; logical RTL mirroring. No Redo feature is added. |
-| `rotateLeft` | `arrow-rotate-left.svg` | actions | Physical counterclockwise rotation; never an alias for Undo/Reset. |
-| `rotateRight` | `arrow-rotate-forward.svg` | actions | Physical clockwise rotation; never an alias for Redo/Refresh. |
-| `previous` | `arrow-square-left.svg` | navigation | Logical previous item/page; mirrored in RTL. |
-| `next` | `arrow-square-right.svg` | navigation | Logical next item/page; mirrored in RTL. |
-| `arrowLeft` | `long-arrow-left.svg` | navigation | Literal left direction; no automatic mirroring. |
-| `arrowRight` | `long-arrow-right.svg` | navigation | Literal right direction; no automatic mirroring. |
-| `quickAction` | `bolt.svg` | actions | Quick action, not an automatic success indicator. |
-| `selectChecked` | `check-square.svg` | controls | Checked selection state, not a replacement for checkbox semantics. |
-| `check` | `check.svg` | status | Check/accepted indicator. |
-| `complete` | `circle-check.svg` | status | Completed-state indicator; existing `success` remains unchanged. |
-| `collapse` | `compress.svg` | controls | Collapse/exit expanded view. |
-| `expand` | `expand-alt.svg` | controls | Expand/full-size view. |
-| `copy` | `copy.svg` | actions | Copy content. |
-| `download` | `download.svg` | files | Download/export file. |
-| `erase` | `eraser.svg` | actions | Erase content, distinct from Delete and Reset. |
-| `externalLink` | `external-link.svg` | navigation | External destination; fixed geometry. |
-| `hide` | `eye-slash.svg` | actions | Hide visibility; pairs with existing `view`. |
-| `clearFilters` | `filter-slash.svg` | controls | Clear filters. |
-| `history` | `history.svg` (existing) | navigation | Read operation history, independent of Undo eligibility. |
-| `link` | `link.svg` | actions | Link/copy-link action. |
-| `lock` | `lock-keyhole.svg` | actions | Lock action. |
-| `unlock` | `lock-open-alt.svg` | actions | Unlock action. |
-| `print` | `print.svg` | files | Print document. |
-| `refresh` | `refresh.svg` | actions | Reload authoritative data, never Undo/Reset. |
-| `save` | `save.svg` | files | Save/persist content. |
-| `sort` | `sort-up-down.svg` | controls | Sorting control. |
-| `upload` | `upload.svg` | files | Upload file. |
-
-Legacy entries also carry categories without changing their paths or direction defaults:
-
-| Category | Existing semantic name → filename; purpose |
-| --- | --- |
-| actions | `edit` → edit.svg, `editl` → edit-l.svg (edit); `delete` → trash-alt.svg, `deletel` → trash-alt-l.svg (delete); `reset` → repeat-3.svg (restore initial/default state, **not Undo**); `suspend` → ban.svg (suspend); `view` → eye.svg (view). |
-| controls | `calendar` → calendar-2.svg; `listl` → list-l.svg; `plus` → plus-circle.svg; `minus` → minus-circle.svg; `dark` → moon-cloud-l.svg; `light` → sun-alt-l.svg; `search` → search-l.svg. Existing calendar/list/quantity/theme/search purposes remain unchanged. |
-| navigation | `audit` → list.svg; `notification` → bell-l.svg; `logout` → left-from-bracket-l.svg; `account` → user-circle-l.svg; `menu` → sidebar-flip-l.svg; `home` → house-l.svg; `messages` → message-l.svg. Existing navigation is approved and unchanged. |
-| status | `capacity` → bed-bunk.svg; `price` → tags.svg; `warning` → alert.svg; `info` → info.svg; `success` → success.svg; `error` → error.svg. Existing informational meanings remain unchanged. |
-| controls | `close` → x-l.svg; dismiss control. |
-
-```tsx
-<KoochIcon name="undo" size="sm" /> // Mirrored in inherited RTL; does not add Undo behavior
-<KoochIcon name="previous" mirrorInRtl={false} /> // Explicit physical-orientation override
-<KoochIcon name="refresh" size="md" /> // Reload, not Reset
-```
-
-**License verification pending:** none of the 29 candidates includes a license comment, metadata element, attribution or source/license text. A monochrome export and `nc-icon-wrapper` are not evidence of permission or an identifiable license. Obtain the original download/source, license terms, redistribution rights and required notices before approving production distribution; do not invent attribution, assume an existing vendor license applies, or remove future supplied notices. Registration/import is not a legal approval. The conflicting history alternative remains in `icon-candidates/` pending a separate explicit decision; the approved existing asset is unaffected.
-
-Verification for 6F-18B: 52 distinct focused tests passed (34 registry/asset checks and 18 existing shared-renderer regressions), with zero failures. A final targeted rerun of the source-inspection case also passed; its other 33 already-passed cases were intentionally excluded. Checks cover SVG parsing/viewBox/dimensions/monochrome safety, source preservation, duplicate detection, all 57 registry entries, five distinct operation meanings, legacy mappings and RTL defaults/overrides. No screen replacements, renderer changes, uploader changes or new dependencies are included. Browser/visual verification is not implied by XML or simulated-DOM checks.
+**Every icon API, registry, asset or import-workflow change must update the affected sections of `KoochIcons.md` in the same task.** Keep planned capabilities separate from implemented behavior, and do not duplicate the detailed icon contract here.
 
 ## Calendar recent changes and Undo (6F-17H3B)
 
 - Owner inventory and all owner/admin pricing calendar views reuse `CalendarRecentChanges` in their existing header whitespace adjacent to month navigation. There is no new card, history page or toolbar row. Up to three newest entries use compact Persian time/type/room-day summaries; long rows truncate instead of expanding the header. Existing header grid, calendar dimensions and semantic Light/Dark styles remain in place. Browser viewport verification is still required, especially on narrow/mobile layouts.
 - History uses the H2 authenticated user/property/calendar scope and pricing guest category. It persists across refresh/navigation/month changes; copy appears under its destination guest category. Compact pricing displays inventory history when its existing inventory editing mode is selected, pricing history otherwise. The original detailed pricing-history action remains separate.
-- Only the latest entry can be undone, with KoochButton `activationMode="hold"`, `holdDuration={3000}`, reset icon, label «بازگشت آخرین تغییر» and loading label «در حال بازگردانی...». Holding early/releasing does not send a request. Do not add another confirmation, allow older-row Undo or skip a conflicting latest item.
+- Only the latest entry can be undone, with KoochButton `activationMode="hold"`, `holdDuration={3000}` and the [documented Calendar Undo icon configuration](KoochIcons.md#calendar-undo-consumer-exception--implemented). Existing structured/compact labels and loading text are preserved. Holding early/releasing does not send a request. Do not add another confirmation, allow older-row Undo or skip a conflicting latest item.
 - Fresh server preview precedes one apply with its current reviewHash. The local mutation guard disables competing writes while Undo is pending. Errors remain localized through existing Sonner handling and preserve history. There is no optimistic restoration, stale-hash auto-retry or Redo. Successful Undo removes its entry and refreshes authoritative calendar data; a failed refresh is reported without claiming the committed Undo failed.
 - Recording requires a committed non-null server operation ID and the exact changed-cell scope from server preview. Missing metadata produces a warning, never guessed counts or a rollback of a committed UI save. Existing cancelled/failed save selection behavior, explicit inventory adjustment review, protective thresholds, price warnings and copy confirmation are retained.
 - Verification: 64 distinct focused DOM/controller/grid/selection tests passed, zero remaining failures. This does not establish computed header height, physical touch or real-browser RTL/Light/Dark appearance.
