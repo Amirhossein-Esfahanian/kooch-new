@@ -28,7 +28,7 @@ import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { InventoryAdjustmentReview, remainingInventoryRequest, requiresBulkCalendarConfirmation, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
 import { useInventoryReservations } from "./useInventoryReservations";
 import { useCalendarOperationHistory } from "./useCalendarOperationHistory";
-import { CalendarRecentChanges } from "./CalendarRecentChanges";
+import { InventoryRecentChangesPanel } from "./InventoryRecentChangesPanel";
 
 dayjs.extend(jalaliday);
 
@@ -348,10 +348,8 @@ export function OwnerInventoryGrid({
         className="w-full max-w-full min-w-0 overflow-hidden"
         variant="elevated"
       >
-        <div className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-[1fr_auto_1fr] lg:items-center" dir="ltr">
-          <div className="min-w-0 lg:col-start-1 lg:row-start-1" dir="rtl">
-            <CalendarRecentChanges history={operations} presentation="inventory" />
-          </div>
+        <div className="relative grid min-h-20 min-w-0 grid-cols-1 items-center gap-2 ps-10 lg:grid-cols-[1fr_auto_1fr] lg:ps-0" dir="ltr">
+          <InventoryRecentChangesPanel key={propertyId} history={operations} />
           <div className="grid grid-cols-3 gap-2 lg:col-start-2 lg:row-start-1 lg:justify-self-center" dir="rtl">
             <KoochButton
               className="w-full sm:w-auto"
@@ -431,7 +429,7 @@ export function OwnerInventoryGrid({
                 برای این بازه هنوز ظرفیتی ثبت نشده است.
               </p>
             )}
-            <div className="mt-5 w-full max-w-full min-w-0 overflow-hidden">
+            <div className="mt-3 w-full max-w-full min-w-0 overflow-hidden border-t border-border pt-2">
               <CalendarRangeGridEditor
                 calendarType="jalali"
                 compactSelectionModeControls

@@ -61,6 +61,7 @@ it("records committed inventory writes using preview cells rather than returned 
   await waitFor(() => expect(readCalendarOperationHistory({ ...baseScope, calendarType: "inventory" })).toHaveLength(1));
   expect(readCalendarOperationHistory({ ...baseScope, calendarType: "inventory" })[0]).toMatchObject({ operationId: inventoryId, affectedRoomDayCount: 2 });
   expect(mocks.inventoryPreview).toHaveBeenCalledWith(10, inventoryId);
+  fireEvent.click(screen.getByRole("button", { name: "تغییرات اخیر" }));
   expect(screen.getByRole("region", { name: "تغییرات اخیر تقویم" })).toBeTruthy();
   expect(screen.queryByText("تقویم ظرفیت اتاق‌ها")).toBeNull();
   expect(screen.getByRole("button", { name: "بازگردانی تغییر" })).toBeTruthy();

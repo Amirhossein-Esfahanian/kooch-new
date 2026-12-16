@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { CalendarRecentChanges } from "@/components/owner/CalendarRecentChanges";
+import { InventoryRecentChangesPanel } from "@/components/owner/InventoryRecentChangesPanel";
 import { useCalendarOperationHistory } from "@/components/owner/useCalendarOperationHistory";
 import { readCalendarOperationHistory, recordSuccessfulCalendarOperation, synchronizeCalendarHistoryUser } from "@/lib/calendar-operation-history";
 import type { InventoryUndoPreview } from "@/lib/owner-api";
@@ -13,9 +15,9 @@ vi.mock("@/lib/owner-api", async original => ({ ...await original<typeof import(
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const scope = { userId: 7, propertyId: 10, calendarType: "inventory" as const };
 let operations: ReturnType<typeof useCalendarOperationHistory>;
-function Harness({ propertyId = 10, calendarType = "inventory" as "inventory" | "pricing", presentation = "compact" as "compact" | "inventory" }) {
+function Harness({ propertyId = 10, calendarType = "inventory" as "inventory" | "pricing", presentation = "compact" as "compact" | "inventory", panel = false }) {
   operations = useCalendarOperationHistory(propertyId, calendarType, "Iranian", mocks.refresh);
-  return <CalendarRecentChanges history={operations} presentation={presentation} />;
+  return panel ? <InventoryRecentChangesPanel history={operations} /> : <CalendarRecentChanges history={operations} presentation={presentation} />;
 }
 function preview(propertyId: number, operationId: string): InventoryUndoPreview {
   return { propertyId, operationId, canUndo: true, reviewHash: "A".repeat(64), conflicts: [],
@@ -43,6 +45,39 @@ beforeEach(() => {
   mocks.refresh.mockResolvedValue(undefined);
 });
 afterEach(() => vi.useRealTimers());
+
+it("keeps panel motion local, reversible, semantic and reduced-motion aware", () => {
+  const css = readFileSync("components/owner/InventoryRecentChangesPanel.module.css", "utf8");
+  expect(css).toContain("clip-path: inset(0 100% 0 0)");
+  expect(css).toContain('.root[data-open="true"] .panel { clip-path: inset(0)');
+  expect(css).toContain("220ms ease");
+  expect(css).toContain("prefers-reduced-motion: reduce");
+  expect(css).toContain("transition: none");
+  expect(css).toContain("var(--card)");
+  expect(css).toContain("var(--primary)");
+});
+
+it("slides inventory history with one morphing trigger, safe hidden controls and Escape/outside dismissal", async () => {
+  render(<Harness panel />); await record(1);
+  const trigger = screen.getByRole("button", { name: "تغییرات اخیر" });
+  const panel = document.getElementById(trigger.getAttribute("aria-controls")!)!;
+  expect(panel.hasAttribute("inert")).toBe(true);
+  expect(screen.queryByRole("button", { name: "بازگردانی تغییر" })).toBeNull();
+  fireEvent.click(trigger);
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(trigger.parentElement?.getAttribute("data-open")).toBe("true");
+  expect(screen.getByRole("button", { name: "بستن تغییرات اخیر" })).toBe(trigger);
+  expect(screen.getByRole("button", { name: "بازگردانی تغییر" })).toBeTruthy();
+  expect(panel.hasAttribute("inert")).toBe(false);
+  expect(screen.getByRole("list").className).toContain("overflow-y-auto");
+  fireEvent.click(trigger);
+  expect(trigger.parentElement?.getAttribute("data-open")).toBe("false");
+  fireEvent.click(trigger); fireEvent.keyDown(panel, { key: "Escape" });
+  expect(document.activeElement).toBe(trigger);
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(trigger); fireEvent.pointerDown(document.body);
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+});
 
 it("records authoritative unique cell counts, shows three newest entries and restores history on remount", async () => {
   mocks.preview.mockImplementation(async (property, op) => ({ ...preview(property, op), cells: [...preview(property, op).cells, ...preview(property, op).cells] }));

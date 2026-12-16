@@ -1,0 +1,49 @@
+.root {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 20;
+  width: min(32rem, 100%);
+  height: 5rem;
+  pointer-events: none;
+}
+.panel {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: .5rem 2.75rem .5rem .5rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  background: var(--card);
+  clip-path: inset(0 100% 0 0);
+  opacity: 0;
+  visibility: hidden;
+  transition: clip-path 220ms ease, opacity 220ms ease, visibility 220ms;
+}
+.root .trigger {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 2rem;
+  height: 5rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  background: var(--card);
+  color: var(--primary);
+  pointer-events: auto;
+  transition: left 220ms ease, height 220ms ease, background-color 220ms ease;
+}
+.trigger:hover { background: color-mix(in srgb, var(--primary) 8%, var(--card)); }
+.trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.label { writing-mode: vertical-rl; font-size: .75rem; white-space: nowrap; transition: opacity 180ms ease; }
+.close { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; transform: rotate(-90deg); transition: opacity 180ms ease, transform 220ms ease; }
+.root[data-open="true"] .panel { clip-path: inset(0); opacity: 1; visibility: visible; pointer-events: auto; }
+.root[data-open="true"] .trigger { left: calc(100% - 2rem); height: 2rem; }
+.root[data-open="true"] .label { opacity: 0; }
+.root[data-open="true"] .close { opacity: 1; transform: rotate(0); }
+@media (prefers-reduced-motion: reduce) {
+  .panel, .root .trigger, .label, .close { transition: none; }
+}
