@@ -347,6 +347,8 @@ export function OwnerInventoryGrid({
     monthStart.locale("fa").format("MMMM YYYY"),
   );
   const bulkConfirmDetails = getBulkConfirmDetails(bulkConfirmPayload);
+  const reservationVisibility = <KoochSwitch label="نمایش رزروها" checked={showReservations}
+    onChange={event => setShowReservations(event.target.checked)} />;
 
   return (
     <div className="w-full max-w-full min-w-0 overflow-hidden">
@@ -360,8 +362,6 @@ export function OwnerInventoryGrid({
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-2 lg:col-start-3 lg:row-start-1 lg:flex-nowrap lg:justify-self-end" dir="rtl">
             <CalendarDisplayModeSelector label="نوع نمایش موجودی" value={viewMode} onChange={setViewMode} disabled={operations.busy} />
-            <KoochSwitch label="نمایش رزروها" checked={showReservations}
-              onChange={event => setShowReservations(event.target.checked)} />
           </div>
           <div className="grid grid-cols-3 gap-2 lg:col-start-2 lg:row-start-1 lg:justify-self-center" dir="rtl">
             <KoochButton
@@ -445,6 +445,7 @@ export function OwnerInventoryGrid({
             <div className="mt-3 w-full max-w-full min-w-0 overflow-hidden border-t border-border pt-2">
               {viewMode !== "default" ? <RoomPricingMatrixEditor
                 key={propertyId}
+                toolbarEnd={reservationVisibility}
                 rows={rows} days={gridDays} getCellValue={getCellValue} onApplyRange={applyRange}
                 inventory={{ getValue: (id, date) => {
                   const day = getCellValue(id, date);
@@ -459,6 +460,7 @@ export function OwnerInventoryGrid({
                 </span>}
               /> : <CalendarRangeGridEditor
                 calendarType="jalali"
+                toolbarEnd={reservationVisibility}
                 compactSelectionModeControls
                 cellStateResolver={(_row, _date, day) => cellVariant(day)}
                 days={gridDays}

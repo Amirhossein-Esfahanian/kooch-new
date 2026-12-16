@@ -2,12 +2,14 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, expect, it, vi } from "vitest";
 import dayjs from "dayjs";
 import { OwnerInventoryGrid } from "@/components/owner/OwnerInventoryGrid";
+import { OwnerPricingGrid } from "@/components/owner/OwnerPricingGrid";
 import { readCalendarOperationHistory, synchronizeCalendarHistoryUser } from "@/lib/calendar-operation-history";
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), preview: vi.fn() }));
 vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: true, loading: false, user: { userId: 7 }, propertyMemberships: [] }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/currency", async original => ({ ...await original<typeof import("@/lib/currency")>(), useSiteCurrencyLabel: () => "تومان" }));
 vi.mock("@/components/owner/useInventoryReservations", () => ({ useInventoryReservations: () => ({
   canView: true, indicator: () => <button type="button">رزروهای روز</button>, overlay: null,
 }) }));
@@ -55,11 +57,34 @@ it.each(["پیش‌فرض", "جدول", "تقویم"] as const)("renders real %s
   if (mode === "تقویم") expect(screen.getByRole("button", { name: "انتخاب همه روزها" })).toBeTruthy();
   const toggle = screen.getByRole("switch", { name: "نمایش رزروها" });
   expect((toggle as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole("group", { name: "نوع نمایش موجودی" }).parentElement?.contains(toggle)).toBe(false);
   expect(screen.getAllByRole("button", { name: "رزروهای روز" }).length).toBeGreaterThan(0);
   const requests = mocks.api.mock.calls.length;
   fireEvent.click(toggle); expect(screen.queryByRole("button", { name: "رزروهای روز" })).toBeNull();
   fireEvent.click(toggle); expect(screen.getAllByRole("button", { name: "رزروهای روز" }).length).toBeGreaterThan(0);
   expect(mocks.api.mock.calls).toHaveLength(requests);
+});
+
+it.each(["پیش‌فرض", "جدول", "تقویم"] as const)("toggles pricing reservations in %s without refetching or changing selection", async mode => {
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation((url, init) => {
+    if (url.includes("/pricing?")) return Promise.resolve({ propertyId: 10, guestType: "Iranian", roomTypes: [{ roomTypeId: 20, name: "اتاق تست", days: [{ id: 1, date: today, basePrice: 100 }] }] });
+    if (url === "/site-settings/management") return Promise.resolve({});
+    if (url.endsWith("/room-types") || url.endsWith("/pricing/history")) return Promise.resolve([]);
+    if (url.includes("/inventory?")) return original(url, init);
+    return Promise.resolve({ id: 10, hasSeparateForeignPricing: false, extraGuestPrice: 100, childPrice: 100 });
+  });
+  render(<OwnerPricingGrid propertyId={10} />);
+  await screen.findByRole("button", { name: "اتاق تست" });
+  fireEvent.click(screen.getByRole("button", { name: `نمایش ${mode}` }));
+  const toggle = await screen.findByRole("switch", { name: "نمایش رزروها" });
+  expect((toggle as HTMLInputElement).checked).toBe(true);
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "رزروهای روز" }).length).toBeGreaterThan(0));
+  const requests = mocks.api.mock.calls.length;
+  fireEvent.click(toggle); expect(screen.queryByRole("button", { name: "رزروهای روز" })).toBeNull();
+  fireEvent.click(toggle); expect(screen.getAllByRole("button", { name: "رزروهای روز" }).length).toBeGreaterThan(0);
+  expect(mocks.api.mock.calls).toHaveLength(requests);
+  expect(writes()).toHaveLength(0);
 });
 
 it.each(["جدول", "تقویم"] as const)("edits remaining inventory through existing preview/write/history in %s", async mode => {

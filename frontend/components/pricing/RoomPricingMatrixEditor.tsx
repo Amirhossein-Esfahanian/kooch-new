@@ -79,6 +79,7 @@ export interface RoomPricingMatrixEditorProps<
   layout?: "table" | "calendar";
   calendarStartOffset?: number;
   interactionDisabled?: boolean;
+  toolbarEnd?: ReactNode;
 }
 
 export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
@@ -105,6 +106,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
   layout = "table",
   calendarStartOffset = 0,
   interactionDisabled = false,
+  toolbarEnd,
 }: RoomPricingMatrixEditorProps<RowType>) {
   const [storedSelection, setSelection] = useState(() => new Set<string>());
   const [editorValue, setEditorValue] = useState<number | "">("");
@@ -420,6 +422,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
             ? `${toPersianNumber(selectedDayCount)} روز انتخاب شده`
             : inventory ? "برای ویرایش موجودی، سلول‌هایی را انتخاب کنید." : "برای ویرایش قیمت، سلول‌هایی را انتخاب کنید."}
         </div>
+        {toolbarEnd}
       </div>
 
       {layout === "calendar" ? <RoomPricingCalendar startOffset={calendarStartOffset} valueKind={inventory ? "inventory" : "pricing"}

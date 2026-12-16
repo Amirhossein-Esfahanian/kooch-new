@@ -125,6 +125,7 @@ export interface CalendarRangeGridEditorProps<
   message?: string;
   /** When true, render a denser/smaller top selection-mode control suitable for compact headers. */
   compactSelectionModeControls?: boolean;
+  toolbarEnd?: ReactNode;
 }
 
 type RangeSelection = {
@@ -600,6 +601,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
   mode,
   compactSelectionModeControls = false,
   valueLabel,
+  toolbarEnd,
   valueInputType = "number",
   minValueResolver,
   maxValueResolver,
@@ -1365,6 +1367,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
             </button>
           )}
         </div>
+        <div className={toolbarEnd ? "flex items-center gap-3" : "contents"}>
         <CalendarSelectionEditor
           error={localError || error}
           inventoryStatus={status}
@@ -1420,6 +1423,8 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
           valueInputType={valueInputType}
           valueLabel={valueLabel}
         />
+        {toolbarEnd}
+        </div>
       </div>
 
       <div className="overflow-x-auto rounded-lg border border-border">

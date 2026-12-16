@@ -30,6 +30,7 @@ import {
 } from "@/components/CalendarRangeGridEditor";
 import RoomPricingMatrixEditor from "@/components/pricing/RoomPricingMatrixEditor";
 import { CalendarDisplayModeSelector } from "@/components/CalendarDisplayModeSelector";
+import { KoochSwitch } from "@/components/KoochSwitch";
 import { RoomPricingCalendar, type RoomPricingCalendarRoom } from "@/components/pricing/RoomPricingCalendar";
 import PricingBulkEditDialog, {
   PricingBulkEditPayload,
@@ -314,6 +315,9 @@ export function OwnerPricingGrid({
   });
   const currencyLabel = useSiteCurrencyLabel();
   const [loading, setLoading] = useState(false);
+  const [showReservations, setShowReservations] = useState(true);
+  const reservationVisibility = <KoochSwitch label="نمایش رزروها" checked={showReservations}
+    onChange={event => setShowReservations(event.target.checked)} />;
   const pricingRequest = useRef(0);
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [inventoryError, setInventoryError] = useState("");
@@ -324,7 +328,7 @@ export function OwnerPricingGrid({
     const inventoryDay = inventory?.roomTypes.find(room => room.roomTypeId === roomTypeId)?.days.find(day => day.date === date);
     const indicator = reservations.indicator(roomTypeId, roomName, date, inventoryDay?.claimedCapacity, inventoryDay?.reservationCount);
     if (!indicator) return null;
-    return <span className="absolute bottom-0 end-0 z-10" data-calendar-reservation-control>
+    return <span hidden={!showReservations} className="absolute bottom-0 end-0 z-10" data-calendar-reservation-control>
       {indicator}
     </span>;
   }
@@ -1661,6 +1665,7 @@ export function OwnerPricingGrid({
                       قیمت‌ها با حذف سه صفر
                     </span>
                   </div>
+                  {reservationVisibility}
                 </div>
 
                 {inventoryLoading ? (
@@ -1685,6 +1690,7 @@ export function OwnerPricingGrid({
               </div>
             ) : usePricingMatrix ? (
               <RoomPricingMatrixEditor
+                toolbarEnd={reservationVisibility}
                 renderCellOverlay={(row, date) => reservationIndicator(row.roomTypeId, row.label, date)}
                 rows={rows}
                 days={gridDays}
@@ -1722,6 +1728,7 @@ export function OwnerPricingGrid({
               />
             ) : (
               <CalendarRangeGridEditor
+                toolbarEnd={reservationVisibility}
                 renderCellOverlay={(row, date) => reservationIndicator(row.roomTypeId, row.label, date)}
                 compactSelectionModeControls={true}
                 days={gridDays}

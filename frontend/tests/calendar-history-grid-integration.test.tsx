@@ -19,10 +19,10 @@ vi.mock("@/lib/currency", async original => ({ ...await original<typeof import("
 vi.mock("@/lib/owner-api", async original => ({ ...await original<typeof import("@/lib/owner-api")>(),
   apiRequest: mocks.api, previewInventoryUndo: mocks.inventoryPreview, previewPricingUndo: mocks.pricingPreview }));
 vi.mock("@/components/CalendarRangeGridEditor", async original => ({ ...await original<typeof import("@/components/CalendarRangeGridEditor")>(),
-  CalendarRangeGridEditor: ({ onApplyRange, onCopyPricing, renderCellOverlay }: { onApplyRange: (payload: CalendarRangeApplyPayload) => unknown; onCopyPricing?: (payload: CalendarRangeApplyPayload) => void; renderCellOverlay?: (row: { roomTypeId: number; label: string; days: { date: string }[] }, date: string) => React.ReactNode }) => {
+  CalendarRangeGridEditor: ({ onApplyRange, onCopyPricing, renderCellOverlay, toolbarEnd }: { toolbarEnd?: React.ReactNode; onApplyRange: (payload: CalendarRangeApplyPayload) => unknown; onCopyPricing?: (payload: CalendarRangeApplyPayload) => void; renderCellOverlay?: (row: { roomTypeId: number; label: string; days: { date: string }[] }, date: string) => React.ReactNode }) => {
     const date = dayjs().format("YYYY-MM-DD");
     const payload = { rowId: 20, startDate: date, endDate: date, value: 3, basePrice: 100, items: [{ rowId: 20, date }], selectionRangeCount: 1 };
-    return <><button onClick={() => onApplyRange(payload)}>ثبت آزمایشی</button>
+    return <>{toolbarEnd}<button onClick={() => onApplyRange(payload)}>ثبت آزمایشی</button>
       {renderCellOverlay?.({ roomTypeId: 20, label: "اتاق تست", days: [] }, date)}
       {onCopyPricing && <button onClick={() => onCopyPricing(payload)}>بازکردن کپی</button>}</>;
   } }));

@@ -98,13 +98,13 @@ it("keeps all inventory entries in a three-row scroll area with primary hold pro
   render(<Harness presentation="inventory" />);
   for (let n = 1; n <= 4; n++) { await record(n); act(() => vi.advanceTimersByTime(1000)); }
   const list = screen.getByRole("list", { name: "فهرست تغییرات اخیر" });
-  expect(list.className).toContain("max-h-[3.75rem]");
+  expect(list.className).toContain("max-h-[4.5rem]");
   expect(list.className).toContain("overflow-y-auto");
   expect(list.tabIndex).toBe(0);
   const rows = within(list).getAllByRole("listitem");
   expect(rows).toHaveLength(4);
   expect(rows.map(row => row.firstElementChild?.textContent)).toEqual(["۱", "۲", "۳", "۴"]);
-  expect(rows.every(row => row.className.includes("h-5") && row.className.includes("grid-cols-"))).toBe(true);
+  expect(rows.every(row => row.className.includes("h-6") && row.className.includes("grid-cols-"))).toBe(true);
   expect(readCalendarOperationHistory(scope).map(item => item.operationId)).toEqual([id(4), id(3), id(2), id(1)]);
   mocks.preview.mockClear();
   const button = screen.getByRole("button", { name: "بازگردانی" });
@@ -112,6 +112,11 @@ it("keeps all inventory entries in a three-row scroll area with primary hold pro
   expect(readCalendarOperationHistory(scope)[0].recordedAt).toBeTruthy();
   expect(screen.getByText("هر بازگردانی آخرین تغییر را برمی‌گرداند.")).toBeTruthy();
   expect(button.nextElementSibling?.contains(list)).toBe(true);
+  const explanation = screen.getByText("هر بازگردانی آخرین تغییر را برمی‌گرداند.");
+  expect(explanation.parentElement?.getAttribute("aria-label")).toBe("تغییرات اخیر تقویم");
+  expect(explanation.className).toContain("w-full text-right");
+  expect(button.textContent).not.toContain("در حال بازگردانی");
+  expect(button.className).toContain("w-fit min-w-0");
   expect(button.style.getPropertyValue("--kooch-hold-progress-color")).toBe("var(--primary)");
   fireEvent.keyDown(button, { key: "Enter" });
   act(() => vi.advanceTimersByTime(2999)); expect(mocks.preview).not.toHaveBeenCalled();
