@@ -19,10 +19,11 @@ vi.mock("@/lib/currency", async original => ({ ...await original<typeof import("
 vi.mock("@/lib/owner-api", async original => ({ ...await original<typeof import("@/lib/owner-api")>(),
   apiRequest: mocks.api, previewInventoryUndo: mocks.inventoryPreview, previewPricingUndo: mocks.pricingPreview }));
 vi.mock("@/components/CalendarRangeGridEditor", async original => ({ ...await original<typeof import("@/components/CalendarRangeGridEditor")>(),
-  CalendarRangeGridEditor: ({ onApplyRange, onCopyPricing }: { onApplyRange: (payload: CalendarRangeApplyPayload) => unknown; onCopyPricing?: (payload: CalendarRangeApplyPayload) => void }) => {
+  CalendarRangeGridEditor: ({ onApplyRange, onCopyPricing, renderCellOverlay }: { onApplyRange: (payload: CalendarRangeApplyPayload) => unknown; onCopyPricing?: (payload: CalendarRangeApplyPayload) => void; renderCellOverlay?: (row: { roomTypeId: number; label: string; days: { date: string }[] }, date: string) => React.ReactNode }) => {
     const date = dayjs().format("YYYY-MM-DD");
     const payload = { rowId: 20, startDate: date, endDate: date, value: 3, basePrice: 100, items: [{ rowId: 20, date }], selectionRangeCount: 1 };
     return <><button onClick={() => onApplyRange(payload)}>ثبت آزمایشی</button>
+      {renderCellOverlay?.({ roomTypeId: 20, label: "اتاق تست", days: [] }, date)}
       {onCopyPricing && <button onClick={() => onCopyPricing(payload)}>بازکردن کپی</button>}</>;
   } }));
 const inventoryId = "00000000-0000-4000-8000-000000000001";
@@ -57,6 +58,20 @@ beforeEach(() => {
 
 it("records committed inventory writes using preview cells rather than returned rows", async () => {
   render(<OwnerInventoryGrid propertyId={10} />);
+  const display = screen.getByRole("group", { name: "نوع نمایش موجودی" });
+  expect(within(display).getAllByRole("button")).toHaveLength(3);
+  expect(within(display).getByRole("button", { name: "نمایش پیش‌فرض" }).getAttribute("aria-pressed")).toBe("true");
+  expect((within(display).getByRole("button", { name: "نمایش جدول" }) as HTMLButtonElement).disabled).toBe(true);
+  const toggle = screen.getByRole("checkbox", { name: "نمایش رزروها" });
+  expect((toggle as HTMLInputElement).checked).toBe(true);
+  await screen.findByRole("button", { name: "ثبت آزمایشی" });
+  const dots = document.querySelector<HTMLElement>("[data-calendar-reservation-control]")!;
+  expect(dots.hidden).toBe(false);
+  const requests = mocks.api.mock.calls.length;
+  fireEvent.click(toggle); expect(dots.hidden).toBe(true);
+  fireEvent.click(toggle); expect(dots.hidden).toBe(false);
+  expect(mocks.api.mock.calls).toHaveLength(requests);
+  expect(screen.getByRole("button", { name: "تغییرات اخیر" }).closest("[data-inventory-history-slot]")).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "ثبت آزمایشی" }));
   await waitFor(() => expect(readCalendarOperationHistory({ ...baseScope, calendarType: "inventory" })).toHaveLength(1));
   expect(readCalendarOperationHistory({ ...baseScope, calendarType: "inventory" })[0]).toMatchObject({ operationId: inventoryId, affectedRoomDayCount: 2 });

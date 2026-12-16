@@ -50,7 +50,10 @@ it("keeps panel motion local, reversible, semantic and reduced-motion aware", ()
   const css = readFileSync("components/owner/InventoryRecentChangesPanel.module.css", "utf8");
   expect(css).toContain("clip-path: inset(0 100% 0 0)");
   expect(css).toContain('.root[data-open="true"] .panel { clip-path: inset(0)');
-  expect(css).toContain("220ms ease");
+  expect(css).toContain("260ms ease");
+  expect(css).toContain("position: relative");
+  expect(css).toContain("max-width: 22rem");
+  expect(css).toContain("width: 1.5rem; height: 1.5rem");
   expect(css).toContain("prefers-reduced-motion: reduce");
   expect(css).toContain("transition: none");
   expect(css).toContain("var(--card)");
@@ -69,6 +72,8 @@ it("slides inventory history with one morphing trigger, safe hidden controls and
   expect(screen.getByRole("button", { name: "بستن تغییرات اخیر" })).toBe(trigger);
   expect(screen.getByRole("button", { name: "بازگردانی تغییر" })).toBeTruthy();
   expect(panel.hasAttribute("inert")).toBe(false);
+  fireEvent.pointerDown(panel);
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByRole("list").className).toContain("overflow-y-auto");
   fireEvent.click(trigger);
   expect(trigger.parentElement?.getAttribute("data-open")).toBe("false");

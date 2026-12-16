@@ -125,6 +125,7 @@ export function OwnerInventoryGrid({
     null,
   );
   const [loading, setLoading] = useState(false);
+  const [showReservations, setShowReservations] = useState(true);
   const [error, setError] = useState("");
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
   const [bulkConfirmPayload, setBulkConfirmPayload] =
@@ -348,8 +349,27 @@ export function OwnerInventoryGrid({
         className="w-full max-w-full min-w-0 overflow-hidden"
         variant="elevated"
       >
-        <div className="relative grid min-h-20 min-w-0 grid-cols-1 items-center gap-2 ps-10 lg:grid-cols-[1fr_auto_1fr] lg:ps-0" dir="ltr">
-          <InventoryRecentChangesPanel key={propertyId} history={operations} />
+        <div className="grid min-w-0 grid-cols-1 items-center gap-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]" dir="ltr">
+          <div className="min-w-0 lg:col-start-1 lg:row-start-1" data-inventory-history-slot>
+            <InventoryRecentChangesPanel key={propertyId} history={operations} />
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 lg:col-start-3 lg:row-start-1" dir="rtl">
+            <div role="group" aria-label="نوع نمایش موجودی" className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted p-1">
+              {[
+                { label: "نمایش پیش‌فرض", asset: "default.svg", active: true },
+                { label: "نمایش جدول", asset: "table-2.svg", active: false },
+                { label: "نمایش تقویم", asset: "calendar-2.svg", active: false },
+              ].map(option => <KoochButton key={option.label} type="button" size="sm" variant={option.active ? "primary" : "ghost"}
+                disabled={!option.active} aria-pressed={option.active} aria-label={option.label}
+                title={option.active ? option.label : `${option.label} برای موجودی در دسترس نیست`}>
+                <span aria-hidden="true" className="size-5 bg-current" style={{ mask: `url(/svgs/${option.asset}) center / contain no-repeat`, WebkitMask: `url(/svgs/${option.asset}) center / contain no-repeat` }} />
+              </KoochButton>)}
+            </div>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <input type="checkbox" checked={showReservations} onChange={event => setShowReservations(event.target.checked)} />
+              نمایش رزروها
+            </label>
+          </div>
           <div className="grid grid-cols-3 gap-2 lg:col-start-2 lg:row-start-1 lg:justify-self-center" dir="rtl">
             <KoochButton
               className="w-full sm:w-auto"
@@ -452,7 +472,7 @@ export function OwnerInventoryGrid({
                     <span>{toPersianNumber(day.availableCount)}</span>
                   </div>
                 )}
-                renderCellOverlay={(row, date) => <span className="absolute bottom-0 end-0 z-10" data-calendar-reservation-control>
+                renderCellOverlay={(row, date) => <span hidden={!showReservations} className="absolute bottom-0 end-0 z-10" data-calendar-reservation-control>
                   {reservations.indicator(row.roomTypeId, row.label, date, row.days.find(day => day.date === date)?.claimedCapacity, row.days.find(day => day.date === date)?.reservationCount)}
                 </span>}
                 rows={rows}
