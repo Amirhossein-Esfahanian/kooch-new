@@ -5,7 +5,7 @@ import { KoochDialog } from "@/components/KoochDialog";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochTable, KoochTableBody, KoochTableCell, KoochTableHead, KoochTableHeader, KoochTableRow } from "@/components/KoochTable";
 import { formatCalendarDate } from "@/lib/date-utils";
-import { formatDateTime } from "@/lib/account-reservations";
+import { formatDate } from "@/lib/account-reservations";
 import { formatLocalizedAmount } from "@/lib/localized-amount";
 import type { CalendarHistoryScope } from "@/lib/calendar-operation-history";
 import { getInventoryOperationDetails, getPricingOperationDetails, type CalendarOperationDetails, type HistoricalInventoryValue, type InventoryOperationCellDetails, type PricingOperationCellDetails } from "@/lib/owner-api";
@@ -13,18 +13,43 @@ import { getInventoryOperationDetails, getPricingOperationDetails, type Calendar
 const number = (value: number | null) => value == null ? "ثبت نشده" : formatLocalizedAmount(value, { preserveDecimals: true });
 const operationLabels: Record<string, string> = { InventoryUpdate: "تغییر موجودی", BulkUpdate: "تغییر گروهی نرخ", Copy: "کپی نرخ" };
 
-function InventoryValue({ value }: { value: HistoricalInventoryValue }) {
+const inventoryFields = [
+  ["remainingCapacity", "باقی‌مانده تاریخی"], ["status", "وضعیت"],
+  ["isClosed", "فروش بسته"], ["minNightsOverride", "حداقل شب"],
+  ["price", "قیمت"], ["originalPrice", "قیمت اولیه"],
+] as const;
+
+function changedInventoryFields(before: HistoricalInventoryValue, after: HistoricalInventoryValue) {
+  const fields: ReadonlyArray<readonly [keyof HistoricalInventoryValue, string]> = inventoryFields;
+  const changed = fields.filter(([key]) => before[key] !== after[key]);
+  // Configured capacity is only useful here when it is the sole capacity change.
+  if (before.remainingCapacity === after.remainingCapacity && before.configuredCapacity !== after.configuredCapacity)
+    return [...changed, ["configuredCapacity", "ظرفیت روز"] as const];
+  return changed;
+}
+
+function InventoryValue({ value, other }: { value: HistoricalInventoryValue; other: HistoricalInventoryValue }) {
   if (!value.recordExists) return <span>رکورد وجود نداشت</span>;
   const statuses = { Available: "موجود", OnRequest: "نیازمند استعلام", Unavailable: "ناموجود" };
+  const fields = changedInventoryFields(value, other);
   return <div className="space-y-1 text-xs">
-    <div>ظرفیت تنظیم‌شده: {number(value.configuredCapacity)}</div>
-    <div>باقی‌مانده تاریخی: {number(value.remainingCapacity)}</div>
-    <div>وضعیت: {value.status == null ? "ثبت نشده" : statuses[value.status]}</div>
-    <div>فروش بسته: {value.isClosed == null ? "ثبت نشده" : value.isClosed ? "بله" : "خیر"}</div>
-    <div>حداقل شب: {number(value.minNightsOverride)}</div>
-    <div>قیمت: {number(value.price)}</div>
-    <div>قیمت اولیه: {number(value.originalPrice)}</div>
+    {fields.map(([key, label]) => <div key={key}>{label}: {key === "status"
+      ? value.status == null ? "ثبت نشده" : statuses[value.status]
+      : key === "isClosed" ? value.isClosed == null ? "ثبت نشده" : value.isClosed ? "بله" : "خیر"
+      : number(value[key] as number | null)}</div>)}
+    {!fields.length && <span>رکورد موجود است</span>}
   </div>;
+}
+
+function roomName(cell: InventoryOperationCellDetails | PricingOperationCellDetails) {
+  return cell.historicalRoomName ?? (cell.currentRoomName ? `${cell.currentRoomName} (نام فعلی)` : "نام ثبت نشده");
+}
+
+function cellChanged(cell: InventoryOperationCellDetails | PricingOperationCellDetails) {
+  if (cell.before.recordExists !== cell.after.recordExists) return true;
+  return "basePrice" in cell.before && "basePrice" in cell.after
+    ? cell.before.basePrice !== cell.after.basePrice
+    : "remainingCapacity" in cell.before && "remainingCapacity" in cell.after && changedInventoryFields(cell.before, cell.after).length > 0;
 }
 
 type Result = { kind: "inventory"; data: CalendarOperationDetails<InventoryOperationCellDetails> }
@@ -66,6 +91,9 @@ export function CalendarOperationDetailsDialog({ scope, operationId, onClose }: 
   const current = !loading && !error && result?.page === page ? result.value : null;
   const data = current?.data;
   const pageCount = data ? Math.max(1, Math.ceil(data.totalCount / data.pageSize)) : 1;
+  const cells = current?.data.items.filter(cellChanged) ?? [];
+  const completeNames = data?.detailsAvailable && pageCount === 1 && data.items.length === data.totalCount;
+  const names = completeNames ? [...new Set(cells.map(roomName))].join("، ") : null;
 
   return <KoochDialog open onOpenChange={open => { if (!open) onClose(); }} title="جزئیات تغییر تقویم" size="lg" dir="rtl"
     footer={<KoochButton variant="outline" onClick={onClose}>بستن</KoochButton>}>
@@ -74,36 +102,35 @@ export function CalendarOperationDetailsDialog({ scope, operationId, onClose }: 
       <KoochButton size="sm" variant="outline" onClick={() => setRetry(value => value + 1)}>تلاش دوباره</KoochButton></div>}
     {data && <div className="space-y-4">
       <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-        <div><dt className="text-muted-foreground">زمان ثبت در سرور</dt><dd><time dateTime={data.occurredAtUtc}>{formatDateTime(data.occurredAtUtc)}</time></dd></div>
+        <div><dt className="text-muted-foreground">زمان ثبت</dt><dd><time dateTime={data.occurredAtUtc}>
+          <span className="block">{formatDate(data.occurredAtUtc)}</span>
+          <span className="block">{new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit" }).format(new Date(data.occurredAtUtc))}</span>
+        </time></dd></div>
         <div><dt className="text-muted-foreground">نوع عملیات</dt><dd>{data.operationType ? operationLabels[data.operationType] ?? "عملیات تقویم" : "ثبت نشده"}</dd></div>
+        <div className="min-w-0 flex-1 basis-40"><dt className="text-muted-foreground">نام اتاق‌ها</dt>
+          <dd className="break-words">{names || (completeNames ? "اتاقی ثبت نشده" : "فهرست کامل نام اتاق‌ها در پاسخ موجود نیست.")}</dd></div>
       </dl>
       {!data.detailsAvailable ? <p role="status" className="text-sm text-muted-foreground">{data.unavailableReason ?? "جزئیات تاریخی این عملیات در دسترس نیست."}</p> : <>
-        <p className="text-xs text-muted-foreground">مقادیر مربوط به زمان عملیات هستند. عنوان ارز تاریخی ثبت نشده است.</p>
-        <KoochTable aria-label="مقادیر تاریخی تغییر تقویم">
+        <KoochTable aria-label="مقادیر تاریخی تغییر تقویم" className="!min-w-0 table-fixed break-words [&_th]:whitespace-normal [&_th]:px-2 [&_th]:py-2 [&_td]:px-2 [&_td]:py-2">
           <KoochTableHeader><KoochTableRow>
             <KoochTableHead>اتاق</KoochTableHead><KoochTableHead>تاریخ</KoochTableHead>
             {current.kind === "pricing" && <KoochTableHead>نوع مهمان</KoochTableHead>}
             <KoochTableHead>قبل</KoochTableHead><KoochTableHead>بعد</KoochTableHead>
           </KoochTableRow></KoochTableHeader>
-          <KoochTableBody>{current.data.items.map(cell => <KoochTableRow key={`${cell.roomTypeId}:${cell.date}:${"guestType" in cell ? cell.guestType : "inventory"}`}>
-            <KoochTableCell><div className="space-y-1 text-xs">
-              <div>نام هنگام عملیات: {cell.historicalRoomName ?? "ثبت نشده"}</div>
-              <div>نام فعلی: {cell.currentRoomName ?? "در دسترس نیست"}</div>
-              <div className="text-muted-foreground">شناسه اتاق: {number(cell.roomTypeId)}</div>
-              {"physicalCapacity" in cell && <><div>ظرفیت فیزیکی تاریخی: {number(cell.physicalCapacity)}</div><div>ظرفیت اشغال‌شده تاریخی: {number(cell.claimedCapacity)}</div></>}
-            </div></KoochTableCell>
+          <KoochTableBody>{cells.map(cell => <KoochTableRow key={`${cell.roomTypeId}:${cell.date}:${"guestType" in cell ? cell.guestType : "inventory"}`}>
+            <KoochTableCell>{roomName(cell)}</KoochTableCell>
             <KoochTableCell><time dateTime={cell.date}>{formatCalendarDate(cell.date, "jalali", "ثبت نشده")}</time></KoochTableCell>
             {"guestType" in cell && <KoochTableCell>{cell.guestType === "Iranian" ? "ایرانی" : "خارجی"}</KoochTableCell>}
-            <KoochTableCell>{"basePrice" in cell.before ? cell.before.recordExists ? number(cell.before.basePrice) : "رکورد وجود نداشت" : <InventoryValue value={cell.before} />}</KoochTableCell>
-            <KoochTableCell>{"basePrice" in cell.after ? cell.after.recordExists ? number(cell.after.basePrice) : "رکورد وجود نداشت" : <InventoryValue value={cell.after} />}</KoochTableCell>
+            <KoochTableCell>{"basePrice" in cell.before ? cell.before.recordExists ? number(cell.before.basePrice) : "رکورد وجود نداشت" : <InventoryValue value={cell.before} other={cell.after as HistoricalInventoryValue} />}</KoochTableCell>
+            <KoochTableCell>{"basePrice" in cell.after ? cell.after.recordExists ? number(cell.after.basePrice) : "رکورد وجود نداشت" : <InventoryValue value={cell.after} other={cell.before as HistoricalInventoryValue} />}</KoochTableCell>
           </KoochTableRow>)}</KoochTableBody>
         </KoochTable>
-        {data.items.length === 0 && <p role="status">سلولی برای نمایش وجود ندارد.</p>}
-        <nav aria-label="صفحه‌بندی جزئیات" className="flex items-center justify-between gap-2 text-sm">
+        {cells.length === 0 && <p role="status">تغییری برای نمایش در این صفحه وجود ندارد.</p>}
+        {pageCount > 1 && <nav aria-label="صفحه‌بندی جزئیات" className="flex items-center justify-between gap-2 text-sm">
           <KoochButton size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>صفحه قبل</KoochButton>
           <span>صفحه {number(page)} از {number(pageCount)} · {number(data.totalCount)} سلول</span>
           <KoochButton size="sm" variant="outline" disabled={page >= pageCount} onClick={() => setPage(value => value + 1)}>صفحه بعد</KoochButton>
-        </nav>
+        </nav>}
       </>}
     </div>}
   </KoochDialog>;

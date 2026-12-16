@@ -60,9 +60,12 @@ it("renders authoritative timestamp, historical remaining zero and missing versu
   expect(within(table).getByText("رکورد وجود نداشت")).toBeTruthy();
   expect(within(table).getByText("باقی‌مانده تاریخی: ۰")).toBeTruthy();
   expect(within(table).getByText("قیمت: ۰")).toBeTruthy();
-  expect(within(table).getByText("نام هنگام عملیات: ثبت نشده")).toBeTruthy();
-  expect(within(table).getByText("نام فعلی: نام جدید")).toBeTruthy();
-  expect(within(table).getByText("قیمت اولیه: ثبت نشده")).toBeTruthy();
+  expect(within(table).getByText("نام جدید (نام فعلی)")).toBeTruthy();
+  expect(within(table).queryByText(/قیمت اولیه/)).toBeNull();
+  expect(within(table).queryByText(/ظرفیت تنظیم‌شده|ظرفیت فیزیکی|شناسه اتاق/)).toBeNull();
+  const timestamp = document.querySelector('time[datetime="2026-12-01T09:30:00Z"]')!;
+  expect(timestamp.children).toHaveLength(2);
+  expect(Array.from(timestamp.children).every(child => child.className === "block")).toBe(true);
 });
 
 it("renders pricing guest type, exact decimals and current/historical room names without inventing currency", async () => {
@@ -71,9 +74,10 @@ it("renders pricing guest type, exact decimals and current/historical room names
   render(<Harness guestType="Iranian" />); open(); const table = await screen.findByRole("table");
   expect(within(table).getByText("ایرانی")).toBeTruthy();
   expect(within(table).getByText("۱٬۲۰۰٫۲۵")).toBeTruthy();
-  expect(within(table).getByText("نام هنگام عملیات: نام قدیم")).toBeTruthy();
+  expect(within(table).getByText("نام قدیم")).toBeTruthy();
+  expect(within(table).queryByText(/نام جدید/)).toBeNull();
   expect(screen.getByText("کپی نرخ")).toBeTruthy();
-  expect(screen.getByText(/عنوان ارز تاریخی ثبت نشده/)).toBeTruthy();
+  expect(screen.queryByRole("navigation", { name: "صفحه‌بندی جزئیات" })).toBeNull();
   expect(mocks.inventory).not.toHaveBeenCalled();
 });
 
@@ -144,4 +148,50 @@ it("right-aligns the exact RTL empty message without changing panel sizing", () 
   render(<Harness panel empty />); fireEvent.click(screen.getByRole("button", { name: "تغییرات اخیر" }));
   const message = screen.getByText("تغییرات اخیر در این بخش نمایش داده می‌شوند.");
   expect(message.getAttribute("dir")).toBe("rtl"); expect(message.className).toContain("w-full text-right");
+});
+
+it("shows only changed inventory fields with remaining capacity first and no forced table width", async () => {
+  const response = inventory();
+  response.items[0] = { ...inventoryCell, before: { ...inventoryCell.after, remainingCapacity: 0, configuredCapacity: 1 },
+    after: { ...inventoryCell.after, remainingCapacity: 2, configuredCapacity: 3 } };
+  mocks.inventory.mockResolvedValue(response);
+  render(<Harness />); open(); const table = await screen.findByRole("table");
+  expect(within(table).getByText("باقی‌مانده تاریخی: ۰")).toBeTruthy();
+  expect(within(table).getByText("باقی‌مانده تاریخی: ۲")).toBeTruthy();
+  expect(within(table).queryByText(/وضعیت:|حداقل شب:|فروش بسته:|قیمت:|ظرفیت روز:/)).toBeNull();
+  expect(table.className).toContain("!min-w-0 table-fixed");
+});
+
+it("keeps closure-only changes visible without repeating unchanged capacity", async () => {
+  const response = inventory(); response.items[0] = { ...inventoryCell,
+    before: inventoryCell.after, after: { ...inventoryCell.after, isClosed: true } };
+  mocks.inventory.mockResolvedValue(response);
+  render(<Harness />); open(); const table = await screen.findByRole("table");
+  expect(within(table).getByText("فروش بسته: خیر")).toBeTruthy();
+  expect(within(table).getByText("فروش بسته: بله")).toBeTruthy();
+  expect(within(table).queryByText(/باقی‌مانده تاریخی:/)).toBeNull();
+});
+
+it("summarizes unique room names only for a complete operation, not a paginated subset", async () => {
+  const response = pricing(); response.totalCount = 3;
+  response.items = [response.items[0], { ...response.items[0], date: "2026-12-02" },
+    { ...response.items[0], roomTypeId: 21, historicalRoomName: null, currentRoomName: "اتاق دوم" }];
+  mocks.pricing.mockResolvedValue(response);
+  const view = render(<Harness guestType="Iranian" />); open(); await screen.findByRole("table");
+  const summary = screen.getByText("نام اتاق‌ها").nextElementSibling!;
+  expect(summary.textContent).toBe("نام قدیم، اتاق دوم (نام فعلی)");
+  view.unmount(); render(<Harness />); open(); await screen.findByRole("table");
+  expect(screen.getByText("فهرست کامل نام اتاق‌ها در پاسخ موجود نیست.")).toBeTruthy();
+  expect(mocks.inventory).toHaveBeenCalledTimes(1);
+});
+
+it("omits unchanged pricing rows while keeping zero-price changes", async () => {
+  const response = pricing(); response.totalCount = 2;
+  response.items.push({ ...response.items[0], roomTypeId: 21, historicalRoomName: "اتاق بدون تغییر", date: "2026-12-02", before: { recordExists: true, basePrice: 100 }, after: { recordExists: true, basePrice: 100 } });
+  mocks.pricing.mockResolvedValue(response);
+  render(<Harness guestType="Iranian" />); open(); const table = await screen.findByRole("table");
+  expect(within(table).getAllByRole("row")).toHaveLength(2);
+  expect(within(table).getByText("۰")).toBeTruthy();
+  expect(document.querySelector('time[datetime="2026-12-02"]')).toBeNull();
+  expect(screen.queryByText(/اتاق بدون تغییر/)).toBeNull();
 });
