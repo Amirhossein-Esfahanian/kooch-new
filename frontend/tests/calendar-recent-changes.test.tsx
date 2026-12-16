@@ -47,7 +47,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-it.each(["inventory", "pricing"] as const)("uses the shared RTL Undo icon without changing the %s hold button", async calendarType => {
+it.each(["inventory", "pricing"] as const)("uses a left-facing 16px Undo icon without changing the %s hold button", async calendarType => {
   render(<Harness calendarType={calendarType} presentation="inventory" />);
   await act(async () => {
     const task = operations.startWrite()!;
@@ -57,10 +57,17 @@ it.each(["inventory", "pricing"] as const)("uses the shared RTL Undo icon withou
   const button = screen.getByRole("button", { name: "بازگردانی" });
   const icon = button.querySelector<HTMLElement>('[style*="mask"]')!;
   expect(icon.style.mask).toContain("/svgs/arrow-u-turn-up-left.svg");
-  expect(icon.className).toContain("mirrorInRtl");
-  expect(icon.style.getPropertyValue("--kooch-icon-size")).toBe("1.5rem");
+  expect(icon.className).not.toContain("mirrorInRtl");
+  expect(icon.style.getPropertyValue("--kooch-icon-size")).toBe("1rem");
+  expect(icon.style.width).toBe("16px");
+  expect(icon.style.height).toBe("16px");
+  expect(icon.className).not.toMatch(/\b[hw]-6\b/);
   expect(icon.getAttribute("aria-hidden")).toBe("true");
   expect(button.className).toContain("w-fit min-w-0");
+  expect(button.className).toContain("items-center");
+  expect(button.style.gap).toBe("6px");
+  const buttonCss = readFileSync("components/KoochButton.module.css", "utf8");
+  expect(buttonCss).toMatch(/\.content\s*\{[^}]*align-items: center;[^}]*gap: inherit;/);
   expect(button.style.getPropertyValue("--kooch-hold-progress-color")).toBe("var(--primary)");
   mocks.preview.mockClear(); mocks.pricingPreview.mockClear();
   fireEvent.keyDown(button, { key: "Enter" });
