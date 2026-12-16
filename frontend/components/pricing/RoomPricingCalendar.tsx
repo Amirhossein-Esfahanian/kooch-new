@@ -17,6 +17,7 @@ export interface RoomPricingCalendarDay {
   isPast?: boolean;
   isHoliday?: boolean;
   isSelected?: boolean;
+  isDisabled?: boolean;
 }
 
 export interface RoomPricingCalendarRoom {
@@ -39,6 +40,7 @@ export function RoomPricingCalendar({
   layout = "responsive",
   audience = "operator",
   renderDayOverlay,
+  valueKind = "pricing",
 }: {
   rooms: RoomPricingCalendarRoom[];
   startOffset: number;
@@ -46,6 +48,7 @@ export function RoomPricingCalendar({
   layout?: "responsive" | "single";
   audience?: "operator" | "guest";
   renderDayOverlay?: (room: RoomPricingCalendarRoom, date: string) => ReactNode;
+  valueKind?: "pricing" | "inventory";
 }) {
   const isGuest = audience === "guest";
   return (
@@ -100,7 +103,7 @@ export function RoomPricingCalendar({
               const statusDescription = isGuest
                 ? day.availabilityLabel ? `، ${day.availabilityLabel}` : ""
                 : `، ${day.availabilityLabel ?? `${bookingLabel}، ${availabilityLabel}`}`;
-              const label = `${room.name}، ${day.dateLabel}${statusDescription}، نرخ ${day.priceAccessibleLabel}`;
+              const label = `${room.name}، ${day.dateLabel}${statusDescription}، ${valueKind === "inventory" ? "موجودی باقی‌مانده" : "نرخ"} ${day.priceAccessibleLabel}`;
               const content = isGuest ? (
                 <div className="flex flex-col items-center justify-center gap-0.5 text-center">
                   <span className={`text-base font-bold leading-none ${day.isPast ? "text-muted-foreground" : "text-foreground"}`}>
@@ -142,7 +145,7 @@ export function RoomPricingCalendar({
                   aria-label={label}
                   aria-pressed={Boolean(day.isSelected)}
                   className={`${className} ${overlay ? "w-full" : ""}`}
-                  disabled={day.isPast}
+                  disabled={day.isPast || day.isDisabled}
                   key={day.date}
                   onClick={() => room.onDaySelect?.(day.date)}
                   type="button"

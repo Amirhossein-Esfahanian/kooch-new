@@ -29,6 +29,7 @@ import {
   CalendarSelectionEditor,
 } from "@/components/CalendarRangeGridEditor";
 import RoomPricingMatrixEditor from "@/components/pricing/RoomPricingMatrixEditor";
+import { CalendarDisplayModeSelector } from "@/components/CalendarDisplayModeSelector";
 import { RoomPricingCalendar, type RoomPricingCalendarRoom } from "@/components/pricing/RoomPricingCalendar";
 import PricingBulkEditDialog, {
   PricingBulkEditPayload,
@@ -1463,111 +1464,12 @@ export function OwnerPricingGrid({
           className="flex min-w-0 flex-wrap items-center gap-2 lg:col-start-3 lg:row-start-1 lg:flex-nowrap lg:justify-self-end"
           dir="rtl"
         >
-          <div
-            aria-label="نوع نمایش قیمت"
-            className="inline-flex rounded-lg border border-border bg-muted p-1"
-            role="group"
-          >
-            <button
-              aria-label="نمایش پیش‌فرض"
-              disabled={operations.busy}
-              aria-pressed={viewMode === "default"}
-              className={`grid size-9 place-items-center rounded-lg transition-colors duration-150 ease-out ${
-                viewMode === "default"
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-muted-foreground hover:bg-background hover:text-foreground"
-              }`}
-              title="نمایش پیش‌فرض"
-              type="button"
-              onClick={() => {
-                if (viewMode === "default") return;
-                setUsePricingMatrix(false);
-                setUsePricingCalendar(false);
-                setCalendarEditorOpen(false);
-              }}
-            >
-              <span
-                aria-hidden="true"
-                className="size-5 bg-current"
-                style={{
-                  WebkitMaskImage: 'url("/svgs/default.svg")',
-                  WebkitMaskPosition: "center",
-                  WebkitMaskRepeat: "no-repeat",
-                  WebkitMaskSize: "contain",
-                  maskImage: 'url("/svgs/default.svg")',
-                  maskPosition: "center",
-                  maskRepeat: "no-repeat",
-                  maskSize: "contain",
-                }}
-              />
-            </button>
-            <button
-              aria-label="نمایش جدول"
-              disabled={operations.busy}
-              aria-pressed={viewMode === "table"}
-              className={`grid size-9 place-items-center rounded-lg transition-colors duration-150 ease-out ${
-                viewMode === "table"
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-muted-foreground hover:bg-background hover:text-foreground"
-              }`}
-              title="نمایش جدول"
-              type="button"
-              onClick={() => {
-                if (viewMode === "table") return;
-                setUsePricingMatrix(true);
-                setUsePricingCalendar(false);
-                setCalendarEditorOpen(false);
-              }}
-            >
-              <span
-                aria-hidden="true"
-                className="size-5 bg-current"
-                style={{
-                  WebkitMaskImage: 'url("/svgs/table-2.svg")',
-                  WebkitMaskPosition: "center",
-                  WebkitMaskRepeat: "no-repeat",
-                  WebkitMaskSize: "contain",
-                  maskImage: 'url("/svgs/table-2.svg")',
-                  maskPosition: "center",
-                  maskRepeat: "no-repeat",
-                  maskSize: "contain",
-                }}
-              />
-            </button>
-            <button
-              aria-label="نمایش تقویم"
-              disabled={operations.busy}
-              aria-pressed={viewMode === "calendar"}
-              className={`grid size-9 place-items-center rounded-lg transition-colors duration-150 ease-out ${
-                viewMode === "calendar"
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-muted-foreground hover:bg-background hover:text-foreground"
-              }`}
-              title="نمایش تقویم"
-              type="button"
-              onClick={() => {
-                if (viewMode === "calendar") return;
-                setUsePricingMatrix(false);
-                setUsePricingCalendar(true);
-                setCalendarEditorOpen(false);
-              }}
-            >
-              <span
-                aria-hidden="true"
-                className="size-5 bg-current"
-                style={{
-                  WebkitMaskImage: 'url("/svgs/calendar-2.svg")',
-                  WebkitMaskPosition: "center",
-                  WebkitMaskRepeat: "no-repeat",
-                  WebkitMaskSize: "contain",
-                  maskImage: 'url("/svgs/calendar-2.svg")',
-                  maskPosition: "center",
-                  maskRepeat: "no-repeat",
-                  maskSize: "contain",
-                }}
-              />
-            </button>
-          </div>
+          <CalendarDisplayModeSelector label="نوع نمایش قیمت" value={viewMode} disabled={operations.busy}
+            onChange={mode => {
+              setUsePricingMatrix(mode === "table");
+              setUsePricingCalendar(mode === "calendar");
+              setCalendarEditorOpen(false);
+            }} />
           <CalendarRecentChanges history={operations} />
         </div>
 

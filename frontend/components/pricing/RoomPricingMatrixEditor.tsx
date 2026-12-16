@@ -9,6 +9,9 @@ import {
   CalendarSelectionEditor,
 } from "@/components/CalendarRangeGridEditor";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
+import { KoochButton } from "@/components/KoochButton";
+import { RoomPricingCalendar } from "./RoomPricingCalendar";
+import type { AvailabilityStatus } from "@/lib/owner-api";
 
 type PricingMatrixRoom = {
   id: number | string;
@@ -68,6 +71,14 @@ export interface RoomPricingMatrixEditorProps<
   childPrice?: number | null;
   extraGuestPrice?: number | null;
   renderCellOverlay?: (row: RowType, date: string) => ReactNode;
+  /** Opt-in inventory editing; pricing consumers keep their existing behavior. */
+  inventory?: {
+    getValue: (rowId: RowType["id"], date: string) => { remainingCapacity: number; status: AvailabilityStatus };
+    statusOptions: { value: AvailabilityStatus; label: string }[];
+  };
+  layout?: "table" | "calendar";
+  calendarStartOffset?: number;
+  interactionDisabled?: boolean;
 }
 
 export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
@@ -90,6 +101,10 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
   loading = false,
   readonly = false,
   renderCellOverlay,
+  inventory,
+  layout = "table",
+  calendarStartOffset = 0,
+  interactionDisabled = false,
 }: RoomPricingMatrixEditorProps<RowType>) {
   const [storedSelection, setSelection] = useState(() => new Set<string>());
   const [editorValue, setEditorValue] = useState<number | "">("");
@@ -98,6 +113,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
   const [panelOpen, setPanelOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [localError, setLocalError] = useState("");
+  const [inventoryStatus, setInventoryStatus] = useState<AvailabilityStatus | "">("");
   const matrixRootRef = useRef<HTMLDivElement | null>(null);
   const matrixViewportRef = useRef<HTMLDivElement | null>(null);
   const [matrixViewportHeight, setMatrixViewportHeight] = useState<
@@ -113,6 +129,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
   const selectionScope = [...selection].sort().join(",");
   const latestSelectionScope = useRef(selectionScope);
   latestSelectionScope.current = selectionScope;
+  useEffect(() => { setInventoryStatus(""); }, [selectionScope]);
   const selectedItems = useMemo(() => Array.from(selection), [selection]);
   const selectedCells = useMemo(() => {
     return selectedItems
@@ -143,10 +160,10 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
     return selectedCells
       .map((cell) => {
         const value = getCellValue(cell.roomId, cell.date);
-        return pricingValueResolver(value)?.basePrice ?? 0;
+        return inventory ? inventory.getValue(cell.roomId, cell.date).remainingCapacity : pricingValueResolver(value)?.basePrice ?? 0;
       })
       .filter((value) => Number.isFinite(value));
-  }, [selectedCells, getCellValue, pricingValueResolver]);
+  }, [selectedCells, getCellValue, pricingValueResolver, inventory]);
 
   const hasMixedValues =
     selectedValues.length > 0 && new Set(selectedValues).size > 1;
@@ -202,7 +219,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
       window.removeEventListener("resize", updateHeight);
       resizeObserver?.disconnect();
     };
-  }, [loading, rows.length, days.length]);
+  }, [loading, rows.length, days.length, layout]);
 
   useLayoutEffect(() => {
     if (loading) return;
@@ -233,14 +250,14 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
     });
 
     return () => window.cancelAnimationFrame(frame);
-  }, [days, loading, rows.length]);
+  }, [days, loading, rows.length, layout]);
 
   function keyFor(roomId: number | string, date: string) {
     return `${roomId}|${date}`;
   }
 
   function toggleCell(roomId: number | string, date: string) {
-    if (readonly) return;
+    if (readonly || (inventory && saving) || interactionDisabled) return;
     if (disabledDateResolver?.(date)) return;
     const k = keyFor(roomId, date);
     setSelection((s) => {
@@ -252,7 +269,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
   }
 
   function toggleDayRow(date: string) {
-    if (readonly) return;
+    if (readonly || (inventory && saving) || interactionDisabled) return;
     if (disabledDateResolver?.(date)) return;
     setSelection((s) => {
       const next = new Set(s);
@@ -271,7 +288,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
   }
 
   function toggleRoomColumn(roomId: number | string) {
-    if (readonly) return;
+    if (readonly || (inventory && saving) || interactionDisabled) return;
     setSelection((s) => {
       const next = new Set(s);
       // only consider selectable dates
@@ -293,6 +310,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
     setSelection(new Set());
     setEditorValue("");
     setLocalError("");
+    setInventoryStatus("");
   }
 
   function buildPayloadForApply(value: number): CalendarRangeApplyPayload {
@@ -318,7 +336,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
       startDate: dates[0] ?? days[0]?.date ?? "",
       endDate: dates[dates.length - 1] ?? days[days.length - 1]?.date ?? "",
       value,
-      basePrice: value,
+      ...(inventory ? { status: inventoryStatus || undefined } : { basePrice: value }),
       items,
       selectionRangeCount: items.length,
     } satisfies CalendarRangeApplyPayload;
@@ -334,7 +352,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
       if (latestSelectionScope.current !== selectionScope) return;
       if (await onApplyRange(payload) === false) return;
       toast.success(
-        `قیمت برای ${toPersianNumber(selectedItems.length)} سلول اعمال شد.`,
+        `${inventory ? "موجودی" : "قیمت"} برای ${toPersianNumber(selectedItems.length)} سلول اعمال شد.`,
       );
       if (latestSelectionScope.current === selectionScope) {
         clearSelections();
@@ -342,7 +360,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
       }
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "اعمال قیمت با خطا مواجه شد.";
+        error instanceof Error ? error.message : inventory ? "اعمال موجودی با خطا مواجه شد." : "اعمال قیمت با خطا مواجه شد.";
       setLocalError(message);
       toast.error(message);
     } finally {
@@ -361,11 +379,11 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
   }
 
   async function handleApply(value: number) {
-    if (!selectedItems.length || !Number.isFinite(value)) return;
+    if (!selectedItems.length || !Number.isFinite(value) || interactionDisabled) return;
 
     // When the parent supplies the authoritative confirmation flow, use it
     // instead of showing this component's legacy outlier dialog as well.
-    if (!confirmApplyRange && isOutlierValue(value)) {
+    if (!inventory && !confirmApplyRange && isOutlierValue(value)) {
       setPendingValue(value);
       setConfirmOpen(true);
       return;
@@ -400,11 +418,31 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
         <div className="text-sm text-muted-foreground">
           {selectedItems.length > 0
             ? `${toPersianNumber(selectedDayCount)} روز انتخاب شده`
-            : "برای ویرایش قیمت، سلول‌هایی را انتخاب کنید."}
+            : inventory ? "برای ویرایش موجودی، سلول‌هایی را انتخاب کنید." : "برای ویرایش قیمت، سلول‌هایی را انتخاب کنید."}
         </div>
       </div>
 
-      <div className="w-full min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      {layout === "calendar" ? <RoomPricingCalendar startOffset={calendarStartOffset} valueKind={inventory ? "inventory" : "pricing"}
+        renderDayOverlay={(room, date) => {
+          const row = rows.find(item => Number(item.id) === room.id);
+          return row ? renderCellOverlay?.(row, date) : null;
+        }} rooms={rows.map(row => ({
+          id: Number(row.id), name: row.label,
+          headerActions: <KoochButton size="sm" variant="ghost" disabled={readonly || saving || interactionDisabled}
+            onClick={() => toggleRoomColumn(row.id)}>انتخاب همه روزها</KoochButton>,
+          onDaySelect: date => toggleCell(row.id, date),
+          days: days.map(day => {
+            const value = inventory?.getValue(row.id, day.date);
+            const amount = value?.remainingCapacity ?? pricingValueResolver(getCellValue(row.id, day.date)).basePrice;
+            return { date: day.date, dayLabel: day.label, dateLabel: `${day.weekday} ${day.label}`,
+              priceLabel: formatPrice(amount), priceAccessibleLabel: formatPrice(amount),
+              availableUnits: value?.remainingCapacity ?? 0, totalInventory: row.totalInventory,
+              status: value?.status ?? "Available", isPast: Boolean(disabledDateResolver?.(day.date)),
+              isDisabled: readonly || saving || interactionDisabled,
+              isHoliday: holidayDateResolver?.(day.date) ?? day.weekday.includes("جمعه"),
+              isSelected: selection.has(keyFor(row.id, day.date)) };
+          }),
+        }))} /> : <div className="w-full min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
         <div
           ref={matrixViewportRef}
           aria-busy={loading}
@@ -441,7 +479,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
                 ))}
               </div>
               <p className="mt-3 text-right text-xs font-medium text-muted-foreground">
-                در حال بارگذاری قیمت‌ها…
+                {inventory ? "در حال بارگذاری موجودی…" : "در حال بارگذاری قیمت‌ها…"}
               </p>
             </div>
           ) : (
@@ -502,13 +540,12 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
                       </th>
                       {rows.map((r) => {
                         const cell = getCellValue(r.id, d.date) ?? {};
-                        const basePrice =
-                          pricingValueResolver(cell)?.basePrice ?? 0;
+                        const basePrice = inventory ? inventory.getValue(r.id, d.date).remainingCapacity : pricingValueResolver(cell)?.basePrice ?? 0;
                         const inventoryValue =
                           getInventoryValue?.(r.id, d.date) ?? null;
                         const k = keyFor(r.id, d.date);
                         const selected = selection.has(k);
-                        const disabled = readonly || isDisabled;
+                        const disabled = readonly || isDisabled || (Boolean(inventory) && (saving || interactionDisabled));
                         const inventoryLabel =
                           inventoryValue && inventoryValue.totalInventory > 0
                             ? `${toPersianNumber(inventoryValue.availableCount)}/${toPersianNumber(inventoryValue.totalInventory)}`
@@ -520,6 +557,8 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
                           >
                             <button
                               type="button"
+                              aria-label={inventory ? `${r.label}، ${d.date}، موجودی باقی‌مانده ${toPersianNumber(basePrice)}` : undefined}
+                              aria-pressed={inventory ? selected : undefined}
                               disabled={disabled}
                               onClick={() => toggleCell(r.id, d.date)}
                               className={`h-full w-full px-1 py-0.5 text-center transition duration-150 ease-out ${selected ? "bg-primary/15 ring-1 ring-inset ring-primary" : disabled ? "bg-muted text-muted-foreground" : d.isToday ? "bg-primary/[0.04] hover:bg-primary/[0.08]" : "bg-card hover:bg-muted/70"}`}
@@ -530,12 +569,12 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
                               >
                                 {formatPrice(basePrice)}
                               </div>
-                              <div
+                              {!inventory && <div
                                 className="truncate text-[9px] leading-3 text-muted-foreground"
                                 title="موجودی روز / ظرفیت کل"
                               >
                                 {inventoryLabel}
-                              </div>
+                              </div>}
                             </button>
                             {renderCellOverlay?.(r, d.date)}
                           </td>
@@ -548,12 +587,21 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
             </table>
           )}
         </div>
-      </div>
+      </div>}
 
       <CalendarSelectionEditor
         error={localError}
         mixedPricingValue={hasMixedValues}
-        mode="pricing"
+        mode={inventory ? "inventory" : "pricing"}
+        remainingInventory={Boolean(inventory)}
+        inventoryValue={typeof editorValue === "number" ? editorValue : Number.NaN}
+        onInventoryValueChange={value => { setEditorValue(value); setLocalError(""); }}
+        inventoryStatus={inventoryStatus}
+        onInventoryStatusChange={setInventoryStatus}
+        statusOptions={inventory?.statusOptions}
+        mixedInventoryValue={hasMixedValues}
+        minValue={inventory ? 0 : undefined}
+        maxValue={inventory ? rows.find(row => String(row.id) === String(selectedCells[0]?.roomId))?.totalInventory : undefined}
         onCancel={clearSelections}
         onCopyPricing={
           onCopyPricing ? () => void handleCopyPricing() : undefined
@@ -567,19 +615,19 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
           if (typeof editorValue === "number" && Number.isFinite(editorValue)) {
             return handleApply(editorValue);
           }
-          setLocalError("قیمت معتبر وارد کنید.");
+          setLocalError(inventory ? "موجودی معتبر وارد کنید." : "قیمت معتبر وارد کنید.");
         }}
         open={panelOpen}
         priceValue={typeof editorValue === "number" ? editorValue : Number.NaN}
         pricingCurrencyLabel={pricingCurrencyLabel}
         quickPricePresets={quickPricePresets}
-        saving={saving}
+        saving={saving || interactionDisabled}
         selectedCount={selectedItems.length}
         selectedDayCount={selectedDayCount}
         selectedRoomLabels={selectedRoomLabels}
         selectionRangeCount={selectedItems.length}
         valueInputType="number"
-        valueLabel="نرخ اتاق"
+        valueLabel={inventory ? "موجودی باقی‌مانده" : "نرخ اتاق"}
       />
 
       <KoochConfirmDialog

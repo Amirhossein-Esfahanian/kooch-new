@@ -61,8 +61,8 @@ it("records committed inventory writes using preview cells rather than returned 
   const display = screen.getByRole("group", { name: "نوع نمایش موجودی" });
   expect(within(display).getAllByRole("button")).toHaveLength(3);
   expect(within(display).getByRole("button", { name: "نمایش پیش‌فرض" }).getAttribute("aria-pressed")).toBe("true");
-  expect((within(display).getByRole("button", { name: "نمایش جدول" }) as HTMLButtonElement).disabled).toBe(true);
-  const toggle = screen.getByRole("checkbox", { name: "نمایش رزروها" });
+  expect((within(display).getByRole("button", { name: "نمایش جدول" }) as HTMLButtonElement).disabled).toBe(false);
+  const toggle = screen.getByRole("switch", { name: "نمایش رزروها" });
   expect((toggle as HTMLInputElement).checked).toBe(true);
   await screen.findByRole("button", { name: "ثبت آزمایشی" });
   const dots = document.querySelector<HTMLElement>("[data-calendar-reservation-control]")!;

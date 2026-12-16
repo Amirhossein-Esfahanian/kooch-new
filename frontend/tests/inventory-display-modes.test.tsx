@@ -1,0 +1,114 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import dayjs from "dayjs";
+import { OwnerInventoryGrid } from "@/components/owner/OwnerInventoryGrid";
+import { readCalendarOperationHistory, synchronizeCalendarHistoryUser } from "@/lib/calendar-operation-history";
+
+const mocks = vi.hoisted(() => ({ api: vi.fn(), preview: vi.fn() }));
+vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: true, loading: false, user: { userId: 7 }, propertyMemberships: [] }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/components/owner/useInventoryReservations", () => ({ useInventoryReservations: () => ({
+  canView: true, indicator: () => <button type="button">رزروهای روز</button>, overlay: null,
+}) }));
+vi.mock("@/lib/owner-api", async original => ({ ...await original<typeof import("@/lib/owner-api")>(),
+  apiRequest: mocks.api, previewInventoryUndo: mocks.preview }));
+const operationId = "00000000-0000-4000-8000-000000000001";
+const today = dayjs().format("YYYY-MM-DD");
+const historyScope = { userId: 7, propertyId: 10, calendarType: "inventory" as const };
+const writes = () => mocks.api.mock.calls.filter(([url]) => url.endsWith("/inventory/bulk-cells"));
+const day = { availabilityId: 1, roomTypeId: 20, date: today, configuredCapacity: 2, claimedCapacity: 1,
+  remainingCapacity: 1, availableCount: 1, configuredStatus: "Available", status: "Available", isClosed: false };
+
+beforeEach(() => {
+  vi.clearAllMocks(); sessionStorage.clear(); localStorage.clear(); synchronizeCalendarHistoryUser(7);
+  Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
+  window.matchMedia = vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  mocks.api.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/inventory/bulk-cells/preview")) return { propertyId: 10, items: [], conflicts: [], hasConflicts: false };
+    if (init?.method === "POST") return [{ ...day, remainingCapacity: 2, availableCount: 2, inventoryOperationId: operationId }];
+    return { propertyId: 10, roomTypes: [{ roomTypeId: 20, name: "اتاق تست", totalInventory: 4, inventoryMode: "TypeBasedInventory", days: [day] }] };
+  });
+  mocks.preview.mockResolvedValue({ propertyId: 10, operationId, canUndo: true, reviewHash: "A".repeat(64), conflicts: [],
+    cells: [{ roomTypeId: 20, date: today, restoreRecordExists: true, configuredCapacity: 2, status: "Available", isClosed: false }] });
+});
+
+async function openView(mode: "پیش‌فرض" | "جدول" | "تقویم") {
+  render(<OwnerInventoryGrid propertyId={10} />);
+  await screen.findByRole("button", { name: "اتاق تست" });
+  fireEvent.click(screen.getByRole("button", { name: `نمایش ${mode}` }));
+}
+function selectDay(mode: "جدول" | "تقویم") {
+  fireEvent.click(screen.getByRole("button", { name: mode === "جدول"
+    ? `اتاق تست، ${today}، موجودی باقی‌مانده ۱` : /اتاق تست،.*موجودی باقی‌مانده ۱$/ }));
+}
+function edit(value = "2") {
+  fireEvent.click(screen.getByRole("button", { name: "بازکردن پنل ویرایش" }));
+  fireEvent.change(screen.getByLabelText("موجودی باقی‌مانده"), { target: { value } });
+  fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
+}
+
+it.each(["پیش‌فرض", "جدول", "تقویم"] as const)("renders real %s view and hides dots without changing data or fetching", async mode => {
+  await openView(mode);
+  expect(screen.getByRole("button", { name: `نمایش ${mode}` }).getAttribute("aria-pressed")).toBe("true");
+  if (mode === "جدول") expect(screen.getByRole("table")).toBeTruthy();
+  if (mode === "تقویم") expect(screen.getByRole("button", { name: "انتخاب همه روزها" })).toBeTruthy();
+  const toggle = screen.getByRole("switch", { name: "نمایش رزروها" });
+  expect((toggle as HTMLInputElement).checked).toBe(true);
+  expect(screen.getAllByRole("button", { name: "رزروهای روز" }).length).toBeGreaterThan(0);
+  const requests = mocks.api.mock.calls.length;
+  fireEvent.click(toggle); expect(screen.queryByRole("button", { name: "رزروهای روز" })).toBeNull();
+  fireEvent.click(toggle); expect(screen.getAllByRole("button", { name: "رزروهای روز" }).length).toBeGreaterThan(0);
+  expect(mocks.api.mock.calls).toHaveLength(requests);
+});
+
+it.each(["جدول", "تقویم"] as const)("edits remaining inventory through existing preview/write/history in %s", async mode => {
+  await openView(mode); selectDay(mode); edit();
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(JSON.parse(writes()[0][1].body)).toMatchObject({ remainingCapacity: 2, items: [{ roomTypeId: 20, date: today }] });
+  expect(JSON.parse(writes()[0][1].body).basePrice).toBeUndefined();
+  await waitFor(() => expect(readCalendarOperationHistory(historyScope)).toHaveLength(1));
+  expect(readCalendarOperationHistory(historyScope)[0]).toMatchObject({ operationId, affectedRoomDayCount: 1 });
+  await waitFor(() => expect(screen.queryByText("۱ اتاق/روز انتخاب شده")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "تغییرات اخیر" }));
+  expect(screen.getByRole("button", { name: "بازگردانی" })).toBeTruthy();
+  expect(screen.getByLabelText("ردیف ۱")).toBeTruthy();
+});
+
+it("keeps matrix selection when switching to the room calendar", async () => {
+  await openView("جدول"); selectDay("جدول");
+  fireEvent.click(screen.getByRole("button", { name: "نمایش تقویم" }));
+  expect(screen.getByRole("button", { name: /اتاق تست،.*موجودی باقی‌مانده ۱$/ }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getAllByText("۱ اتاق/روز انتخاب شده").length).toBeGreaterThan(0);
+  expect(writes()).toHaveLength(0);
+});
+
+it.each(["جدول", "تقویم"] as const)("rejects inventory above the physical ceiling before preview in %s", async mode => {
+  await openView(mode); selectDay(mode); edit("5");
+  await screen.findByText("ظرفیت انتخاب‌شده نمی‌تواند بیشتر از ۴ باشد.");
+  expect(writes()).toHaveLength(0);
+  expect(mocks.api.mock.calls.filter(([url]) => url.endsWith("/inventory/bulk-cells/preview"))).toHaveLength(0);
+  expect(screen.getAllByText("۱ اتاق/روز انتخاب شده").length).toBeGreaterThan(0);
+});
+
+it.each(["جدول", "تقویم"] as const)("preserves adjustment cancellation, selection and explicit confirmation in %s", async mode => {
+  const original = mocks.api.getMockImplementation()!;
+  const cell = { roomTypeId: 20, date: today, physicalCapacity: 4, configuredCapacity: 3, claimedCapacity: 3,
+    currentRemainingCapacity: 0, requestedRemainingCapacity: 2, maximumRemainingCapacity: 1,
+    proposedRemainingCapacity: 1, proposedConfiguredCapacity: 4, hasInventoryRecord: true,
+    configuredStatus: "Available", isClosed: false, proposedStatus: "Available", proposedIsClosed: false, isAdjusted: true };
+  mocks.api.mockImplementation((url, init) => url.endsWith("/inventory/bulk-cells/preview")
+    ? Promise.resolve({ propertyId: 10, requestedRemainingCapacity: 2, reviewHash: "B".repeat(64), items: [cell], conflicts: [cell], hasConflicts: true,
+      affectedRoomTypeCount: 1, affectedDateCount: 1, affectedCellCount: 1, conflictingDateCount: 1, conflictingCellCount: 1 }) : original(url, init));
+  await openView(mode); selectDay(mode); edit();
+  let review = await screen.findByRole("dialog", { name: "بررسی تعدیل موجودی" });
+  fireEvent.click(within(review).getByRole("button", { name: "انصراف" }));
+  await waitFor(() => expect((screen.getByRole("button", { name: "ذخیره" }) as HTMLButtonElement).disabled).toBe(false));
+  expect(writes()).toHaveLength(0);
+  expect(screen.getAllByText("۱ اتاق/روز انتخاب شده").length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
+  review = await screen.findByRole("dialog", { name: "بررسی تعدیل موجودی" });
+  fireEvent.click(within(review).getByRole("button", { name: "اعمال موجودی مجاز" }));
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(JSON.parse(writes()[0][1].body)).toMatchObject({ confirmAdjustedCapacity: true, adjustmentReviewHash: "B".repeat(64) });
+});

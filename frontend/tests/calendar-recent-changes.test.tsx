@@ -103,6 +103,7 @@ it("keeps all inventory entries in a three-row scroll area with primary hold pro
   expect(list.tabIndex).toBe(0);
   const rows = within(list).getAllByRole("listitem");
   expect(rows).toHaveLength(4);
+  expect(rows.map(row => row.firstElementChild?.textContent)).toEqual(["۱", "۲", "۳", "۴"]);
   expect(rows.every(row => row.className.includes("h-5") && row.className.includes("grid-cols-"))).toBe(true);
   expect(readCalendarOperationHistory(scope).map(item => item.operationId)).toEqual([id(4), id(3), id(2), id(1)]);
   mocks.preview.mockClear();
@@ -118,6 +119,7 @@ it("keeps all inventory entries in a three-row scroll area with primary hold pro
   expect(mocks.apply).toHaveBeenCalledTimes(1);
   expect(mocks.apply.mock.calls[0][1]).toBe(id(4));
   expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+  expect(within(list).getAllByRole("listitem").map(row => row.firstElementChild?.textContent)).toEqual(["۱", "۲", "۳"]);
 });
 
 it("binds hold, preview, apply and refresh to one latest operation and blocks concurrent writes/duplicates", async () => {

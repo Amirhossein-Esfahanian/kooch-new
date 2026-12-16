@@ -25,7 +25,9 @@ import { KoochAlert } from "@/components/KoochAlert";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
-import { KoochCheckbox } from "@/components/KoochFormControls";
+import { KoochSwitch } from "@/components/KoochSwitch";
+import { CalendarDisplayModeSelector, type CalendarDisplayMode } from "@/components/CalendarDisplayModeSelector";
+import RoomPricingMatrixEditor from "@/components/pricing/RoomPricingMatrixEditor";
 import { InventoryAdjustmentReview, remainingInventoryRequest, requiresBulkCalendarConfirmation, useInventoryAdjustmentReview } from "./InventoryAdjustmentReview";
 import { useInventoryReservations } from "./useInventoryReservations";
 import { useCalendarOperationHistory } from "./useCalendarOperationHistory";
@@ -127,6 +129,7 @@ export function OwnerInventoryGrid({
   );
   const [loading, setLoading] = useState(false);
   const [showReservations, setShowReservations] = useState(true);
+  const [viewMode, setViewMode] = useState<CalendarDisplayMode>("default");
   const [error, setError] = useState("");
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
   const [bulkConfirmPayload, setBulkConfirmPayload] =
@@ -233,6 +236,7 @@ export function OwnerInventoryGrid({
         roomTypeId: Number(rowId),
         date,
         availableCount: 0,
+        remainingCapacity: 0,
         claimedCapacity: 0,
         status: "Unavailable" as AvailabilityStatus,
       }
@@ -355,20 +359,8 @@ export function OwnerInventoryGrid({
             <InventoryRecentChangesPanel key={propertyId} history={operations} />
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-2 lg:col-start-3 lg:row-start-1 lg:flex-nowrap lg:justify-self-end" dir="rtl">
-            <div role="group" aria-label="نوع نمایش موجودی" className="inline-flex rounded-lg border border-border bg-muted p-1">
-              {[
-                { label: "نمایش پیش‌فرض", asset: "default.svg", active: true },
-                { label: "نمایش جدول", asset: "table-2.svg", active: false },
-                { label: "نمایش تقویم", asset: "calendar-2.svg", active: false },
-              ].map(option => <KoochButton key={option.label} type="button" size="sm" variant={option.active ? "primary" : "ghost"}
-                className="size-9 shrink-0 p-0"
-                disabled={!option.active} aria-pressed={option.active} aria-label={option.label}
-                title={option.active ? option.label : `${option.label} برای موجودی در دسترس نیست`}>
-                <span aria-hidden="true" className="size-5 bg-current" style={{ mask: `url(/svgs/${option.asset}) center / contain no-repeat`, WebkitMask: `url(/svgs/${option.asset}) center / contain no-repeat` }} />
-              </KoochButton>)}
-            </div>
-            <KoochCheckbox label="نمایش رزروها" checked={showReservations}
-              labelClassName="whitespace-nowrap text-xs text-muted-foreground"
+            <CalendarDisplayModeSelector label="نوع نمایش موجودی" value={viewMode} onChange={setViewMode} disabled={operations.busy} />
+            <KoochSwitch label="نمایش رزروها" checked={showReservations}
               onChange={event => setShowReservations(event.target.checked)} />
           </div>
           <div className="grid grid-cols-3 gap-2 lg:col-start-2 lg:row-start-1 lg:justify-self-center" dir="rtl">
@@ -451,7 +443,21 @@ export function OwnerInventoryGrid({
               </p>
             )}
             <div className="mt-3 w-full max-w-full min-w-0 overflow-hidden border-t border-border pt-2">
-              <CalendarRangeGridEditor
+              {viewMode !== "default" ? <RoomPricingMatrixEditor
+                key={propertyId}
+                rows={rows} days={gridDays} getCellValue={getCellValue} onApplyRange={applyRange}
+                inventory={{ getValue: (id, date) => {
+                  const day = getCellValue(id, date);
+                  return { remainingCapacity: day.remainingCapacity ?? day.availableCount, status: day.status };
+                }, statusOptions }}
+                layout={viewMode === "calendar" ? "calendar" : "table"}
+                calendarStartOffset={(monthStart.day() + 1) % 7}
+                loading={loading} interactionDisabled={operations.busy || loading}
+                disabledDateResolver={date => dayjs(date).isBefore(dayjs().startOf("day"), "day")}
+                renderCellOverlay={(row, date) => <span hidden={!showReservations} className="absolute bottom-0 end-0 z-10" data-calendar-reservation-control>
+                  {reservations.indicator(row.roomTypeId, row.label, date, row.days.find(day => day.date === date)?.claimedCapacity, row.days.find(day => day.date === date)?.reservationCount)}
+                </span>}
+              /> : <CalendarRangeGridEditor
                 calendarType="jalali"
                 compactSelectionModeControls
                 cellStateResolver={(_row, _date, day) => cellVariant(day)}
@@ -480,7 +486,7 @@ export function OwnerInventoryGrid({
                 statusOptions={statusOptions}
                 valueInputType="number"
                 valueLabel="موجودی باقی‌مانده"
-              />
+              />}
             </div>
             <p className="mt-2 text-xs text-muted-foreground">
               روی یک سلول کلیک کنید و بازه را با دستگیره‌ها تغییر دهید.
