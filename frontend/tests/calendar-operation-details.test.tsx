@@ -60,11 +60,12 @@ it("renders authoritative timestamp, historical remaining zero and missing versu
   expect(screen.getByText("تغییر موجودی")).toBeTruthy();
   expect(document.querySelector('time[datetime="2026-12-01T09:30:00Z"]')).toBeTruthy();
   expect(within(table).getAllByText("رکورد وجود نداشت").length).toBeGreaterThan(0);
-  const capacity = within(table).getByText("باقی‌مانده تاریخی").parentElement!;
+  const capacity = within(table).getByText("ظرفیت قابل فروش").parentElement!;
   expect(within(capacity).getByText("۰")).toBeTruthy();
   const price = within(table).getByText("قیمت").parentElement!;
   expect(within(price).getByText("۰")).toBeTruthy();
-  expect(within(table).getByText("نام جدید (نام فعلی)")).toBeTruthy();
+  expect(screen.getByText("نام اتاق‌ها").nextElementSibling?.textContent).toBe("نام جدید");
+  expect(within(table).queryByRole("list")).toBeNull();
   expect(within(table).queryByText(/قیمت اولیه/)).toBeNull();
   expect(within(table).queryByText(/ظرفیت تنظیم‌شده|ظرفیت فیزیکی|شناسه اتاق/)).toBeNull();
   const timestamp = document.querySelector('time[datetime="2026-12-01T09:30:00Z"]')!;
@@ -78,7 +79,7 @@ it("renders pricing guest type, exact decimals and current/historical room names
   render(<Harness guestType="Iranian" />); open(); const table = await summary();
   expect(within(table).getByText("نوع مهمان: ایرانی")).toBeTruthy();
   expect(within(table).getByText("۱٬۲۰۰٫۲۵")).toBeTruthy();
-  expect(within(table).getByText("نام قدیم")).toBeTruthy();
+  expect(screen.getByText("نام اتاق‌ها").nextElementSibling?.textContent).toBe("نام قدیم");
   expect(within(table).queryByText(/نام جدید/)).toBeNull();
   expect(screen.getByText("کپی نرخ")).toBeTruthy();
   expect(screen.queryByRole("navigation", { name: "صفحه‌بندی جزئیات" })).toBeNull();
@@ -103,7 +104,7 @@ it("loads every API page before displaying complete names, dates, counts and tra
     items: [{ ...inventoryCell, roomTypeId: 21, currentRoomName: "اتاق دوم", date: "2026-12-02" }] }));
   await summary();
   expect(mocks.inventory).toHaveBeenLastCalledWith(10, id, 2, expect.any(AbortSignal));
-  expect(screen.getByText("نام اتاق‌ها").nextElementSibling?.textContent).toBe("نام جدید (نام فعلی)، اتاق دوم (نام فعلی)");
+  expect(screen.getByText("نام اتاق‌ها").nextElementSibling?.textContent).toBe("نام جدید، اتاق دوم");
   expect(screen.getByText("اتاق/روز تغییرکرده:").nextElementSibling?.textContent).toBe("۲");
   expect(screen.queryByRole("table")).toBeNull();
   expect(screen.queryByRole("navigation", { name: "صفحه‌بندی جزئیات" })).toBeNull();
@@ -170,6 +171,7 @@ it("shows only changed inventory fields in a compact scrollable dialog without a
   expect(screen.queryByRole("table")).toBeNull();
   const dialog = screen.getByRole("dialog");
   expect(dialog.className).toContain("max-w-md");
+  expect(dialog.className).toContain("!max-w-[25rem]");
   expect(dialog.querySelector('[data-slot="dialog-body"]')?.className).toContain("max-h-[65vh]");
 });
 
@@ -181,7 +183,7 @@ it("keeps closure-only changes visible without repeating unchanged capacity", as
   expect(within(content).getByText("فروش بسته")).toBeTruthy();
   expect(within(content).getByText("خیر")).toBeTruthy();
   expect(within(content).getByText("بله")).toBeTruthy();
-  expect(within(content).queryByText(/باقی‌مانده تاریخی/)).toBeNull();
+  expect(within(content).queryByText(/ظرفیت قابل فروش/)).toBeNull();
 });
 
 it("summarizes unique room names for the complete operation", async () => {
@@ -190,7 +192,7 @@ it("summarizes unique room names for the complete operation", async () => {
     { ...response.items[0], roomTypeId: 21, historicalRoomName: null, currentRoomName: "اتاق دوم" }];
   mocks.pricing.mockResolvedValue(response);
   render(<Harness guestType="Iranian" />); open(); await summary();
-  expect(screen.getByText("نام اتاق‌ها").nextElementSibling?.textContent).toBe("نام قدیم، اتاق دوم (نام فعلی)");
+  expect(screen.getByText("نام اتاق‌ها").nextElementSibling?.textContent).toBe("نام قدیم، اتاق دوم");
 });
 
 it("omits unchanged pricing rows while keeping zero-price changes", async () => {
@@ -262,4 +264,50 @@ it("aborts a pending later page on scope change without exposing the partial ope
   view.rerender(<Harness propertyId={11} />); expect(signal.aborted).toBe(true);
   await act(async () => respond({ ...inventory(2), pageSize: 1, totalCount: 2 }));
   expect(screen.queryByRole("dialog")).toBeNull(); expect(screen.queryByText("نام اتاق‌ها")).toBeNull();
+});
+
+it.each([undefined, "Iranian"] as const)("uses contextual titles and balanced RTL metadata for %s", async guestType => {
+  render(<Harness guestType={guestType} />); open(); await summary();
+  const dialog = screen.getByRole("dialog", { name: guestType ? "جزئیات تغییر قیمت" : "جزئیات تغییر ظرفیت" });
+  const date = within(dialog).getByText("زمان ثبت").parentElement!;
+  const metadata = date.parentElement!;
+  expect(metadata.className).toContain("grid grid-cols-2");
+  expect(Array.from(metadata.children).map(child => child.firstElementChild?.textContent)).toEqual(["زمان ثبت", "نوع عملیات", "نام اتاق‌ها", "تاریخ‌های تغییر"]);
+  expect(dialog.getAttribute("dir")).toBeNull();
+  expect(dialog.closest('[dir="rtl"]')).toBeTruthy();
+  expect(date.querySelector("time")?.children).toHaveLength(2);
+  expect(dialog.querySelector('[data-slot="dialog-footer"]')?.className).toContain("!py-2");
+  expect(screen.queryByText(/\(نام فعلی\)/)).toBeNull();
+  const note = "برای اتاق‌های فاقد نام تاریخی، نام فعلی نمایش داده شده است.";
+  expect(screen.queryAllByText(note)).toHaveLength(guestType ? 0 : 1);
+});
+
+it("centers before on the right, a leftward arrow, and after on the left with neutral semantic emphasis", async () => {
+  const response = inventory(); response.items[0] = { ...inventoryCell,
+    before: { ...inventoryCell.after, remainingCapacity: 1 }, after: { ...inventoryCell.after, remainingCapacity: 3 } };
+  mocks.inventory.mockResolvedValue(response);
+  render(<Harness />); open(); const content = await summary();
+  const transition = within(content).getByText("ظرفیت قابل فروش").nextElementSibling!;
+  expect(transition.getAttribute("dir")).toBe("rtl"); expect(transition.className).toContain("text-center");
+  expect(transition.children).toHaveLength(3);
+  expect(transition.children[0].textContent).toBe("قبل۱");
+  expect(transition.children[2].textContent).toBe("بعد۳");
+  expect(transition.children[1].getAttribute("aria-hidden")).toBe("true");
+  expect(transition.children[1].className).toContain("before:left-0");
+  expect(within(content).getByText("۱").className).toContain("text-muted-foreground");
+  expect(within(content).getByText("۳").className).toContain("text-foreground");
+  const count = screen.getByText("اتاق/روز تغییرکرده:").parentElement!;
+  expect(content.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(content).queryByRole("list")).toBeNull();
+});
+
+it("omits duplicated associations only when a uniform transition applies to identical date sets", async () => {
+  const response = pricing(); const base = response.items[0];
+  response.items = [base, { ...base, date: "2026-12-02" }, { ...base, roomTypeId: 21, historicalRoomName: "اتاق دوم" },
+    { ...base, roomTypeId: 21, historicalRoomName: "اتاق دوم", date: "2026-12-02" }];
+  response.totalCount = 4; mocks.pricing.mockResolvedValue(response);
+  render(<Harness guestType="Iranian" />); open(); const content = await summary();
+  expect(within(content).queryByRole("list")).toBeNull();
+  expect(screen.getByText("نام اتاق‌ها").nextElementSibling?.textContent).toBe("نام قدیم، اتاق دوم");
+  expect(screen.getByText("اتاق/روز تغییرکرده:").nextElementSibling?.textContent).toBe("۴");
 });

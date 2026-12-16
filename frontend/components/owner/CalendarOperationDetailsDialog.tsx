@@ -13,7 +13,7 @@ const number = (value: number | null) => value == null ? "ثبت نشده" : for
 const operationLabels: Record<string, string> = { InventoryUpdate: "تغییر موجودی", BulkUpdate: "تغییر گروهی نرخ", Copy: "کپی نرخ" };
 
 const inventoryFields = [
-  ["remainingCapacity", "باقی‌مانده تاریخی"], ["status", "وضعیت"],
+  ["remainingCapacity", "ظرفیت قابل فروش"], ["status", "وضعیت"],
   ["isClosed", "فروش بسته"], ["minNightsOverride", "حداقل شب"],
   ["price", "قیمت"], ["originalPrice", "قیمت اولیه"],
 ] as const;
@@ -22,7 +22,7 @@ type Cell = InventoryOperationCellDetails | PricingOperationCellDetails;
 type Change = { label: string; before: string; after: string };
 
 function roomName(cell: Cell) {
-  return cell.historicalRoomName ?? (cell.currentRoomName ? `${cell.currentRoomName} (نام فعلی)` : "نام ثبت نشده");
+  return cell.historicalRoomName ?? cell.currentRoomName ?? "نام ثبت نشده";
 }
 
 function changesForCell(cell: Cell): Change[] {
@@ -78,6 +78,7 @@ function summarize(cells: Cell[]) {
   }
   return {
     groups: [...groups.values()], names: [...new Set(changed.map(roomName))].join("، "),
+    hasCurrentNames: changed.some(cell => cell.historicalRoomName == null && cell.currentRoomName != null),
     dates: dateRanges(changed.map(cell => cell.date)),
     count: new Set(changed.map(cell => `${cell.roomTypeId}:${cell.date}`)).size,
   };
@@ -138,41 +139,48 @@ export function CalendarOperationDetailsDialog({ scope, operationId, onClose }: 
   const data = !loading && !error ? result : null;
   const summary = useMemo(() => summarize(data?.detailsAvailable ? data.items : []), [data]);
 
-  return <KoochDialog open onOpenChange={open => { if (!open) onClose(); }} title="جزئیات تغییر تقویم" size="sm" className="sm:max-w-xl" bodyClassName="max-h-[65vh]" dir="rtl"
-    footer={<KoochButton variant="outline" onClick={onClose}>بستن</KoochButton>}>
+  return <KoochDialog open onOpenChange={open => { if (!open) onClose(); }} title={calendarType === "inventory" ? "جزئیات تغییر ظرفیت" : "جزئیات تغییر قیمت"}
+    size="sm" className="!max-w-[25rem]" bodyClassName="max-h-[65vh] !px-4 !py-3" footerClassName="!px-4 !py-2" dir="rtl"
+    footer={<KoochButton size="sm" variant="outline" onClick={onClose}>بستن</KoochButton>}>
     {loading && <p role="status">در حال دریافت جزئیات...</p>}
     {error && <div role="alert" className="space-y-2 text-sm text-destructive"><p>{error}</p>
       <KoochButton size="sm" variant="outline" onClick={() => setRetry(value => value + 1)}>تلاش دوباره</KoochButton></div>}
-    {data && <div className="space-y-4">
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-        <div><dt className="text-muted-foreground">زمان ثبت</dt><dd><time dateTime={data.occurredAtUtc}>
+    {data && <div className="space-y-3 break-words">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+        <div className="min-w-0"><dt className="text-xs text-muted-foreground">زمان ثبت</dt><dd><time dateTime={data.occurredAtUtc}>
           <span className="block">{formatDate(data.occurredAtUtc)}</span>
           <span className="block">{new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit" }).format(new Date(data.occurredAtUtc))}</span>
         </time></dd></div>
-        <div><dt className="text-muted-foreground">نوع عملیات</dt><dd>{data.operationType ? operationLabels[data.operationType] ?? "عملیات تقویم" : "ثبت نشده"}</dd></div>
+        <div className="min-w-0"><dt className="text-xs text-muted-foreground">نوع عملیات</dt><dd>{data.operationType ? operationLabels[data.operationType] ?? "عملیات تقویم" : "ثبت نشده"}</dd></div>
         {data.detailsAvailable && <>
-          <div className="col-span-2 min-w-0"><dt className="text-muted-foreground">نام اتاق‌ها</dt><dd className="break-words">{summary.names || "اتاقی تغییر نکرده است"}</dd></div>
-          <div className="col-span-2"><dt className="text-muted-foreground">تاریخ‌های تغییر</dt><dd>{summary.dates || "تاریخی ثبت نشده"}</dd></div>
-          <div className="col-span-2"><dt className="inline text-muted-foreground">اتاق/روز تغییرکرده: </dt><dd className="inline font-medium">{number(summary.count)}</dd></div>
+          <div className="min-w-0"><dt className="text-xs text-muted-foreground">نام اتاق‌ها</dt><dd>{summary.names || "اتاقی تغییر نکرده است"}</dd></div>
+          <div className="min-w-0"><dt className="text-xs text-muted-foreground">تاریخ‌های تغییر</dt><dd>{summary.dates || "تاریخی ثبت نشده"}</dd></div>
         </>}
       </dl>
+      {data.detailsAvailable && summary.hasCurrentNames && <p className="text-xs leading-5 text-muted-foreground">برای اتاق‌های فاقد نام تاریخی، نام فعلی نمایش داده شده است.</p>}
       {!data.detailsAvailable ? <p role="status" className="text-sm text-muted-foreground">{data.unavailableReason ?? "جزئیات تاریخی این عملیات در دسترس نیست."}</p> : <>
         <section aria-label="خلاصه تغییرات" className="divide-y divide-border border-t border-border">
-          {summary.groups.map((group, index) => <section key={index} aria-label={`گروه تغییر ${number(index + 1)}`} className="space-y-3 py-3 text-sm">
-            {group.guestType && <p className="text-muted-foreground">نوع مهمان: {group.guestType === "Iranian" ? "ایرانی" : "خارجی"}</p>}
+          {summary.groups.map((group, index) => {
+            const rooms = [...group.rooms.values()];
+            const dates = JSON.stringify([...new Set(rooms[0]?.dates)].sort());
+            const showAssociations = summary.groups.length > 1 || rooms.some(room => JSON.stringify([...new Set(room.dates)].sort()) !== dates);
+            return <section key={index} aria-label={`گروه تغییر ${number(index + 1)}`} className="space-y-2 py-2 text-sm">
+            {group.guestType && <p className="text-xs text-muted-foreground">نوع مهمان: {group.guestType === "Iranian" ? "ایرانی" : "خارجی"}</p>}
             <dl className="space-y-2">{group.changes.map(change => <div key={change.label}>
-              <dt className="text-xs text-muted-foreground">{change.label}</dt>
-              <dd className="grid grid-cols-2 gap-3">
-                <span><span className="text-xs text-muted-foreground">قبل: </span><span className="font-medium text-foreground">{change.before}</span></span>
-                <span><span className="text-xs text-muted-foreground">بعد: </span><span className="font-semibold text-primary">{change.after}</span></span>
+              <dt className="text-center text-xs text-muted-foreground">{change.label}</dt>
+              <dd dir="rtl" className="mx-auto grid max-w-xs grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 text-center">
+                <span className="min-w-0"><span className="block text-xs text-muted-foreground">قبل</span><span className="block text-lg font-medium leading-6 text-muted-foreground">{change.before}</span></span>
+                <span aria-hidden="true" className="relative h-px w-5 shrink-0 bg-current text-muted-foreground before:absolute before:left-0 before:top-1/2 before:h-1.5 before:w-1.5 before:-translate-y-1/2 before:rotate-45 before:border-b before:border-l before:border-current" />
+                <span className="min-w-0"><span className="block text-xs text-muted-foreground">بعد</span><span className="block text-lg font-semibold leading-6 text-foreground">{change.after}</span></span>
               </dd>
             </div>)}</dl>
-            <ul className="space-y-1 text-xs">{[...group.rooms].map(([id, room]) => <li key={id}>
+            {showAssociations && <ul className="space-y-1 text-xs">{[...group.rooms].map(([id, room]) => <li key={id}>
               <span className="font-medium">{room.name}</span><span className="text-muted-foreground">: {dateRanges(room.dates)}</span>
-            </li>)}</ul>
-          </section>)}
+            </li>)}</ul>}
+          </section>; })}
           {!summary.groups.length && <p role="status" className="py-3 text-sm text-muted-foreground">تغییری برای نمایش وجود ندارد.</p>}
         </section>
+        <p className="text-center text-xs text-muted-foreground"><span>اتاق/روز تغییرکرده: </span><span className="font-medium text-foreground">{number(summary.count)}</span></p>
       </>}
     </div>}
   </KoochDialog>;
