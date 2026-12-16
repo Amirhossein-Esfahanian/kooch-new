@@ -4,6 +4,7 @@ import { CalendarRecentChanges, type CalendarDetailsContext } from "@/components
 import { InventoryRecentChangesPanel } from "@/components/owner/InventoryRecentChangesPanel";
 import type { useCalendarOperationHistory } from "@/components/owner/useCalendarOperationHistory";
 import type { CalendarOperationDetails, InventoryOperationCellDetails, PricingOperationCellDetails } from "@/lib/owner-api";
+import { formatCalendarDate } from "@/lib/date-utils";
 
 const mocks = vi.hoisted(() => ({ inventory: vi.fn(), pricing: vi.fn(), undo: vi.fn(), userId: 7 }));
 vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: true, loading: false, user: { userId: mocks.userId } }) }));
@@ -21,7 +22,7 @@ const inventoryCell: InventoryOperationCellDetails = {
 };
 function inventory(page = 1): CalendarOperationDetails<InventoryOperationCellDetails> {
   return { operationId: id, propertyId: 10, occurredAtUtc: "2026-12-01T09:30:00Z", operationType: "InventoryUpdate", detailsAvailable: true,
-    unavailableReason: null, page, pageSize: 25, totalCount: 26, items: [{ ...inventoryCell, date: page === 1 ? "2026-12-01" : "2026-12-02" }] };
+    unavailableReason: null, page, pageSize: 25, totalCount: 1, items: [{ ...inventoryCell, date: page === 1 ? "2026-12-01" : "2026-12-02" }] };
 }
 function pricing(): CalendarOperationDetails<PricingOperationCellDetails> {
   return { ...inventory(), operationType: "Copy", totalCount: 1, items: [{ roomTypeId: 20, currentRoomName: "نام جدید", historicalRoomName: "نام قدیم",
@@ -35,6 +36,7 @@ function Harness({ propertyId = 10, panel = false, guestType, empty = false }: {
     : <CalendarRecentChanges history={data} context={context} />}</>;
 }
 const open = () => fireEvent.click(screen.getByRole("button", { name: "جزئیات موجودی، ردیف ۱" }));
+const summary = () => screen.findByRole("region", { name: "خلاصه تغییرات" });
 beforeEach(() => {
   vi.clearAllMocks(); mocks.userId = 7;
   mocks.inventory.mockImplementation(async (_property, operationId, page) => ({ ...inventory(page), operationId }));
@@ -47,19 +49,21 @@ it("fetches only on activation and exposes keyboard-native dialog buttons for ev
   expect(buttons).toHaveLength(2);
   expect(buttons.every(button => button.tagName === "BUTTON" && button.getAttribute("type") === "button" && button.tabIndex === 0)).toBe(true);
   buttons[1].focus(); expect(document.activeElement).toBe(buttons[1]);
-  fireEvent.click(buttons[1]); await screen.findByRole("table");
+  fireEvent.click(buttons[1]); await summary();
   expect(mocks.inventory).toHaveBeenCalledWith(10, id.slice(0, -1) + "2", 1, expect.any(AbortSignal));
   expect(mocks.undo).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "بازگردانی" })).toBeNull();
 });
 
 it("renders authoritative timestamp, historical remaining zero and missing versus existing values", async () => {
-  render(<Harness />); open(); const table = await screen.findByRole("table");
+  render(<Harness />); open(); const table = await summary();
   expect(screen.getByText("تغییر موجودی")).toBeTruthy();
   expect(document.querySelector('time[datetime="2026-12-01T09:30:00Z"]')).toBeTruthy();
-  expect(within(table).getByText("رکورد وجود نداشت")).toBeTruthy();
-  expect(within(table).getByText("باقی‌مانده تاریخی: ۰")).toBeTruthy();
-  expect(within(table).getByText("قیمت: ۰")).toBeTruthy();
+  expect(within(table).getAllByText("رکورد وجود نداشت").length).toBeGreaterThan(0);
+  const capacity = within(table).getByText("باقی‌مانده تاریخی").parentElement!;
+  expect(within(capacity).getByText("۰")).toBeTruthy();
+  const price = within(table).getByText("قیمت").parentElement!;
+  expect(within(price).getByText("۰")).toBeTruthy();
   expect(within(table).getByText("نام جدید (نام فعلی)")).toBeTruthy();
   expect(within(table).queryByText(/قیمت اولیه/)).toBeNull();
   expect(within(table).queryByText(/ظرفیت تنظیم‌شده|ظرفیت فیزیکی|شناسه اتاق/)).toBeNull();
@@ -71,8 +75,8 @@ it("renders authoritative timestamp, historical remaining zero and missing versu
 it("renders pricing guest type, exact decimals and current/historical room names without inventing currency", async () => {
   const response = pricing(); response.items[0].after.basePrice = 1200.25;
   mocks.pricing.mockResolvedValue(response);
-  render(<Harness guestType="Iranian" />); open(); const table = await screen.findByRole("table");
-  expect(within(table).getByText("ایرانی")).toBeTruthy();
+  render(<Harness guestType="Iranian" />); open(); const table = await summary();
+  expect(within(table).getByText("نوع مهمان: ایرانی")).toBeTruthy();
   expect(within(table).getByText("۱٬۲۰۰٫۲۵")).toBeTruthy();
   expect(within(table).getByText("نام قدیم")).toBeTruthy();
   expect(within(table).queryByText(/نام جدید/)).toBeNull();
@@ -82,24 +86,28 @@ it("renders pricing guest type, exact decimals and current/historical room names
 });
 
 it("distinguishes an explicit zero price record from an absent price record", async () => {
-  render(<Harness guestType="Iranian" />); open(); const table = await screen.findByRole("table");
+  render(<Harness guestType="Iranian" />); open(); const table = await summary();
   expect(within(table).getByText("۰")).toBeTruthy();
   expect(within(table).getByText("رکورد وجود نداشت")).toBeTruthy();
 });
 
-it("paginates through the API and never displays previous-page cells during loading", async () => {
-  render(<Harness />); open(); await screen.findByRole("table");
+it("loads every API page before displaying complete names, dates, counts and transitions", async () => {
   let respond!: (value: ReturnType<typeof inventory>) => void;
-  mocks.inventory.mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }));
-  fireEvent.click(screen.getByRole("button", { name: "صفحه بعد" }));
-  expect(screen.queryByRole("table")).toBeNull(); expect(screen.getByRole("status")).toBeTruthy();
-  await act(async () => respond(inventory(2)));
+  mocks.inventory.mockResolvedValueOnce({ ...inventory(), pageSize: 1, totalCount: 2 })
+    .mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }));
+  render(<Harness />); open();
+  await act(async () => {});
+  expect(screen.queryByRole("region", { name: "خلاصه تغییرات" })).toBeNull();
+  expect(await screen.findByRole("status")).toBeTruthy(); expect(screen.queryByText("نام اتاق‌ها")).toBeNull();
+  await act(async () => respond({ ...inventory(2), pageSize: 1, totalCount: 2,
+    items: [{ ...inventoryCell, roomTypeId: 21, currentRoomName: "اتاق دوم", date: "2026-12-02" }] }));
+  await summary();
   expect(mocks.inventory).toHaveBeenLastCalledWith(10, id, 2, expect.any(AbortSignal));
-  expect(document.querySelector('time[datetime="2026-12-02"]')).toBeTruthy();
-  expect((screen.getByRole("button", { name: "صفحه بعد" }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "صفحه قبل" }));
-  await screen.findByRole("table");
-  expect(mocks.inventory).toHaveBeenLastCalledWith(10, id, 1, expect.any(AbortSignal));
+  expect(screen.getByText("نام اتاق‌ها").nextElementSibling?.textContent).toBe("نام جدید (نام فعلی)، اتاق دوم (نام فعلی)");
+  expect(screen.getByText("اتاق/روز تغییرکرده:").nextElementSibling?.textContent).toBe("۲");
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.queryByRole("navigation", { name: "صفحه‌بندی جزئیات" })).toBeNull();
+  expect(within(await summary()).getAllByRole("region")).toHaveLength(1);
 });
 
 it("shows loading, recoverable server errors and unsupported details without consulting Undo", async () => {
@@ -135,7 +143,7 @@ it("rejects mismatching response coordinates and guest type", async () => {
 it("preserves panel state and calendar selection during portal interactions and dialog Escape", async () => {
   render(<Harness panel />);
   fireEvent.click(screen.getByRole("button", { name: "تغییرات اخیر" })); open();
-  const dialog = await screen.findByRole("dialog"); await screen.findByRole("table");
+  const dialog = await screen.findByRole("dialog"); await summary();
   fireEvent.pointerDown(dialog);
   expect(screen.getByRole("button", { name: "بستن تغییرات اخیر" }).getAttribute("aria-expanded")).toBe("true");
   fireEvent.keyDown(dialog, { key: "Escape" });
@@ -150,48 +158,108 @@ it("right-aligns the exact RTL empty message without changing panel sizing", () 
   expect(message.getAttribute("dir")).toBe("rtl"); expect(message.className).toContain("w-full text-right");
 });
 
-it("shows only changed inventory fields with remaining capacity first and no forced table width", async () => {
+it("shows only changed inventory fields in a compact scrollable dialog without a table", async () => {
   const response = inventory();
   response.items[0] = { ...inventoryCell, before: { ...inventoryCell.after, remainingCapacity: 0, configuredCapacity: 1 },
     after: { ...inventoryCell.after, remainingCapacity: 2, configuredCapacity: 3 } };
   mocks.inventory.mockResolvedValue(response);
-  render(<Harness />); open(); const table = await screen.findByRole("table");
-  expect(within(table).getByText("باقی‌مانده تاریخی: ۰")).toBeTruthy();
-  expect(within(table).getByText("باقی‌مانده تاریخی: ۲")).toBeTruthy();
-  expect(within(table).queryByText(/وضعیت:|حداقل شب:|فروش بسته:|قیمت:|ظرفیت روز:/)).toBeNull();
-  expect(table.className).toContain("!min-w-0 table-fixed");
+  render(<Harness />); open(); const content = await summary();
+  expect(within(content).getByText("۰")).toBeTruthy();
+  expect(within(content).getByText("۲")).toBeTruthy();
+  expect(within(content).queryByText(/وضعیت|حداقل شب|فروش بسته|قیمت|ظرفیت روز/)).toBeNull();
+  expect(screen.queryByRole("table")).toBeNull();
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.className).toContain("max-w-md");
+  expect(dialog.querySelector('[data-slot="dialog-body"]')?.className).toContain("max-h-[65vh]");
 });
 
 it("keeps closure-only changes visible without repeating unchanged capacity", async () => {
   const response = inventory(); response.items[0] = { ...inventoryCell,
     before: inventoryCell.after, after: { ...inventoryCell.after, isClosed: true } };
   mocks.inventory.mockResolvedValue(response);
-  render(<Harness />); open(); const table = await screen.findByRole("table");
-  expect(within(table).getByText("فروش بسته: خیر")).toBeTruthy();
-  expect(within(table).getByText("فروش بسته: بله")).toBeTruthy();
-  expect(within(table).queryByText(/باقی‌مانده تاریخی:/)).toBeNull();
+  render(<Harness />); open(); const content = await summary();
+  expect(within(content).getByText("فروش بسته")).toBeTruthy();
+  expect(within(content).getByText("خیر")).toBeTruthy();
+  expect(within(content).getByText("بله")).toBeTruthy();
+  expect(within(content).queryByText(/باقی‌مانده تاریخی/)).toBeNull();
 });
 
-it("summarizes unique room names only for a complete operation, not a paginated subset", async () => {
+it("summarizes unique room names for the complete operation", async () => {
   const response = pricing(); response.totalCount = 3;
   response.items = [response.items[0], { ...response.items[0], date: "2026-12-02" },
     { ...response.items[0], roomTypeId: 21, historicalRoomName: null, currentRoomName: "اتاق دوم" }];
   mocks.pricing.mockResolvedValue(response);
-  const view = render(<Harness guestType="Iranian" />); open(); await screen.findByRole("table");
-  const summary = screen.getByText("نام اتاق‌ها").nextElementSibling!;
-  expect(summary.textContent).toBe("نام قدیم، اتاق دوم (نام فعلی)");
-  view.unmount(); render(<Harness />); open(); await screen.findByRole("table");
-  expect(screen.getByText("فهرست کامل نام اتاق‌ها در پاسخ موجود نیست.")).toBeTruthy();
-  expect(mocks.inventory).toHaveBeenCalledTimes(1);
+  render(<Harness guestType="Iranian" />); open(); await summary();
+  expect(screen.getByText("نام اتاق‌ها").nextElementSibling?.textContent).toBe("نام قدیم، اتاق دوم (نام فعلی)");
 });
 
 it("omits unchanged pricing rows while keeping zero-price changes", async () => {
   const response = pricing(); response.totalCount = 2;
   response.items.push({ ...response.items[0], roomTypeId: 21, historicalRoomName: "اتاق بدون تغییر", date: "2026-12-02", before: { recordExists: true, basePrice: 100 }, after: { recordExists: true, basePrice: 100 } });
   mocks.pricing.mockResolvedValue(response);
-  render(<Harness guestType="Iranian" />); open(); const table = await screen.findByRole("table");
-  expect(within(table).getAllByRole("row")).toHaveLength(2);
-  expect(within(table).getByText("۰")).toBeTruthy();
-  expect(document.querySelector('time[datetime="2026-12-02"]')).toBeNull();
+  render(<Harness guestType="Iranian" />); open(); const content = await summary();
+  expect(within(content).getAllByRole("region")).toHaveLength(1);
+  expect(within(content).getByText("۰")).toBeTruthy();
   expect(screen.queryByText(/اتاق بدون تغییر/)).toBeNull();
+});
+
+it("groups identical prices and keeps exact room/date associations across month and year boundaries", async () => {
+  const response = pricing();
+  const base = { ...response.items[0], before: { recordExists: true, basePrice: 100 }, after: { recordExists: true, basePrice: 200 } };
+  response.items = [
+    { ...base, date: "2026-12-30" }, { ...base, date: "2026-12-31" }, { ...base, date: "2027-01-01" },
+    { ...base, roomTypeId: 21, historicalRoomName: "اتاق دوم", date: "2027-01-03" },
+    { ...base, roomTypeId: 21, historicalRoomName: "اتاق دوم", date: "2027-01-04", after: { recordExists: true, basePrice: 300 } },
+  ];
+  response.totalCount = response.items.length; mocks.pricing.mockResolvedValue(response);
+  render(<Harness guestType="Iranian" />); open(); const content = await summary();
+  const groups = within(content).getAllByRole("region"); expect(groups).toHaveLength(2);
+  const rows = within(groups[0]).getAllByRole("listitem"); expect(rows).toHaveLength(2);
+  expect(rows[0].textContent).toBe(`نام قدیم: ${formatCalendarDate("2026-12-30", "jalali", "")} تا ${formatCalendarDate("2027-01-01", "jalali", "")}`);
+  expect(rows[1].textContent).toBe(`اتاق دوم: ${formatCalendarDate("2027-01-03", "jalali", "")}`);
+  expect(within(groups[0]).getByText("۲۰۰")).toBeTruthy();
+  expect(within(groups[1]).getByText("۳۰۰")).toBeTruthy();
+  expect(within(groups[1]).getByRole("listitem").textContent).toBe(`اتاق دوم: ${formatCalendarDate("2027-01-04", "jalali", "")}`);
+  expect(screen.getByText("اتاق/روز تغییرکرده:").nextElementSibling?.textContent).toBe("۵");
+});
+
+it("does not combine nonconsecutive dates or turn sparse room/date selections into a rectangle", async () => {
+  const response = pricing(); const base = response.items[0];
+  response.items = [{ ...base, date: "2026-12-01" }, { ...base, date: "2026-12-03" },
+    { ...base, roomTypeId: 21, historicalRoomName: "اتاق دوم", date: "2026-12-02" }];
+  response.totalCount = 3; mocks.pricing.mockResolvedValue(response);
+  render(<Harness guestType="Iranian" />); open(); const content = await summary();
+  const rows = within(content).getAllByRole("listitem");
+  expect(rows[0].textContent).toBe(`نام قدیم: ${formatCalendarDate("2026-12-01", "jalali", "")}، ${formatCalendarDate("2026-12-03", "jalali", "")}`);
+  expect(rows[1].textContent).toBe(`اتاق دوم: ${formatCalendarDate("2026-12-02", "jalali", "")}`);
+  expect(screen.getByText("اتاق/روز تغییرکرده:").nextElementSibling?.textContent).toBe("۳");
+});
+
+it.each(["error", "incomplete", "duplicate", "changed metadata"])("does not show partial summaries when a later page has %s", async failure => {
+  const first = { ...inventory(), pageSize: 1, totalCount: 2 };
+  const second = { ...inventory(2), pageSize: 1, totalCount: 2 };
+  if (failure === "duplicate") second.items = first.items;
+  if (failure === "incomplete") second.items = [];
+  if (failure === "changed metadata") second.occurredAtUtc = "2026-12-01T10:30:00Z";
+  mocks.inventory.mockResolvedValueOnce(first);
+  if (failure === "error") mocks.inventory.mockRejectedValueOnce(new Error("خطای دریافت صفحه بعد"));
+  else mocks.inventory.mockResolvedValueOnce(second);
+  render(<Harness />); open(); await screen.findByRole("alert");
+  expect(screen.queryByRole("region", { name: "خلاصه تغییرات" })).toBeNull();
+  expect(screen.queryByText("نام اتاق‌ها")).toBeNull(); expect(mocks.inventory).toHaveBeenCalledTimes(2);
+  mocks.inventory.mockImplementation(async (_property, operationId) => ({ ...inventory(), operationId }));
+  fireEvent.click(screen.getByRole("button", { name: "تلاش دوباره" })); await summary();
+  expect(mocks.inventory).toHaveBeenLastCalledWith(10, id, 1, expect.any(AbortSignal));
+});
+
+it("aborts a pending later page on scope change without exposing the partial operation", async () => {
+  let respond!: (value: ReturnType<typeof inventory>) => void;
+  mocks.inventory.mockResolvedValueOnce({ ...inventory(), pageSize: 1, totalCount: 2 })
+    .mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }));
+  const view = render(<Harness />); open(); await screen.findByRole("status");
+  expect(mocks.inventory).toHaveBeenCalledTimes(2);
+  const signal = mocks.inventory.mock.calls[1][3] as AbortSignal;
+  view.rerender(<Harness propertyId={11} />); expect(signal.aborted).toBe(true);
+  await act(async () => respond({ ...inventory(2), pageSize: 1, totalCount: 2 }));
+  expect(screen.queryByRole("dialog")).toBeNull(); expect(screen.queryByText("نام اتاق‌ها")).toBeNull();
 });
