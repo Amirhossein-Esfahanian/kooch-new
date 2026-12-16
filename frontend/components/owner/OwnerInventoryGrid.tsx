@@ -459,6 +459,7 @@ export function OwnerInventoryGrid({
                   {reservations.indicator(row.roomTypeId, row.label, date, row.days.find(day => day.date === date)?.claimedCapacity, row.days.find(day => day.date === date)?.reservationCount)}
                 </span>}
               /> : <CalendarRangeGridEditor
+                interactionDisabled={operations.busy || loading}
                 calendarType="jalali"
                 toolbarEnd={reservationVisibility}
                 compactSelectionModeControls

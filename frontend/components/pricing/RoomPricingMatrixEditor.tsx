@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { calendarSelectionDomain, pruneCalendarKeys } from "@/lib/calendar-selection";
+import { useCalendarCellInteraction } from "@/lib/use-calendar-cell-interaction";
 import {
   CalendarGridDay,
   CalendarRangeApplyPayload,
@@ -109,6 +110,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
   toolbarEnd,
 }: RoomPricingMatrixEditorProps<RowType>) {
   const [storedSelection, setSelection] = useState(() => new Set<string>());
+  const cellInteraction = useCalendarCellInteraction();
   const [editorValue, setEditorValue] = useState<number | "">("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingValue, setPendingValue] = useState<number | null>(null);
@@ -268,6 +270,16 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
       else next.add(k);
       return next;
     });
+  }
+
+  function editCell(roomId: number | string, date: string) {
+    if (readonly || saving || loading || interactionDisabled || confirmOpen || !selectionDomain.roomIds.has(String(roomId)) || !selectionDomain.dates.has(date)) return;
+    setSelection(new Set([keyFor(roomId, date)]));
+    const value = getCellValue(roomId, date);
+    setEditorValue(inventory ? inventory.getValue(roomId, date).remainingCapacity : pricingValueResolver(value).basePrice);
+    setInventoryStatus("");
+    setLocalError("");
+    setPanelOpen(true);
   }
 
   function toggleDayRow(date: string) {
@@ -434,6 +446,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
           headerActions: <KoochButton size="sm" variant="ghost" disabled={readonly || saving || interactionDisabled}
             onClick={() => toggleRoomColumn(row.id)}>انتخاب همه روزها</KoochButton>,
           onDaySelect: date => toggleCell(row.id, date),
+          onDayEdit: date => editCell(row.id, date),
           days: days.map(day => {
             const value = inventory?.getValue(row.id, day.date);
             const amount = value?.remainingCapacity ?? pricingValueResolver(getCellValue(row.id, day.date)).basePrice;
@@ -441,7 +454,7 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
               priceLabel: formatPrice(amount), priceAccessibleLabel: formatPrice(amount),
               availableUnits: value?.remainingCapacity ?? 0, totalInventory: row.totalInventory,
               status: value?.status ?? "Available", isPast: Boolean(disabledDateResolver?.(day.date)),
-              isDisabled: readonly || saving || interactionDisabled,
+              isDisabled: readonly || saving || loading || interactionDisabled,
               isHoliday: holidayDateResolver?.(day.date) ?? day.weekday.includes("جمعه"),
               isSelected: selection.has(keyFor(row.id, day.date)) };
           }),
@@ -563,7 +576,8 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
                               aria-label={inventory ? `${r.label}، ${d.date}، موجودی باقی‌مانده ${toPersianNumber(basePrice)}` : undefined}
                               aria-pressed={inventory ? selected : undefined}
                               disabled={disabled}
-                              onClick={() => toggleCell(r.id, d.date)}
+                              {...cellInteraction({ disabled: disabled || saving || loading || interactionDisabled,
+                                onSelect: () => toggleCell(r.id, d.date), onEdit: () => editCell(r.id, d.date) })}
                               className={`h-full w-full px-1 py-0.5 text-center transition duration-150 ease-out ${selected ? "bg-primary/15 ring-1 ring-inset ring-primary" : disabled ? "bg-muted text-muted-foreground" : d.isToday ? "bg-primary/[0.04] hover:bg-primary/[0.08]" : "bg-card hover:bg-muted/70"}`}
                             >
                               <div

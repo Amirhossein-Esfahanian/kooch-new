@@ -739,11 +739,10 @@ export function OwnerPricingGrid({
     };
   }
 
-  function prepareCalendarPriceEditor(roomTypeId: number) {
-    const selection = getCalendarSelection(roomTypeId);
-    if (selection.dates.length === 0) return;
+  function prepareCalendarPriceEditor(roomTypeId: number, dates = getCalendarSelection(roomTypeId).dates) {
+    if (dates.length === 0) return;
 
-    const values = selection.dates.map(
+    const values = dates.map(
       (date) => getCellValue(roomTypeId, date).basePrice,
     );
     const first = values[0] ?? 0;
@@ -754,6 +753,15 @@ export function OwnerPricingGrid({
     setCalendarPriceMixed(mixed);
     setCalendarPriceValue(mixed ? Number.NaN : first);
     setCalendarEditorError("");
+  }
+
+  function editCalendarCell(roomTypeId: number, date: string) {
+    if (operations.busy || loading || inventoryLoading || calendarPriceSaving || calendarInventorySaving ||
+      !compactDomain.roomIds.has(String(roomTypeId)) || !compactDomain.dates.has(date)) return;
+    const mode = getCalendarSelection(roomTypeId).mode;
+    setCalendarSelections({ [roomTypeId]: { mode, anchorDate: null, dates: [date] } });
+    prepareCalendarPriceEditor(roomTypeId, [date]);
+    setCalendarEditorOpen(true);
   }
 
   function prepareCalendarInventoryEditor(roomTypeId: number) {
@@ -1390,6 +1398,7 @@ export function OwnerPricingGrid({
       id: row.roomTypeId,
       name: row.label,
       onDaySelect: (date) => toggleCalendarDate(row.roomTypeId, date),
+      onDayEdit: (date) => editCalendarCell(row.roomTypeId, date),
       headerActions: (
         <div className="inline-flex shrink-0 rounded-md border border-border bg-muted p-0.5">
           {[
@@ -1449,6 +1458,7 @@ export function OwnerPricingGrid({
           totalInventory,
           status: inventoryDay?.status ?? "Unavailable",
           isPast: dayjs(iso).isBefore(dayjs().startOf("day"), "day"),
+          isDisabled: operations.busy || loading || inventoryLoading || calendarPriceSaving || calendarInventorySaving,
           isHoliday: date.day() === 5,
           isSelected: selectedDateSet.has(iso),
         };
@@ -1690,6 +1700,7 @@ export function OwnerPricingGrid({
               </div>
             ) : usePricingMatrix ? (
               <RoomPricingMatrixEditor
+                interactionDisabled={operations.busy}
                 toolbarEnd={reservationVisibility}
                 renderCellOverlay={(row, date) => reservationIndicator(row.roomTypeId, row.label, date)}
                 rows={rows}
@@ -1728,6 +1739,7 @@ export function OwnerPricingGrid({
               />
             ) : (
               <CalendarRangeGridEditor
+                interactionDisabled={operations.busy || loading}
                 toolbarEnd={reservationVisibility}
                 renderCellOverlay={(row, date) => reservationIndicator(row.roomTypeId, row.label, date)}
                 compactSelectionModeControls={true}

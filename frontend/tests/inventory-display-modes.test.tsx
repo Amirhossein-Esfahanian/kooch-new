@@ -5,7 +5,7 @@ import { OwnerInventoryGrid } from "@/components/owner/OwnerInventoryGrid";
 import { OwnerPricingGrid } from "@/components/owner/OwnerPricingGrid";
 import { readCalendarOperationHistory, synchronizeCalendarHistoryUser } from "@/lib/calendar-operation-history";
 
-const mocks = vi.hoisted(() => ({ api: vi.fn(), preview: vi.fn() }));
+const mocks = vi.hoisted(() => ({ api: vi.fn(), preview: vi.fn(), pricingPreview: vi.fn() }));
 vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: true, loading: false, user: { userId: 7 }, propertyMemberships: [] }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -14,7 +14,7 @@ vi.mock("@/components/owner/useInventoryReservations", () => ({ useInventoryRese
   canView: true, indicator: () => <button type="button">رزروهای روز</button>, overlay: null,
 }) }));
 vi.mock("@/lib/owner-api", async original => ({ ...await original<typeof import("@/lib/owner-api")>(),
-  apiRequest: mocks.api, previewInventoryUndo: mocks.preview }));
+  apiRequest: mocks.api, previewInventoryUndo: mocks.preview, previewPricingUndo: mocks.pricingPreview }));
 const operationId = "00000000-0000-4000-8000-000000000001";
 const today = dayjs().format("YYYY-MM-DD");
 const historyScope = { userId: 7, propertyId: 10, calendarType: "inventory" as const };
@@ -137,3 +137,43 @@ it.each(["جدول", "تقویم"] as const)("preserves adjustment cancellation,
   await waitFor(() => expect(writes()).toHaveLength(1));
   expect(JSON.parse(writes()[0][1].body)).toMatchObject({ confirmAdjustedCapacity: true, adjustmentReviewHash: "B".repeat(64) });
 });
+
+it.each((["inventory", "pricing"] as const).flatMap(kind => (["پیش‌فرض", "جدول", "تقویم"] as const).map(mode => ({ kind, mode }))))(
+  "opens only one $kind cell in the real $mode page and preserves authoritative save/history", async ({ kind, mode }) => {
+    if (kind === "pricing") {
+      const original = mocks.api.getMockImplementation()!;
+      const pricingDay = { id: 1, roomTypeId: 20, date: today, basePrice: 100, guestType: "Iranian", pricingOperationId: operationId };
+      mocks.api.mockImplementation((url, init) => {
+        if (url.endsWith("/pricing/bulk-cells")) return Promise.resolve([{ ...pricingDay, basePrice: 250 }]);
+        if (url.includes("/pricing?")) return Promise.resolve({ propertyId: 10, guestType: "Iranian", roomTypes: [{ roomTypeId: 20, name: "اتاق تست", days: [pricingDay] }] });
+        if (url === "/site-settings/management") return Promise.resolve({});
+        if (url.endsWith("/room-types") || url.endsWith("/pricing/history")) return Promise.resolve([]);
+        if (url.includes("/inventory?")) return original(url, init);
+        return Promise.resolve({ id: 10, hasSeparateForeignPricing: false, extraGuestPrice: 100, childPrice: 100 });
+      });
+      mocks.pricingPreview.mockResolvedValue({ propertyId: 10, operationId, canUndo: true, reviewHash: "A".repeat(64), conflicts: [],
+        cells: [{ roomTypeId: 20, date: today, guestType: "Iranian", restoreRecordExists: true, basePrice: 100 }] });
+      render(<OwnerPricingGrid propertyId={10} />);
+      await screen.findByRole("button", { name: "اتاق تست" });
+      fireEvent.click(screen.getByRole("button", { name: `نمایش ${mode}` }));
+    } else await openView(mode);
+    const target = () => {
+      if (mode === "تقویم") return screen.getByRole("button", { name: kind === "pricing" ? /اتاق تست،.*نرخ ۱۰۰ تومان$/ : /اتاق تست،.*موجودی باقی‌مانده ۱$/ });
+      if (mode === "جدول" && kind === "inventory") return screen.getByRole("button", { name: `اتاق تست، ${today}، موجودی باقی‌مانده ۱` });
+      return [...document.querySelectorAll<HTMLButtonElement>("td > button")].find(button => button.firstElementChild?.textContent?.trim() === (kind === "pricing" ? "۱۰۰" : "۱"))!;
+    };
+    await waitFor(() => expect(target()).toBeTruthy());
+    fireEvent.doubleClick(target());
+    const save = await screen.findByRole("button", { name: "ذخیره" });
+    const financialWrites = () => mocks.api.mock.calls.filter(([url, init]) => init?.method === "POST" && !url.endsWith("/preview"));
+    expect(financialWrites()).toHaveLength(0);
+    expect(screen.getAllByRole("button", { name: "ذخیره" })).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText(kind === "pricing" ? "نرخ اتاق" : "موجودی باقی‌مانده"), { target: { value: kind === "pricing" ? "250" : "2" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(financialWrites()).toHaveLength(1));
+    expect(JSON.parse(financialWrites()[0][1].body).items).toEqual([{ roomTypeId: 20, date: today }]);
+    const scope = kind === "inventory" ? historyScope : { ...historyScope, calendarType: "pricing" as const, guestType: "Iranian" as const };
+    await waitFor(() => expect(readCalendarOperationHistory(scope)).toHaveLength(1));
+    expect(readCalendarOperationHistory(scope)[0]).toMatchObject({ operationId, affectedRoomDayCount: 1 });
+  },
+);

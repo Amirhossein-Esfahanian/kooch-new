@@ -12,6 +12,7 @@ import {
 import { AvailabilityStatus } from "@/lib/owner-api";
 import { formatInventoryError } from "@/lib/inventory-errors";
 import { calendarSelectionDomain, pruneCalendarRanges } from "@/lib/calendar-selection";
+import { useCalendarCellInteraction } from "@/lib/use-calendar-cell-interaction";
 import { toast } from "sonner";
 import { QuickPriceSelector } from "@/components/pricing/QuickPriceSelector";
 import { KoochAmountInWords } from "@/components/KoochAmountInWords";
@@ -119,6 +120,8 @@ export interface CalendarRangeGridEditorProps<
   calendarType?: "jalali" | "gregorian";
   /** Read-only mode disables selection but keeps the grid visible. */
   readonly?: boolean;
+  /** Temporarily blocks interactions without discarding the current selection. */
+  interactionDisabled?: boolean;
   /** Optional parent error. */
   error?: string;
   /** Optional parent success message. */
@@ -615,10 +618,12 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
   disabledDateResolver,
   cellStateResolver,
   readonly = false,
+  interactionDisabled = false,
   error,
   message,
 }: CalendarRangeGridEditorProps<Row, Value>) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const cellInteraction = useCalendarCellInteraction();
   const selectionSequence = useRef(0);
   const [storedRanges, setSelectedRanges] = useState<SelectedRange[]>([]);
   const [activeSelectionId, setActiveSelectionId] = useState<string | null>(
@@ -1099,6 +1104,17 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
     addRange({ rowId, startIndex: dayIndex, endIndex: dayIndex }, "single");
   }
 
+  function editCell(rowId: Row["id"], dayIndex: number) {
+    if (dayDisabled(dayIndex) || interactionDisabled || saving || saveLock.current) return;
+    const id = makeSelectionId();
+    const date = days[dayIndex].date;
+    setSelectedRanges([{ id, roomTypeId: rowId, startDate: date, endDate: date, mode: selectionMode }]);
+    setActiveSelectionId(id);
+    setDragTarget(null);
+    setLocalError("");
+    setIsMinimized(false);
+  }
+
   function toggleRow(row: Row) {
     if (readonly) return;
     setSelectionMode("single");
@@ -1544,8 +1560,9 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
                     >
                       <button
                         className={`h-full w-full text-xs sm:text-sm ${disabled ? "cursor-not-allowed" : dragTarget ? "cursor-ew-resize" : ""}`}
-                        disabled={disabled}
-                        onClick={() => toggleCell(row.id, dayIndex)}
+                        disabled={disabled || interactionDisabled || saving}
+                        {...cellInteraction({ disabled: disabled || interactionDisabled || saving,
+                          onSelect: () => toggleCell(row.id, dayIndex), onEdit: () => editCell(row.id, dayIndex) })}
                         type="button"
                       >
                         {renderCell(row, day.date, cellValue, state)}

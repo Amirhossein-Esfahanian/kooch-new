@@ -1,4 +1,7 @@
+"use client";
+
 import type { ReactNode } from "react";
+import { useCalendarCellInteraction } from "@/lib/use-calendar-cell-interaction";
 
 const weekdays = ["شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه"] as const;
 
@@ -27,6 +30,7 @@ export interface RoomPricingCalendarRoom {
   headerActions?: ReactNode;
   selectionSummary?: ReactNode;
   onDaySelect?: (date: string) => void;
+  onDayEdit?: (date: string) => void;
 }
 
 function persianNumber(value: number) {
@@ -51,6 +55,7 @@ export function RoomPricingCalendar({
   valueKind?: "pricing" | "inventory";
 }) {
   const isGuest = audience === "guest";
+  const cellInteraction = useCalendarCellInteraction();
   return (
     <div dir="rtl">
       {monthTitle && <h2 className="mb-3 text-sm font-semibold text-foreground">{monthTitle}</h2>}
@@ -147,7 +152,9 @@ export function RoomPricingCalendar({
                   className={`${className} ${overlay ? "w-full" : ""}`}
                   disabled={day.isPast || day.isDisabled}
                   key={day.date}
-                  onClick={() => room.onDaySelect?.(day.date)}
+                  {...cellInteraction({ disabled: day.isPast || day.isDisabled,
+                    onSelect: () => room.onDaySelect?.(day.date),
+                    onEdit: !isGuest && room.onDayEdit ? () => room.onDayEdit?.(day.date) : undefined })}
                   type="button"
                 >
                   {content}
