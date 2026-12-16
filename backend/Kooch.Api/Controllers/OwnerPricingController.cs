@@ -1,5 +1,6 @@
 using Kooch.Api.Authentication;
 using Kooch.Api.Dtos.Pricing;
+using Kooch.Api.Dtos.CalendarOperations;
 using Kooch.Api.Entities;
 using Kooch.Api.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -11,6 +12,13 @@ namespace Kooch.Api.Controllers;
 [Route("api/owner/properties/{propertyId:int}/pricing")]
 public class OwnerPricingController(IRoomDailyPriceService pricingService) : AuthenticatedControllerBase
 {
+    [HttpGet("operations/{operationId:guid}")]
+    public async Task<ActionResult<CalendarOperationDetails<PricingOperationCellDetails>>> OperationDetails(
+        int propertyId, Guid operationId, [FromQuery] CalendarOperationDetailsQuery query, CancellationToken cancellationToken)
+    {
+        var user = GetCurrentUser();
+        return Ok(await pricingService.GetPricingOperationDetailsAsync(user.UserId, user.Role, propertyId, operationId, query, cancellationToken));
+    }
     [HttpPost("operations/{operationId:guid}/undo/preview")]
     [ProducesResponseType<PricingUndoPreview>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PricingUndoPreview>> PreviewUndo(int propertyId, Guid operationId, CancellationToken cancellationToken)

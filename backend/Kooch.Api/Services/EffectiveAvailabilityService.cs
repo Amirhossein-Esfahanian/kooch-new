@@ -6,6 +6,8 @@ namespace Kooch.Api.Services;
 
 public sealed class EffectiveAvailabilityService(KoochDbContext dbContext) : IEffectiveAvailabilityService
 {
+    internal static int CalculateRemainingCapacity(int configuredCapacity, int claimedCapacity) =>
+        Math.Max(0, configuredCapacity - claimedCapacity);
     // One authority for claim membership; management summaries reuse this without loading full details.
     internal static IQueryable<Reservation> ClaimingReservations(KoochDbContext db,
         int[] roomTypeIds, DateOnly checkInDate, DateOnly checkOutDate, int? excludedReservationId = null) =>
@@ -71,7 +73,7 @@ public sealed class EffectiveAvailabilityService(KoochDbContext dbContext) : IEf
                     reservation.RoomTypeId == roomType.Id &&
                     reservation.CheckInDate <= date &&
                     reservation.CheckOutDate > date);
-                var remainingCapacity = Math.Max(0, configuredCapacity - claimedCapacity);
+                var remainingCapacity = CalculateRemainingCapacity(configuredCapacity, claimedCapacity);
 
                 nights[date] = new EffectiveAvailabilityNight
                 {

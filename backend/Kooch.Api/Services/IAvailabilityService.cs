@@ -1,10 +1,14 @@
 using Kooch.Api.Dtos.Availability;
+using Kooch.Api.Dtos.CalendarOperations;
 using Kooch.Api.Entities;
 
 namespace Kooch.Api.Services;
 
 public interface IAvailabilityService
 {
+    Task<CalendarOperationDetails<InventoryOperationCellDetails>> GetInventoryOperationDetailsAsync(
+        int userId, UserRole role, int propertyId, Guid operationId, CalendarOperationDetailsQuery query,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
     Task<InventoryUndoPreview> PreviewInventoryUndoAsync(int userId, UserRole role, int propertyId,
         Guid operationId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     Task<InventoryUndoResult> ApplyInventoryUndoAsync(int userId, UserRole role, int propertyId,

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Kooch.Api.Authentication;
 using Kooch.Api.Dtos.Availability;
+using Kooch.Api.Dtos.CalendarOperations;
 using Kooch.Api.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -12,6 +13,13 @@ namespace Kooch.Api.Controllers;
 public class OwnerAvailabilityController(IAvailabilityService availabilityService)
     : AuthenticatedControllerBase
 {
+    [HttpGet("properties/{propertyId:int}/inventory/operations/{operationId:guid}")]
+    public async Task<ActionResult<CalendarOperationDetails<InventoryOperationCellDetails>>> OperationDetails(
+        int propertyId, Guid operationId, [FromQuery] CalendarOperationDetailsQuery query, CancellationToken cancellationToken)
+    {
+        var user = GetCurrentUser();
+        return Ok(await availabilityService.GetInventoryOperationDetailsAsync(user.UserId, user.Role, propertyId, operationId, query, cancellationToken));
+    }
     [HttpPost("properties/{propertyId:int}/inventory/operations/{operationId:guid}/undo/preview")]
     public async Task<ActionResult<InventoryUndoPreview>> PreviewUndo(int propertyId, Guid operationId,
         CancellationToken cancellationToken)
