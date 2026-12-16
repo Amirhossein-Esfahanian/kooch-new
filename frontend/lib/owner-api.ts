@@ -771,6 +771,63 @@ export interface CopyRoomDailyPriceRequest {
   items: { roomTypeId: number; date: string }[];
 }
 
+export interface CalendarOperationDetails<T> {
+  operationId: string;
+  propertyId: number;
+  occurredAtUtc: string;
+  operationType: string | null;
+  detailsAvailable: boolean;
+  unavailableReason: string | null;
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  items: T[];
+}
+
+export interface HistoricalInventoryValue {
+  recordExists: boolean;
+  configuredCapacity: number | null;
+  remainingCapacity: number | null;
+  status: AvailabilityStatus | null;
+  isClosed: boolean | null;
+  minNightsOverride: number | null;
+  price: number | null;
+  originalPrice: number | null;
+}
+
+export interface InventoryOperationCellDetails {
+  roomTypeId: number;
+  currentRoomName: string | null;
+  historicalRoomName: string | null;
+  date: string;
+  physicalCapacity: number;
+  claimedCapacity: number;
+  before: HistoricalInventoryValue;
+  after: HistoricalInventoryValue;
+}
+
+export interface PricingOperationCellDetails {
+  roomTypeId: number;
+  currentRoomName: string | null;
+  historicalRoomName: string | null;
+  date: string;
+  guestType: PricingGuestType;
+  before: { recordExists: boolean; basePrice: number | null };
+  after: { recordExists: boolean; basePrice: number | null };
+}
+
+export function getInventoryOperationDetails(propertyId: number, operationId: string, page = 1, signal?: AbortSignal) {
+  return apiRequest<CalendarOperationDetails<InventoryOperationCellDetails>>(
+    `/owner/properties/${propertyId}/inventory/operations/${encodeURIComponent(operationId)}?page=${page}&pageSize=25`, { signal },
+  );
+}
+
+export function getPricingOperationDetails(propertyId: number, operationId: string, page = 1, signal?: AbortSignal) {
+  return apiRequest<CalendarOperationDetails<PricingOperationCellDetails>>(
+    `/owner/properties/${propertyId}/pricing/operations/${encodeURIComponent(operationId)}?page=${page}&pageSize=25`, { signal },
+  );
+}
+
 export interface InventoryUndoPreview {
   operationId: string;
   propertyId: number;

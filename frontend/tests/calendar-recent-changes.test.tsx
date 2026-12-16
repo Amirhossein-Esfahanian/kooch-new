@@ -17,7 +17,8 @@ const scope = { userId: 7, propertyId: 10, calendarType: "inventory" as const };
 let operations: ReturnType<typeof useCalendarOperationHistory>;
 function Harness({ propertyId = 10, calendarType = "inventory" as "inventory" | "pricing", presentation = "compact" as "compact" | "inventory", panel = false }) {
   operations = useCalendarOperationHistory(propertyId, calendarType, "Iranian", mocks.refresh);
-  return panel ? <InventoryRecentChangesPanel history={operations} /> : <CalendarRecentChanges history={operations} presentation={presentation} />;
+  const context = calendarType === "inventory" ? { propertyId, calendarType } : { propertyId, calendarType, guestType: "Iranian" as const };
+  return panel ? <InventoryRecentChangesPanel history={operations} propertyId={propertyId} /> : <CalendarRecentChanges history={operations} context={context} presentation={presentation} />;
 }
 function preview(propertyId: number, operationId: string): InventoryUndoPreview {
   return { propertyId, operationId, canUndo: true, reviewHash: "A".repeat(64), conflicts: [],
@@ -103,8 +104,8 @@ it("keeps all inventory entries in a three-row scroll area with primary hold pro
   expect(list.tabIndex).toBe(0);
   const rows = within(list).getAllByRole("listitem");
   expect(rows).toHaveLength(4);
-  expect(rows.map(row => row.firstElementChild?.textContent)).toEqual(["۱", "۲", "۳", "۴"]);
-  expect(rows.every(row => row.className.includes("h-6") && row.className.includes("grid-cols-"))).toBe(true);
+  expect(rows.map(row => row.querySelector("[aria-label^='ردیف']")?.textContent)).toEqual(["۱", "۲", "۳", "۴"]);
+  expect(rows.every(row => row.className.includes("h-6") && row.firstElementChild?.className.includes("grid-cols-"))).toBe(true);
   expect(readCalendarOperationHistory(scope).map(item => item.operationId)).toEqual([id(4), id(3), id(2), id(1)]);
   mocks.preview.mockClear();
   const button = screen.getByRole("button", { name: "بازگردانی" });
@@ -124,7 +125,7 @@ it("keeps all inventory entries in a three-row scroll area with primary hold pro
   expect(mocks.apply).toHaveBeenCalledTimes(1);
   expect(mocks.apply.mock.calls[0][1]).toBe(id(4));
   expect(within(list).getAllByRole("listitem")).toHaveLength(3);
-  expect(within(list).getAllByRole("listitem").map(row => row.firstElementChild?.textContent)).toEqual(["۱", "۲", "۳"]);
+  expect(within(list).getAllByRole("listitem").map(row => row.querySelector("[aria-label^='ردیف']")?.textContent)).toEqual(["۱", "۲", "۳"]);
 });
 
 it("binds hold, preview, apply and refresh to one latest operation and blocks concurrent writes/duplicates", async () => {
@@ -147,7 +148,7 @@ it("binds hold, preview, apply and refresh to one latest operation and blocks co
 
 it("does not request Undo after early release and does not skip a conflicting latest operation", async () => {
   render(<Harness />); await record(1); await record(2); mocks.preview.mockClear();
-  const button = screen.getByRole("button"); fireEvent.keyDown(button, { key: "Enter" });
+  const button = screen.getByRole("button", { name: "بازگشت آخرین تغییر" }); fireEvent.keyDown(button, { key: "Enter" });
   act(() => vi.advanceTimersByTime(1000)); fireEvent.keyUp(button, { key: "Enter" });
   act(() => vi.advanceTimersByTime(3000)); expect(mocks.preview).not.toHaveBeenCalled();
   mocks.preview.mockResolvedValueOnce({ ...preview(10, id(2)), canUndo: false, reviewHash: null, conflicts: [{ message: "موجودی تغییر کرده است." }] });

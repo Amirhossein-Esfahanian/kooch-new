@@ -1474,7 +1474,7 @@ export function OwnerPricingGrid({
               setUsePricingCalendar(mode === "calendar");
               setCalendarEditorOpen(false);
             }} />
-          <CalendarRecentChanges history={operations} />
+          <CalendarRecentChanges history={operations} context={usePricingCalendar && calendarEditMode === "inventory" ? { propertyId, calendarType: "inventory" } : { propertyId, calendarType: "pricing", guestType: pricingGuestType }} />
         </div>
 
         <div

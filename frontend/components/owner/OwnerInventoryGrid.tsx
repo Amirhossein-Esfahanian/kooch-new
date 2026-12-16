@@ -358,7 +358,7 @@ export function OwnerInventoryGrid({
       >
         <div className="grid min-w-0 grid-cols-1 items-center gap-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]" dir="ltr">
           <div className="min-w-0 lg:col-start-1 lg:row-start-1" data-inventory-history-slot>
-            <InventoryRecentChangesPanel key={propertyId} history={operations} />
+            <InventoryRecentChangesPanel key={propertyId} history={operations} propertyId={propertyId} />
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-2 lg:col-start-3 lg:row-start-1 lg:flex-nowrap lg:justify-self-end" dir="rtl">
             <CalendarDisplayModeSelector label="نوع نمایش موجودی" value={viewMode} onChange={setViewMode} disabled={operations.busy} />
