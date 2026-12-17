@@ -10,6 +10,7 @@ import { isReservationPaymentRoute } from "@/lib/reservation-payment-route";
 
 export function PublicSiteShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  if (process.env.NODE_ENV === "development" && pathname === "/dev/icons") return <>{children}</>;
   if (isReservationPaymentRoute(pathname)) return <>{children}</>;
   const propertyLanding = /^\/book\/[^/]+(?:\/my-bookings|\/reservations\/[^/]+(?:\/(?:success|payment-failure|mock-payment))?)?\/?$/.test(pathname ?? "") ||
     /^\/booking\/sessions\/[^/]+\/(?:success|payment-failure|mock-payment)\/?$/.test(pathname ?? "");

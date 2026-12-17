@@ -1,0 +1,100 @@
+import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { IconGallerySurface } from "@/components/dev/IconGallerySurface";
+import { koochIconRegistry } from "@/components/KoochIcon";
+
+const purposes = { undo: "Reverse the latest operation", calendar: "Open calendar" };
+afterEach(() => vi.unstubAllGlobals());
+const show = () => render(<IconGallerySurface purposes={purposes} unavailable={false} />);
+
+it("lists actual registry metadata and renders the real KoochIcon mask without another registry", () => {
+  show();
+  expect(screen.getAllByRole("article")).toHaveLength(Object.keys(koochIconRegistry).length);
+  const undo = screen.getByRole("article", { name: "آیکون undo" });
+  expect(within(undo).getByText("arrow-u-turn-up-left.svg")).toBeTruthy();
+  expect(within(undo).getByText("Reverse the latest operation")).toBeTruthy();
+  expect(undo.textContent).toContain("عملیات · آینه‌سازی در RTL");
+  const icon = undo.querySelector<HTMLElement>('[style*="mask"]')!;
+  expect(icon.style.mask).toContain(koochIconRegistry.undo.src);
+  expect(icon.className).toContain("mirrorInRtl");
+  expect(icon.getAttribute("aria-hidden")).toBe("true");
+});
+
+it("searches names, filenames and documented purpose, intersects categories and handles empty/cleared searches", () => {
+  show();
+  const search = screen.getByRole("searchbox", { name: "جست‌وجوی آیکون" });
+  for (const value of ["UNDO", "arrow-u-turn-up-left.svg", "latest operation"]) {
+    fireEvent.change(search, { target: { value } });
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.getByRole("article", { name: "آیکون undo" })).toBeTruthy();
+  }
+  fireEvent.change(screen.getByRole("combobox", { name: "دسته‌بندی" }), { target: { value: "files" } });
+  expect(screen.queryAllByRole("article")).toHaveLength(0);
+  expect(screen.getByText("آیکونی مطابق جست‌وجو پیدا نشد.")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "" } });
+  expect(screen.getAllByRole("article")).toHaveLength(Object.values(koochIconRegistry).filter(icon => icon.category === "files").length);
+  fireEvent.change(screen.getByRole("combobox", { name: "دسته‌بندی" }), { target: { value: "all" } });
+  expect(screen.getAllByRole("article")).toHaveLength(Object.keys(koochIconRegistry).length);
+});
+
+it("supports every actual named size and updates the copyable component example", () => {
+  show();
+  for (const [size, dimension] of [["xs", "0.75rem"], ["sm", "1rem"], ["md", "1.25rem"], ["lg", "1.5rem"], ["xl", "2rem"]]) {
+    fireEvent.change(screen.getByRole("combobox", { name: "اندازه" }), { target: { value: size } });
+    const article = screen.getByRole("article", { name: "آیکون undo" });
+    expect(article.querySelector<HTMLElement>('[style*="mask"]')?.style.getPropertyValue("--kooch-icon-size")).toBe(dimension);
+    expect(article.querySelector("code")?.textContent).toContain(`size="${size}"`);
+  }
+});
+
+it("scopes Light/Dark, semantic colors and RTL/LTR locally without persisting user preferences", () => {
+  const rootClass = document.documentElement.className;
+  const storageWrite = vi.spyOn(Storage.prototype, "setItem");
+  show();
+  expect(screen.getByRole("main").classList.contains("dark")).toBe(false);
+  fireEvent.change(screen.getByRole("combobox", { name: "پوسته" }), { target: { value: "dark" } });
+  expect(screen.getByRole("main").classList.contains("dark")).toBe(true);
+  fireEvent.change(screen.getByRole("combobox", { name: "رنگ معنایی" }), { target: { value: "success" } });
+  expect(screen.getByRole("article", { name: "آیکون undo" }).querySelector<HTMLElement>('[style*="mask"]')?.className).toContain("text-[var(--theme-success)]");
+  fireEvent.change(screen.getByRole("combobox", { name: "جهت پیش‌نمایش" }), { target: { value: "ltr" } });
+  expect(screen.getByRole("region", { name: "پیش‌نمایش آیکون‌ها" }).getAttribute("dir")).toBe("ltr");
+  fireEvent.change(screen.getByRole("combobox", { name: "پوسته" }), { target: { value: "light" } });
+  expect(screen.getByRole("main").classList.contains("dark")).toBe(false);
+  expect(document.documentElement.className).toBe(rootClass);
+  expect(storageWrite).not.toHaveBeenCalled(); storageWrite.mockRestore();
+  const css = readFileSync("app/globals.css", "utf8");
+  expect(css).toMatch(/:root\s*\{[^}]*--theme-success:/);
+  expect(css).toMatch(/\.dark,[^}]*--theme-success:/);
+  expect(css).toMatch(/\.dark,[^}]*--background: var\(--dashboard-dark-background\)/);
+});
+
+it("copies the exact displayed API example and reports clipboard unavailability without hiding it", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+  show();
+  const article = screen.getByRole("article", { name: "آیکون undo" });
+  fireEvent.click(within(article).getByRole("button", { name: "کپی نمونهٔ undo" }));
+  await waitFor(() => expect(screen.getByText("نمونهٔ undo کپی شد.")).toBeTruthy());
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(article.querySelector("code")?.textContent);
+  writeText.mockRejectedValueOnce(new Error("unavailable"));
+  fireEvent.click(within(article).getByRole("button", { name: "کپی نمونهٔ undo" }));
+  await waitFor(() => expect(screen.getByText("کپی ممکن نیست؛ نمونه را دستی انتخاب و کپی کنید.")).toBeTruthy());
+  expect(article.querySelector("code")?.className).toContain("select-text");
+});
+
+it("automatically includes newly registered names and identifies undocumented purposes", () => {
+  Object.defineProperty(koochIconRegistry, "futureSample", { configurable: true, enumerable: true, value: { src: "/svgs/check.svg", category: "status" } });
+  try {
+    show();
+    const article = screen.getByRole("article", { name: "آیکون futureSample" });
+    expect(article.querySelector<HTMLElement>('[style*="mask"]')?.style.mask).toContain("/svgs/check.svg");
+    expect(within(article).getByText("کاربرد این آیکون هنوز مستند نشده است.")).toBeTruthy();
+  } finally { Reflect.deleteProperty(koochIconRegistry, "futureSample"); }
+});
+
+it("keeps icons usable when the optional documentation source is unavailable", () => {
+  render(<IconGallerySurface purposes={{}} unavailable />);
+  expect(screen.getByText("توضیحات کاربرد در دسترس نیست؛ خود آیکون‌ها از رجیستری نمایش داده می‌شوند.")).toBeTruthy();
+  expect(screen.getAllByRole("article")).toHaveLength(Object.keys(koochIconRegistry).length);
+});

@@ -1,7 +1,7 @@
 # KoochIcons
 
-Status: maintained documentation of the current implementation. Updated: 2026-12-16 (6F-18C3).
-Paths below are relative to the repository root. This document consolidates the 6F-18A/B/C1/C3 contracts and supersedes duplicated icon API notes in [UI_GUIDELINES.md](UI_GUIDELINES.md).
+Status: maintained documentation of the current implementation. Updated: 2026-12-17 (6F-18C4A).
+Paths below are relative to the repository root. This document consolidates the 6F-18 contracts and supersedes duplicated icon API notes in [UI_GUIDELINES.md](UI_GUIDELINES.md).
 
 ## Maintenance and source of truth
 
@@ -22,12 +22,28 @@ Paths below are relative to the repository root. This document consolidates the 
 | `icon-candidates/` | Source candidates retained for inspection; not a public asset directory or runtime registry. |
 | `frontend/scripts/icons.mjs` | Node CLI: read-only check/list/validate, review plans and explicitly approved imports. Uses the already installed TypeScript compiler API and jsdom XML DOMParser; no new dependencies. |
 | `frontend/scripts/icons.test.mjs` | Focused Node test-runner fixtures in OS temporary directories; never imports the repository's existing candidates. |
+| `frontend/app/dev/icons/page.tsx` | Development-only gallery entry, following the existing `/dev/date-picker-test` environment-gated preview pattern; 404 outside development. |
+| `frontend/components/dev/IconGallerySurface.tsx` | Registry-driven, read-only client preview using the real KoochIcon API and existing form/button controls. |
+| `frontend/components/dev/icon-gallery-data.ts` | Server-only development read of intended-usage prose from this document's managed inventory; not an alternative registry or HTTP file API. |
 | `frontend/components/amenities/AmenitySelectionCard.tsx` | Entity amenity/category icons use KoochSvgIcon for SVG paths; legacy non-SVG values retain their own decorative fallback. |
 | `backend/Kooch.Api/Services/Svg/SvgSanitizer.cs` | Server-side strict uploaded-SVG parser/allowlist. Static repository assets do not automatically pass through it. |
 | `backend/Kooch.Api/Services/MediaStorage/` | Staging, expiration, namespace/entity-owned immutable files and public media paths; separate from frontend static assets. |
 | `backend/Kooch.Api/Controllers/AmenityCategoriesController.cs`, `AmenitiesController.cs`, `BedTypesController.cs` | Authorized staging and entity persistence/finalization of uploaded icons. |
 
 Prefer KoochIcon for a registered UI meaning; use KoochSvgIcon for an existing dynamic/entity SVG URL. Reuse before extending or creating. Neither renderer is an interactive control: use KoochButton or another existing labeled control around decorative icons.
+
+## Development gallery — implemented in 6F-18C4A
+
+Open **`/dev/icons` on the currently running frontend development origin**. Do not assume port 3000; use the existing server's URL. No service restart or additional endpoint is required to use the route once the development server has picked up the files.
+
+- The standalone page lists all current `koochIconRegistry` entries directly: semantic name, SVG filename, category, documented purpose and default RTL behavior. It renders actual KoochIcon components, not recreated inline SVGs, an alternate renderer or a manually copied asset list. Newly registered names appear with development recompilation/HMR; reload the page to refresh server-read purpose prose when needed.
+- Search matches name, filename/path, category and purpose; category filtering intersects the search. Size selection uses the real `xs`, `sm`, `md`, `lg`, `xl` API (12/16/20/24/32px at the standard root). Semantic foreground/primary/muted/success/warning/danger colors reuse project tokens. Light/Dark and RTL/LTR controls affect only the preview scope; they do not change document direction, persisted theme preferences or other screens.
+- Each entry shows a selectable component example reflecting current size/color settings, plus a labeled copy button. Clipboard copying uses the existing browser API; unavailable/denied clipboard access reports a manual-copy alternative instead of introducing an insecure fallback. Copying does not modify any file.
+- Purpose prose comes from the managed inventory below via a server-only read. A missing purpose is explicitly described as undocumented; a missing/unreadable document displays a warning while preserving all registry icons. This is not a second source of runtime icon metadata. The development process is expected to run with `frontend/` as its working directory, as with the existing npm commands.
+- Access is gated by **NODE_ENV === development**, using the same notFound-based approach as the existing development preview. Test/production/other modes get 404 before importing the surface or reading documentation. Imports live inside the development branch; the public shell bypass is also development-only and limited to `/dev/icons`. There are no production navigation links or gallery dependencies on other routes. Root application providers remain unchanged.
+- The gallery does **not** import the Node CLI, TypeScript compiler or jsdom into the browser. Existing management commands remain separate local Node scripts; the page exposes no upload, import, editing, replacement, deletion, permission mutation or CLI execution actions. This is the read-only foundation, not a finished Icon Manager.
+
+These are environment restrictions, not a new authentication system. As with other development previews, do not expose the development server to untrusted networks. Production bundle emission/tree-shaking was not measured with a full build; production request rejection and deferred loading are verified in focused tests.
 
 ## Renderer APIs
 
@@ -333,6 +349,7 @@ Current limitations: no runtime src/name recovery, no mask-loading fallback, no 
 | 6F-18C1 and targeted Undo correction | CalendarRecentChanges adopts undo; consumer explicitly retains left-facing direction, 16px geometry and 6px icon-label gap. |
 | 6F-18C2 | Canonical documentation consolidated here; UI_GUIDELINES points here and requires maintenance. Documentation only; no tests/builds executed. |
 | 6F-18C3 | Node check/import/list/validate commands, editable approval plans, stale/idempotency guards, TypeScript AST registry updates and managed inventory implemented. Fixture verification is recorded below. |
+| 6F-18C4A | Development-only `/dev/icons` gallery, live registry rendering, managed-document purposes, search/category filters, sizes/colors/theme/direction previews and copyable examples. No registry, asset or renderer changes. |
 
 6F-18C3 verification:
 
@@ -344,3 +361,5 @@ npm run typecheck -- --incremental false
 29 focused Node fixture tests passed, zero failed/skipped. Fixtures cover unsafe/malformed SVG, license reporting/comment preservation, recognized geometry and exact duplicates, filename/semantic conflicts, explicit approval, batch failure without partial publication, stale source/target/metadata, idempotency, lock isolation, pre-publication races, rollback after metadata writes, CLI flow and documentation consistency. Tests use OS temporary roots only, not the existing 29 candidates. TypeScript passed; diff whitespace checks completed.
 
 Read-only real-repository commands: `icons:list` reported 57 entries; `icons:validate` passed for all 57 and the managed table; `icons:check` reported 28 reusable candidates, one history filename conflict and 29 missing-license warnings (expected exit 1 for that conflict). No import or review-plan creation was executed against the real candidate directory. No browser, broad regression suite or full build was run.
+
+6F-18C4A focused verification: `tests/icon-gallery.test.tsx` covers real registry rendering, search/category filters, all five sizes, semantic token references, scoped Light/Dark/RTL/LTR, clipboard success/failure, automatic new registry entries and missing purpose data. `tests/icon-gallery-access.test.tsx` covers production rejection before loading, server document reading/fallback and development-only standalone shell behavior. Eleven distinct tests passed after correcting the test filesystem mock (named/default exports); the final targeted rerun intentionally excluded two previously passed cases. TypeScript (`npm run typecheck -- --incremental false`) and `git diff --check` passed. Simulated DOM/source checks do not prove computed icon colors, actual mask rendering, responsive viewport fit, clipboard permissions or screen-reader behavior; real-browser verification remains pending. No full build or production-bundle size verification was performed.
