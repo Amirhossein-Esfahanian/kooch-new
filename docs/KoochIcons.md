@@ -1,7 +1,7 @@
 # KoochIcons
 
-Status: maintained documentation of the current implementation. Updated: 2026-12-16 (6F-18C2).
-Paths below are relative to the repository root. This document consolidates the 6F-18A/B/C1 contracts and supersedes duplicated icon API notes in [UI_GUIDELINES.md](UI_GUIDELINES.md).
+Status: maintained documentation of the current implementation. Updated: 2026-12-16 (6F-18C3).
+Paths below are relative to the repository root. This document consolidates the 6F-18A/B/C1/C3 contracts and supersedes duplicated icon API notes in [UI_GUIDELINES.md](UI_GUIDELINES.md).
 
 ## Maintenance and source of truth
 
@@ -20,6 +20,8 @@ Paths below are relative to the repository root. This document consolidates the 
 | `frontend/public/svgs/` | Canonical static UI SVG directory, served as `/svgs/...`; includes approved assets not yet registered. |
 | `frontend/public/svgs/account/` | Existing approved account-navigation SVGs. They remain at their paths; not every asset is a registry entry. |
 | `icon-candidates/` | Source candidates retained for inspection; not a public asset directory or runtime registry. |
+| `frontend/scripts/icons.mjs` | Node CLI: read-only check/list/validate, review plans and explicitly approved imports. Uses the already installed TypeScript compiler API and jsdom XML DOMParser; no new dependencies. |
+| `frontend/scripts/icons.test.mjs` | Focused Node test-runner fixtures in OS temporary directories; never imports the repository's existing candidates. |
 | `frontend/components/amenities/AmenitySelectionCard.tsx` | Entity amenity/category icons use KoochSvgIcon for SVG paths; legacy non-SVG values retain their own decorative fallback. |
 | `backend/Kooch.Api/Services/Svg/SvgSanitizer.cs` | Server-side strict uploaded-SVG parser/allowlist. Static repository assets do not automatically pass through it. |
 | `backend/Kooch.Api/Services/MediaStorage/` | Staging, expiration, namespace/entity-owned immutable files and public media paths; separate from frontend static assets. |
@@ -99,89 +101,69 @@ This consumer deliberately retains the original left-facing `arrow-u-turn-up-lef
 
 ## Registered inventory — implemented
 
-All filenames below are under `/svgs/`. There are **57 registered names** at this revision. Tables mirror the registry for reference only; importing an icon does not implement the represented product action. Approved existing navigation, account, menu and amenity usage must not be replaced opportunistically.
+This managed table is generated from `koochIconRegistry`; do not edit its paths, categories or RTL metadata by hand. Intended-usage prose is preserved when the tool updates it. Static asset registration does not implement a product action or authorize replacing approved screen icons.
 
-### Actions
-
-| Name | Filename | Intended usage |
-| --- | --- | --- |
-| `edit` | edit.svg | Edit action. |
-| `editl` | edit-l.svg | Existing light edit variant; preserve incumbent usage. |
-| `reset` | repeat-3.svg | Restore initial/default value; not Undo or Refresh. |
-| `delete` | trash-alt.svg | Delete action. |
-| `deletel` | trash-alt-l.svg | Existing light delete variant. |
-| `suspend` | ban.svg | Suspend/block action. |
-| `view` | eye.svg | View/show action. |
-| `undo` | arrow-u-turn-up-left.svg | Reverse a committed operation; RTL default true, with the CalendarRecentChanges exception above. |
-| `redo` | arrow-u-turn-up-right.svg | Reapply a reverted operation only where supported; no Redo feature is added. RTL default true. |
-| `rotateLeft` | arrow-rotate-left.svg | Physical counterclockwise rotation, not Undo. |
-| `rotateRight` | arrow-rotate-forward.svg | Physical clockwise rotation, not Redo/Refresh. |
-| `quickAction` | bolt.svg | Quick action, not success. |
-| `copy` | copy.svg | Copy content. |
-| `erase` | eraser.svg | Erase content, distinct from Delete/Reset. |
-| `hide` | eye-slash.svg | Hide visibility; pairs with view. |
-| `link` | link.svg | Link/copy-link action. |
-| `lock` | lock-keyhole.svg | Lock action. |
-| `unlock` | lock-open-alt.svg | Unlock action. |
-| `refresh` | refresh.svg | Reload authoritative data, not Undo/Reset. |
-
-### Controls
-
-| Name | Filename | Intended usage |
-| --- | --- | --- |
-| `calendar` | calendar-2.svg | Open calendar. |
-| `listl` | list-l.svg | Existing list-view control. |
-| `plus` | plus-circle.svg | Add/increment. |
-| `minus` | minus-circle.svg | Remove/decrement. |
-| `close` | x-l.svg | Dismiss control. |
-| `dark` | moon-cloud-l.svg | Existing dark-theme control. |
-| `light` | sun-alt-l.svg | Existing light-theme control. |
-| `search` | search-l.svg | Search control. |
-| `selectChecked` | check-square.svg | Checked selection indicator; does not replace checkbox semantics. |
-| `collapse` | compress.svg | Collapse/exit expanded view. |
-| `expand` | expand-alt.svg | Expand/full-size view. |
-| `clearFilters` | filter-slash.svg | Clear filter controls. |
-| `sort` | sort-up-down.svg | Sorting control. |
-
-### Navigation
-
-| Name | Filename | Intended usage |
-| --- | --- | --- |
-| `audit` | list.svg | Existing audit/activity destination. |
-| `notification` | bell-l.svg | Notifications. |
-| `logout` | left-from-bracket-l.svg | Existing logout geometry; no automatic mirroring. |
-| `account` | user-circle-l.svg | Account/profile. |
-| `menu` | sidebar-flip-l.svg | Existing menu/sidebar control. |
-| `home` | house-l.svg | Home destination. |
-| `messages` | message-l.svg | Messages. |
-| `previous` | arrow-square-left.svg | Logical previous item/page; RTL default true. |
-| `next` | arrow-square-right.svg | Logical next item/page; RTL default true. |
-| `arrowLeft` | long-arrow-left.svg | Literal left direction. |
-| `arrowRight` | long-arrow-right.svg | Literal right direction. |
-| `externalLink` | external-link.svg | External destination; fixed geometry. |
-| `history` | history.svg | Read history independently of Undo eligibility; existing approved two-path/duotone asset. |
-
-### Status
-
-| Name | Filename | Intended usage |
-| --- | --- | --- |
-| `capacity` | bed-bunk.svg | Capacity/accommodation information. |
-| `price` | tags.svg | Pricing information. |
-| `warning` | alert.svg | Warning. |
-| `info` | info.svg | Information. |
-| `success` | success.svg | Existing success indicator. |
-| `error` | error.svg | Error indicator. |
-| `check` | check.svg | Checked/accepted indicator. |
-| `complete` | circle-check.svg | Completed-state indicator; does not replace existing success usage. |
-
-### Files
-
-| Name | Filename | Intended usage |
-| --- | --- | --- |
-| `download` | download.svg | Download/export file. |
-| `print` | print.svg | Print document. |
-| `save` | save.svg | Save/persist content. |
-| `upload` | upload.svg | Upload file. |
+<!-- icons:inventory:start -->
+| Name | File under /svgs/ | Category | Mirror in RTL | Intended usage |
+| --- | --- | --- | --- | --- |
+| `calendar` | calendar-2.svg | controls | false | Open calendar. |
+| `edit` | edit.svg | actions | false | Edit action. |
+| `reset` | repeat-3.svg | actions | false | Restore initial/default value; not Undo or Refresh. |
+| `delete` | trash-alt.svg | actions | false | Delete action. |
+| `listl` | list-l.svg | controls | false | Existing list-view control. |
+| `editl` | edit-l.svg | actions | false | Existing light edit variant; preserve incumbent usage. |
+| `deletel` | trash-alt-l.svg | actions | false | Existing light delete variant. |
+| `capacity` | bed-bunk.svg | status | false | Capacity/accommodation information. |
+| `price` | tags.svg | status | false | Pricing information. |
+| `audit` | list.svg | navigation | false | Existing audit/activity destination. |
+| `suspend` | ban.svg | actions | false | Suspend/block action. |
+| `view` | eye.svg | actions | false | View/show action. |
+| `plus` | plus-circle.svg | controls | false | Add/increment. |
+| `minus` | minus-circle.svg | controls | false | Remove/decrement. |
+| `notification` | bell-l.svg | navigation | false | Notifications. |
+| `logout` | left-from-bracket-l.svg | navigation | false | Existing logout geometry; no automatic mirroring. |
+| `account` | user-circle-l.svg | navigation | false | Account/profile. |
+| `menu` | sidebar-flip-l.svg | navigation | false | Existing menu/sidebar control. |
+| `close` | x-l.svg | controls | false | Dismiss control. |
+| `home` | house-l.svg | navigation | false | Home destination. |
+| `messages` | message-l.svg | navigation | false | Messages. |
+| `dark` | moon-cloud-l.svg | controls | false | Existing dark-theme control. |
+| `light` | sun-alt-l.svg | controls | false | Existing light-theme control. |
+| `search` | search-l.svg | controls | false | Search control. |
+| `warning` | alert.svg | status | false | Warning. |
+| `info` | info.svg | status | false | Information. |
+| `success` | success.svg | status | false | Existing success indicator. |
+| `error` | error.svg | status | false | Error indicator. |
+| `undo` | arrow-u-turn-up-left.svg | actions | true | Reverse a committed operation; RTL default true, with the CalendarRecentChanges exception above. |
+| `redo` | arrow-u-turn-up-right.svg | actions | true | Reapply a reverted operation only where supported; no Redo feature is added. RTL default true. |
+| `rotateLeft` | arrow-rotate-left.svg | actions | false | Physical counterclockwise rotation, not Undo. |
+| `rotateRight` | arrow-rotate-forward.svg | actions | false | Physical clockwise rotation, not Redo/Refresh. |
+| `previous` | arrow-square-left.svg | navigation | true | Logical previous item/page; RTL default true. |
+| `next` | arrow-square-right.svg | navigation | true | Logical next item/page; RTL default true. |
+| `arrowLeft` | long-arrow-left.svg | navigation | false | Literal left direction. |
+| `arrowRight` | long-arrow-right.svg | navigation | false | Literal right direction. |
+| `quickAction` | bolt.svg | actions | false | Quick action, not success. |
+| `selectChecked` | check-square.svg | controls | false | Checked selection indicator; does not replace checkbox semantics. |
+| `check` | check.svg | status | false | Checked/accepted indicator. |
+| `complete` | circle-check.svg | status | false | Completed-state indicator; does not replace existing success usage. |
+| `collapse` | compress.svg | controls | false | Collapse/exit expanded view. |
+| `expand` | expand-alt.svg | controls | false | Expand/full-size view. |
+| `copy` | copy.svg | actions | false | Copy content. |
+| `download` | download.svg | files | false | Download/export file. |
+| `erase` | eraser.svg | actions | false | Erase content, distinct from Delete/Reset. |
+| `externalLink` | external-link.svg | navigation | false | External destination; fixed geometry. |
+| `hide` | eye-slash.svg | actions | false | Hide visibility; pairs with view. |
+| `clearFilters` | filter-slash.svg | controls | false | Clear filter controls. |
+| `history` | history.svg | navigation | false | Read history independently of Undo eligibility; existing approved two-path/duotone asset. |
+| `link` | link.svg | actions | false | Link/copy-link action. |
+| `lock` | lock-keyhole.svg | actions | false | Lock action. |
+| `unlock` | lock-open-alt.svg | actions | false | Unlock action. |
+| `print` | print.svg | files | false | Print document. |
+| `refresh` | refresh.svg | actions | false | Reload authoritative data, not Undo/Reset. |
+| `save` | save.svg | files | false | Save/persist content. |
+| `sort` | sort-up-down.svg | controls | false | Sorting control. |
+| `upload` | upload.svg | files | false | Upload file. |
+<!-- icons:inventory:end -->
 
 Undo, Redo, Refresh, Reset and History intentionally use five distinct assets and meanings. Rotation, clearing and deletion are also separate meanings, not substitutes for those operations.
 
@@ -260,21 +242,78 @@ The different candidate `history.svg` was **not imported or renamed** because an
 | Approved navigation/account/menu assets | Existing paths, dimensions and usage remain supported, including unregistered assets and the account subdirectory. Registration does not authorize replacing them. |
 | Legacy local inline SVG/helpers | Some feature components still render local SVG or symbols. They are not globally migrated, deprecated or deleted by 18A/B. Adopt shared icons only through a separately scoped task. |
 
-## Proposed future static icon import workflow — PLANNED, NOT IMPLEMENTED
+## Static icon management workflow — IMPLEMENTED in 6F-18C3
 
-There is **no automated importer, upload-to-registry tool, generated catalog, license verifier or arbitrary-geometry deduplicator** implemented by 6F-18. The 18B import was a reviewed one-time change. The following is the proposed workflow, not an available command/API:
+Run from `frontend/` with the existing development dependencies installed. No package installation, application server or browser is needed. Paths are anchored to the script's repository, not a configurable remote source. Source is root `icon-candidates/`; destination is `frontend/public/svgs/`.
 
-1. Receive candidates outside the public directory with source provenance and license/notice evidence; preserve the originals.
-2. Validate SVG/XML, dimensions, viewBox, monochrome/mask suitability, active/external content and embedded metadata. Keep static review distinct from the stricter entity-upload sanitizer.
-3. Compare exact content and normalized geometry against candidates and canonical assets. Reuse proven identical assets; escalate uncertain equivalence or different same-name alternatives. Never overwrite, silently rename, delete or alter approved geometry/notices.
-4. Approve filenames, semantic meanings, category and per-name RTL defaults. Keep Undo/Redo/Refresh/Reset/History distinct. Require explicit permission before introducing a genuinely new SVG where the task calls for approval.
-5. Add only approved non-conflicting files to `frontend/public/svgs/` and entries to the existing registry. Do not introduce a second renderer, registry or asset source.
-6. Update this document's inventory, licensing status, examples and changelog; run focused registry/asset/rendering tests, TypeScript and diff checks as appropriate to the implementation task. Browser verification remains separate. Do not claim CI/import automation exists until delivered.
-7. Migrate a production consumer only in an explicitly scoped follow-up; no automatic replacement of approved navigation, logos, weather or amenity assets.
+```powershell
+cd E:\React\kooch\frontend
+npm run icons:check
+npm run icons:list
+npm run icons:validate
+
+# Creates a NEW plan only; does not import or approve anything.
+npm run icons:import -- --plan ../icon-import-plan.json
+
+# Edit/review the JSON plan, then explicitly apply it.
+npm run icons:import -- --plan ../icon-import-plan.json --apply
+```
+
+| Command | Behavior |
+| --- | --- |
+| `icons:check` | Read-only JSON report for candidates: SVG validation, hashes, reusable exact/equivalent assets, candidate duplicates, filename/semantic conflicts and missing-license warnings. Exit 1 for invalid/conflicting candidates; missing license is reported rather than silently treated as a verified license. No plan is written. |
+| `icons:import -- --plan <path>` | Creates a reviewable JSON plan with exclusive creation; refuses to overwrite a previous plan. All approvals default false. An existing plan must not be used as the output for regeneration. |
+| `icons:import -- --plan <path> --apply` | Imports only explicitly approved entries after full-batch validation and stale checks; reuses existing equivalent assets without changing them. Updates the central registry through TypeScript AST transformation and the managed documentation table. |
+| `icons:list` | Read-only JSON of the central registry including src, category and optional RTL metadata. Does not load React components or introduce a second registry. |
+| `icons:validate` | Read-only registry parsing/uniqueness/metadata checks, existence and validation of every registered asset, and exact consistency of the managed table. Unregistered legacy assets are not rewritten or globally migrated. |
+
+### Plan review and explicit approval
+
+A plan contains version, source/target/registry/documentation SHA-256 baseline, proposed entries and `approved: false`. Proposed names use existing registry metadata when reusing an already registered asset, otherwise filename-derived camelCase; new categories default to `actions` and RTL to false. These are suggestions, not product decisions. Review each meaning and direction before approval.
+
+Only edit the top-level `approved` and entry fields `approved`, `name`, `category`, `mirrorInRtl`, `usage`, `licenseReview`. Keep source, hashes, target, baseline and any applied receipt intact. Set the top-level approval and each selected entry's approval to true. Unapproved entries, including a conflicting candidate, remain excluded from the operation. For example, inside a generated plan:
+
+```json
+{
+  "approved": true,
+  "name": "reviewedAction",
+  "category": "actions",
+  "mirrorInRtl": false,
+  "usage": "Approved action meaning",
+  "licenseReview": "Record actual reviewed source, redistribution terms and required notices here"
+}
+```
+
+The snippet is an entry-field example, not a complete plan. Each selected entry requires nonempty intended usage and license-review evidence/acknowledgment, even when embedded license text is detected. This records explicit reviewer responsibility; the tool does not verify legal rights. Never use a fabricated license note to approve the unresolved existing candidates.
+
+- Allowed categories are `actions`, `controls`, `navigation`, `status`, `files`. Semantic keys are lower-camelCase ASCII identifiers and case-insensitively unique; filenames must be lowercase kebab-case `.svg`. Source/target/plan symlinks are rejected. Keep plan files outside candidate/public-asset directories and away from registry/documentation paths.
+- Do not approve different same-name alternatives; rename neither existing files nor candidates through the tool. A different same-filename candidate is blocked, even if it matches another asset elsewhere. A separate approved source change/task is needed to resolve it. The existing history alternative remains a conflict.
+- Proven duplicate content/recognized equivalent geometry reuses the existing asset path. Comments and original files are untouched; copied new assets are byte-for-byte copies, including license comments. Equivalent candidates in the same approved new batch must be reduced to one. New aliases may reference an existing asset only with explicit semantic approval.
+- Existing same-name registry metadata cannot be silently changed by an import. Case collisions, duplicate approvals, invalid entries, unexpected target paths and changes to a selected candidate's identity reject the whole batch. Missing/duplicate managed-document markers or inconsistent documentation also block import.
+- SHA-256 baselines cover all source/target files plus registry/documentation. Added, deleted or modified files invalidate a plan. Regenerate a fresh plan at a new path and review it again; do not edit baseline hashes to bypass the stale check.
+- After success, the plan receives an applied receipt with approval digest and resulting snapshot. Applying the unchanged plan again is a no-op; changed approvals or repository contents require a new plan. No assets are re-imported on a repeated apply.
+
+### Validation and publication guarantees
+
+The static checker is intentionally conservative and separate from the upload sanitizer. It accepts path-based `svg`/`g`/`path` with inert title/desc text and XML comments, valid namespace/viewBox, compatible optional positive dimensions, supported opaque paint/opacity/stroke rules and finite path coordinates. Scripts, DTD/entities, processing instructions, styles/events/resource references, unsupported elements/attributes and invisible masks are rejected. Other geometric elements or elaborate SVG features require a separately reviewed extension, not an automatic conversion that alters geometry. Existing installed jsdom parses XML without enabling scripts or resource loading.
+
+Exact matching uses byte hashes. Geometry matching normalizes numeric tokens, relative coordinates, implicit lineto and H/V segments, ignores class/id/comments and solid RGB differences for mask purposes, and retains viewBox, ordering, paint/opacity, transforms and path commands. It does **not** solve arbitrary equivalence across rewritten curves, transforms, reordered subpaths or floating-point arithmetic. Potential missed equivalence requires human review; no rasterizer or geometry library is installed.
+
+All selected entries and generated metadata are validated **before publication**. An exclusive `.icon-import.lock` serializes importer instances; files are staged in a bounded `.icon-import-*` temporary directory, followed by another snapshot check. New assets use exclusive no-overwrite copies. Registry changes use the installed TypeScript AST/parser/printer, preserving the existing central object and component API rather than a regex replacement or a generated parallel registry. The managed inventory updates from that registry and preserves existing intended-usage prose. The printer may reformat the registry file on a real import; review its diff.
+
+Validation failure writes no public assets, registry changes or documentation changes. Ordinary publication errors roll back the tool's own unchanged new files/metadata; it never deletes or overwrites pre-existing SVG assets. Staging and lock files are cleaned up. A process/OS crash is not a multi-file filesystem transaction: inspect any leftover lock/staging and partial metadata before manual recovery, and never delete another active importer's lock. Non-cooperating external editors can still race filesystem publication; a detected mismatch aborts or requires manual recovery rather than overwriting externally changed rollback data. Do not concurrently edit these files while applying a plan.
+
+Current repository check: the old history alternative is expected to make `icons:check` exit 1; the 28 previously imported candidates resolve as reusable assets, not new imports. No current candidate is automatically licensed, approved or imported by these commands.
+
+## Remaining proposed workflow work — PLANNED, NOT IMPLEMENTED
+
+- Automated source/license provenance verification and attribution enforcement beyond explicit review notes.
+- Arbitrary geometric equivalence, visual preview/diff and a crash-recovery journal spanning all files.
+- CI integration or consumer migrations. Registration still does not replace existing approved navigation, logos, weather, amenity or screen icons automatically.
 
 ## Verification, limitations and changelog
 
-Existing coverage (not executed again by this documentation task):
+Earlier renderer/upload coverage (not rerun for 6F-18C3):
 
 - `frontend/tests/shared-icons.test.tsx`: defaults/explicit/legacy sizing, mask/color overrides, preserved semantic paths, accessibility and RTL rule contracts.
 - `frontend/tests/icon-registry-assets.test.tsx`: registry/categories, SVG validity/dimensions/monochrome safety, source text/geometry preservation, structural duplicates and direction defaults/overrides.
@@ -285,7 +324,7 @@ Previously completed checks: 18A recorded 32 focused passing tests; 18B recorded
 
 6F-18C2 verification: documentation/source cross-check and `git diff --check` completed, including a whitespace check of this new document. No tests, TypeScript compilation, build, application/browser verification or security-test execution was performed for this documentation-only task.
 
-Current limitations: no runtime src/name recovery, no mask-loading fallback, no renderer sanitization, no automated import or license verification, no global migration of local icons. Simulated DOM and CSS source tests do not establish real-browser dimensions, theme contrast, direction appearance, network/CORS behavior or screen-reader output. Browser/screen-reader verification remains separate and is not claimed by this document.
+Current limitations: no runtime src/name recovery, no mask-loading fallback, no renderer sanitization, no automated legal/provenance verification, no arbitrary geometry proof or crash-atomic multi-file commit, and no global migration of local icons. Simulated DOM and CSS source tests do not establish real-browser dimensions, theme contrast, direction appearance, network/CORS behavior or screen-reader output. Browser/screen-reader verification remains separate and is not claimed by this document.
 
 | Change | Status |
 | --- | --- |
@@ -293,3 +332,15 @@ Current limitations: no runtime src/name recovery, no mask-loading fallback, no 
 | 6F-18B | 28 candidate imports; 29 semantic additions including existing history reuse; registry categories/default direction metadata; license evidence pending. |
 | 6F-18C1 and targeted Undo correction | CalendarRecentChanges adopts undo; consumer explicitly retains left-facing direction, 16px geometry and 6px icon-label gap. |
 | 6F-18C2 | Canonical documentation consolidated here; UI_GUIDELINES points here and requires maintenance. Documentation only; no tests/builds executed. |
+| 6F-18C3 | Node check/import/list/validate commands, editable approval plans, stale/idempotency guards, TypeScript AST registry updates and managed inventory implemented. Fixture verification is recorded below. |
+
+6F-18C3 verification:
+
+```powershell
+node --test --test-concurrency=1 scripts/icons.test.mjs
+npm run typecheck -- --incremental false
+```
+
+29 focused Node fixture tests passed, zero failed/skipped. Fixtures cover unsafe/malformed SVG, license reporting/comment preservation, recognized geometry and exact duplicates, filename/semantic conflicts, explicit approval, batch failure without partial publication, stale source/target/metadata, idempotency, lock isolation, pre-publication races, rollback after metadata writes, CLI flow and documentation consistency. Tests use OS temporary roots only, not the existing 29 candidates. TypeScript passed; diff whitespace checks completed.
+
+Read-only real-repository commands: `icons:list` reported 57 entries; `icons:validate` passed for all 57 and the managed table; `icons:check` reported 28 reusable candidates, one history filename conflict and 29 missing-license warnings (expected exit 1 for that conflict). No import or review-plan creation was executed against the real candidate directory. No browser, broad regression suite or full build was run.

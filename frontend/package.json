@@ -8,7 +8,11 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "icons:check": "node scripts/icons.mjs check",
+    "icons:import": "node scripts/icons.mjs import",
+    "icons:list": "node scripts/icons.mjs list",
+    "icons:validate": "node scripts/icons.mjs validate"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",
