@@ -1,0 +1,82 @@
+import "server-only";
+import crypto from "node:crypto";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import type { IconImportService, createIconImportService } from "@/scripts/icon-import-server.mjs";
+
+const cookieName = "kooch_dev_icon_import";
+const requestLimit = 3 * 1024 * 1024;
+const localHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const respond = (body: object, status = 200, headers?: HeadersInit) => Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
+
+export function iconImportAccess(request: Request): Response | null {
+  if (process.env.NODE_ENV !== "development") return new Response(null, { status: 404 });
+  const url = new URL(request.url);
+  const host = request.headers.get("host");
+  if (!localHosts.has(url.hostname) || !["http:", "https:"].includes(url.protocol) || host?.toLowerCase() !== url.host.toLowerCase() ||
+    request.headers.get("origin") !== url.origin || request.headers.get("x-kooch-icon-import") !== "1" ||
+    request.headers.has("forwarded") ||
+    // Next fills these headers from the incoming socket when absent. Reject remote/chain values.
+    request.headers.has("x-forwarded-host") && request.headers.get("x-forwarded-host")?.toLowerCase() !== url.host.toLowerCase() ||
+    request.headers.has("x-forwarded-for") && !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.headers.get("x-forwarded-for")!) ||
+    request.headers.has("x-forwarded-proto") && request.headers.get("x-forwarded-proto") !== url.protocol.slice(0, -1) ||
+    request.headers.get("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin") {
+    return respond({ error: "این عملیات فقط از مبدأ محلی همین صفحهٔ توسعه مجاز است." }, 403);
+  }
+  return null;
+}
+
+async function loadService(): Promise<IconImportService> {
+  // Native Node import keeps the existing CLI's compiler/jsdom outside browser/production bundles.
+  const location = pathToFileURL(path.resolve(process.cwd(), "scripts/icon-import-server.mjs")).href;
+  const module = await import(/* webpackIgnore: true */ location) as { createIconImportService: typeof createIconImportService };
+  return module.createIconImportService({ root: path.resolve(process.cwd(), "..") });
+}
+
+async function boundedJson(request: Request): Promise<unknown> {
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) throw new Error("content-type");
+  if (Number(request.headers.get("content-length")) > requestLimit) throw new Error("too-large");
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error("body");
+  const chunks: Uint8Array[] = []; let size = 0;
+  try {
+    while (true) {
+      const result = await reader.read(); if (result.done) break;
+      size += result.value.byteLength;
+      if (size > requestLimit) { await reader.cancel(); throw new Error("too-large"); }
+      chunks.push(result.value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(size); let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+}
+
+export async function handleIconImportRequest(request: Request, loader: () => Promise<IconImportService> = loadService): Promise<Response> {
+  const denied = iconImportAccess(request); if (denied) return denied;
+  if (request.method !== "POST") return new Response(null, { status: 405 });
+  let payload: unknown;
+  try { payload = await boundedJson(request); }
+  catch (error) { return respond({ error: "درخواست نامعتبر یا بیش از اندازهٔ مجاز است." }, error instanceof Error && error.message === "too-large" ? 413 : 400); }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return respond({ error: "درخواست معتبر نیست." }, 400);
+  const data = payload as Record<string, unknown>;
+  if (data.action !== "stage" && data.action !== "apply") return respond({ error: "عملیات مجاز نیست." }, 400);
+  const keys = data.action === "stage" ? ["action", "files"] : ["action", "sessionId", "entries", "confirmed"];
+  if (Object.keys(data).length !== keys.length || Object.keys(data).some(key => !keys.includes(key))) return respond({ error: "فیلد اضافی یا مسیر فایل مجاز نیست." }, 400);
+  const owners = (request.headers.get("cookie") ?? "").split(";").map(value => value.trim()).filter(value => value.startsWith(`${cookieName}=`));
+  const savedOwner = owners.length === 1 ? owners[0].slice(cookieName.length + 1) : "";
+  const validOwner = /^[a-f0-9]{64}$/.test(savedOwner);
+  if (data.action === "apply" && !validOwner) return respond({ error: "نشست واردکردن معتبر نیست؛ دوباره بارگذاری کنید." }, 403);
+  const owner = validOwner ? savedOwner : crypto.randomBytes(32).toString("hex");
+  try {
+    const service = await loader();
+    const result = data.action === "stage"
+      ? service.stage(data.files as Parameters<IconImportService["stage"]>[0], owner)
+      : service.apply(data.sessionId as string, data.entries as Parameters<IconImportService["apply"]>[1], data.confirmed as boolean, owner);
+    return respond(result, 200, { "Set-Cookie": `${cookieName}=${owner}; HttpOnly; SameSite=Strict; Path=/dev/icons; Max-Age=1800${new URL(request.url).protocol === "https:" ? "; Secure" : ""}` });
+  } catch (error) {
+    const failure = error as { name?: string; status?: number; message?: string };
+    if (failure?.name === "IconImportError" && typeof failure.status === "number") return respond({ error: failure.message ?? "عملیات انجام نشد." }, failure.status);
+    return respond({ error: "واردکردن انجام نشد؛ وضعیت فایل‌ها و ابزار توسعه را بررسی کنید." }, 500);
+  }
+}

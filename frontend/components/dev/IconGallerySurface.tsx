@@ -1,16 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { KoochButton } from "@/components/KoochButton";
 import { KoochField, KoochInput, KoochSelect } from "@/components/KoochFormControls";
-import { KoochIcon, koochIconRegistry, type KoochIconCategory, type KoochIconName } from "@/components/KoochIcon";
+import { KoochIcon, koochIconRegistry, type KoochIconName } from "@/components/KoochIcon";
 import type { KoochSvgIconSize } from "@/components/KoochSvgIcon";
 import type { IconGalleryPurposeData } from "./icon-gallery-data";
-
-const categoryLabels: Record<KoochIconCategory, string> = {
-  actions: "عملیات", controls: "کنترل‌ها", navigation: "ناوبری", status: "وضعیت", files: "فایل‌ها",
-};
-const sizes: Record<KoochSvgIconSize, number> = { xs: 12, sm: 16, md: 20, lg: 24, xl: 32 };
+import { categoryLabels, sizes } from "./icon-gallery-options";
+import { IconImportDialog } from "./IconImportDialog";
 const colors = {
   foreground: { label: "متن", className: "text-foreground" },
   primary: { label: "اصلی", className: "text-primary" },
@@ -21,6 +19,8 @@ const colors = {
 };
 
 export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurposeData) {
+  const router = useRouter();
+  const [importOpen, setImportOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [size, setSize] = useState<KoochSvgIconSize>("lg");
@@ -50,6 +50,7 @@ export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurpose
       <header className="grid gap-2">
         <h1 className="text-xl font-bold sm:text-2xl">گالری آیکون‌ها</h1>
         <p className="text-sm text-muted-foreground">پیش‌نمایش توسعه؛ انتخاب‌ها فقط ظاهر این صفحه را تغییر می‌دهند.</p>
+        <KoochButton type="button" className="w-fit" icon={<KoochIcon name="plus" size="sm" />} onClick={() => setImportOpen(true)}>افزودن آیکون</KoochButton>
       </header>
       <fieldset className="grid min-w-0 gap-4 rounded-lg border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
         <legend className="px-2 text-sm font-medium">جست‌وجو و پیش‌نمایش</legend>
@@ -96,5 +97,6 @@ export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurpose
         {!visible.length && <p className="py-6 text-sm text-muted-foreground">آیکونی مطابق جست‌وجو پیدا نشد.</p>}
       </section>
     </div>
+    <IconImportDialog open={importOpen} onOpenChange={setImportOpen} dark={theme === "dark"} onImported={() => { setFeedback("آیکون‌ها وارد شدند؛ گالری به‌روزرسانی شد."); router.refresh(); }} />
   </main>;
 }

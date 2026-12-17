@@ -1,0 +1,87 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { handleIconImportRequest } from "@/components/dev/icon-import-handler";
+import { POST } from "@/app/dev/icons/import/route";
+import type { IconImportService } from "@/scripts/icon-import-server.mjs";
+
+const stage = vi.fn<IconImportService["stage"]>(), apply = vi.fn<IconImportService["apply"]>();
+const loader = vi.fn(async () => ({ stage, apply }));
+function req(payload: unknown = { action: "stage", files: [] }, headers: Record<string, string> = {}, url = "http://localhost:3001/dev/icons/import") {
+  return new Request(url, { method: "POST", headers: {
+    host: new URL(url).host, origin: new URL(url).origin, "content-type": "application/json", "x-kooch-icon-import": "1", ...headers,
+  }, body: JSON.stringify(payload) });
+}
+afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
+
+it.each(["production", "test", ""])("returns 404 in %s before parsing or loading the engine", async env => {
+  vi.stubEnv("NODE_ENV", env);
+  expect((await handleIconImportRequest(req(), loader)).status).toBe(404);
+  expect((await POST(req())).status).toBe(404); expect(loader).not.toHaveBeenCalled();
+});
+
+const deniedHeaders: Record<string, string>[] = [
+  { origin: "https://evil.example" }, { host: "evil.example" }, { "x-kooch-icon-import": "" },
+  { "sec-fetch-site": "cross-site" }, { forwarded: "for=127.0.0.1" }, { "x-forwarded-host": "evil.example" },
+  { "x-forwarded-for": "192.168.1.10" }, { "x-forwarded-for": "127.0.0.1, 192.168.1.10" }, { "x-forwarded-proto": "https" },
+];
+it.each(deniedHeaders)("rejects unsafe origin/forwarding headers %j", async headers => {
+  vi.stubEnv("NODE_ENV", "development");
+  expect((await handleIconImportRequest(req(undefined, headers), loader)).status).toBe(403);
+  expect(loader).not.toHaveBeenCalled();
+});
+
+it("rejects non-loopback hosts even with matching origin and custom header", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  expect((await handleIconImportRequest(req(undefined, {}, "http://192.168.1.5:3000/dev/icons/import"), loader)).status).toBe(403);
+  expect(loader).not.toHaveBeenCalled();
+});
+
+it.each(["localhost", "127.0.0.1", "[::1]"])("accepts exact loopback origin %s and sets a private session cookie", async host => {
+  vi.stubEnv("NODE_ENV", "development");
+  stage.mockReturnValue({ sessionId: "s", expiresAt: "later", entries: [] });
+  const url = `http://${host}:3001/dev/icons/import`;
+  const response = await handleIconImportRequest(req({ action: "stage", files: [] }, {
+    "x-forwarded-host": `${host}:3001`, "x-forwarded-for": "::ffff:127.0.0.1", "x-forwarded-proto": "http", "sec-fetch-site": "same-origin",
+  }, url), loader);
+  expect(response.status).toBe(200); expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(response.headers.get("set-cookie")).toMatch(/kooch_dev_icon_import=[a-f0-9]{64}; HttpOnly; SameSite=Strict; Path=\/dev\/icons; Max-Age=1800/);
+  expect(stage.mock.calls[0][1]).toMatch(/^[a-f0-9]{64}$/);
+});
+
+it("binds apply to the server session and forwards only the approved transport contract", async () => {
+  vi.stubEnv("NODE_ENV", "development"); apply.mockReturnValue({ imported: 1, idempotent: false });
+  const payload = { action: "apply", sessionId: "server-issued", entries: [], confirmed: true };
+  expect((await handleIconImportRequest(req(payload), loader)).status).toBe(403);
+  expect(apply).not.toHaveBeenCalled();
+  const owner = "a".repeat(64);
+  const response = await handleIconImportRequest(req(payload, { cookie: `kooch_dev_icon_import=${owner}` }), loader);
+  expect(response.status).toBe(200); expect(apply).toHaveBeenCalledExactlyOnceWith("server-issued", [], true, owner);
+  expect((await handleIconImportRequest(req(payload, { cookie: `kooch_dev_icon_import=${owner}; kooch_dev_icon_import=${owner}` }), loader)).status).toBe(403);
+});
+
+it("rejects command/path payloads, oversized JSON and malformed requests before the loader", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  for (const payload of [{ action: "shell", command: "anything" }, { action: "stage", files: [], path: "E:/anything" }, [], null]) {
+    expect((await handleIconImportRequest(req(payload), loader)).status).toBe(400);
+  }
+  expect((await handleIconImportRequest(req(undefined, { "content-length": "4000000" }), loader)).status).toBe(413);
+  expect((await handleIconImportRequest(req({ action: "stage", files: "x".repeat(3 * 1024 * 1024) }), loader)).status).toBe(413);
+  expect((await handleIconImportRequest(req(undefined, { "content-type": "text/plain" }), loader)).status).toBe(400);
+  expect(loader).not.toHaveBeenCalled();
+});
+
+it("returns safe engine conflicts without exposing filesystem paths or arbitrary exceptions", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  stage.mockImplementationOnce(() => { throw Object.assign(new Error("طرح کهنه شده است."), { name: "IconImportError", status: 409 }); });
+  const conflict = await handleIconImportRequest(req(), loader);
+  expect(conflict.status).toBe(409); expect(await conflict.json()).toEqual({ error: "طرح کهنه شده است." });
+  loader.mockRejectedValueOnce(new Error("E:/private/secret.js"));
+  const failure = await handleIconImportRequest(req(), loader);
+  expect(failure.status).toBe(500); expect(await failure.text()).not.toContain("secret");
+});
+
+it("loads the actual Node adapter through the route without treating Next context as a loader; empty batch writes nothing", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  const response = await POST(req());
+  expect(response.status).toBe(400);
+  expect(await response.text()).toContain("SVG");
+});

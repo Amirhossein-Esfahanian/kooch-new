@@ -5,6 +5,7 @@ import { IconGallerySurface } from "@/components/dev/IconGallerySurface";
 import { koochIconRegistry } from "@/components/KoochIcon";
 
 const purposes = { undo: "Reverse the latest operation", calendar: "Open calendar" };
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 afterEach(() => vi.unstubAllGlobals());
 const show = () => render(<IconGallerySurface purposes={purposes} unavailable={false} />);
 
