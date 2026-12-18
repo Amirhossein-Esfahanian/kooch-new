@@ -48,3 +48,5 @@ TestResults/
 *.trx
 *debug.log
 debug.log
+# Local development icon replacement/rollback records (never served as public assets)
+/.kooch-dev-icons/

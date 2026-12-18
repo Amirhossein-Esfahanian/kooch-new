@@ -4,6 +4,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { context, createPlan, applyPlan, readRegistry } from './icons.mjs';
 import { readIconMetadata, createIconEditPlan, applyIconEditPlan } from './icon-edit.mjs';
+import { replacementInfo as readReplacementInfo, createReplacementPlan, createRollbackPlan, applyReplacementPlan } from './icon-replacement.mjs';
 
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const tokenPattern = /^[a-f0-9]{64}$/;
@@ -65,6 +66,7 @@ export function createIconImportService({ root, stagingRoot, now = Date.now }) {
   function safeFailure(error) {
     if (error instanceof IconImportError) throw error;
     if (error?.code === 'EEXIST') throw new IconImportError(409, 'واردکردن دیگری در حال اجراست؛ پس از پایان آن دوباره بررسی کنید.');
+    if (error?.message === 'No owned replacement to restore') throw new IconImportError(403, 'جایگزینی قابل بازگردانی متعلق به این نشست نیست یا قبلاً بازگردانده شده است.');
     if (/Stale|changed|Concurrent|Applied plan/.test(error?.message ?? '')) throw new IconImportError(409, 'طرح کهنه شده یا فایل‌ها تغییر کرده‌اند؛ فایل‌ها را دوباره بارگذاری و بررسی کنید.');
     const messages = {
       'Invalid semantic name': 'نام معنایی باید با حرف کوچک انگلیسی شروع شود و فقط حروف انگلیسی و عدد داشته باشد.',
@@ -77,6 +79,9 @@ export function createIconImportService({ root, stagingRoot, now = Date.now }) {
       'Unresolved icon references': 'ارجاع حل‌نشده وجود دارد؛ تغییر نام خودکار مجاز نیست.',
       'Category, RTL, usage and license review required': 'دسته‌بندی، کاربرد، جهت و اطلاعات بررسی مجوز الزامی است.',
       'Dependency scan limit exceeded': 'دامنهٔ وابستگی بیش از حد ایمن است؛ بررسی دستی لازم است.',
+      'Replacement license review required': 'بررسی مجوز فایل جایگزین الزامی است.',
+      'Replacement asset conflict': 'مسیر فایل جایگزین تعارض دارد؛ هیچ فایل موجودی بازنویسی نمی‌شود.',
+      'Replacement history full': 'تاریخچهٔ محلی پر است؛ پیش از عملیات جدید به بررسی دستی نیاز دارد.',
     };
     if (Object.hasOwn(messages, error?.message)) throw new IconImportError(400, messages[error.message]);
     throw new IconImportError(400, 'اعتبارسنجی طرح ناموفق بود؛ نام‌ها، مجوز، تکرارها و تعارض‌ها را بررسی کنید.');
@@ -184,7 +189,7 @@ export function createIconImportService({ root, stagingRoot, now = Date.now }) {
       safeFailure(error);
     }
   }
-  function applyEdit(id, reviewHash, confirmed, owner) {
+  function applyReviewed(id, reviewHash, confirmed, owner, kind) {
     requireValue(process.env.NODE_ENV === 'development', 'یافت نشد.', 404);
     requireValue(confirmed === true, 'تأیید صریح ویرایش الزامی است.');
     const dir = session(id, owner), planPath = path.join(dir, 'plan.json'), lockPath = path.join(dir, 'apply.lock');
@@ -195,15 +200,52 @@ export function createIconImportService({ root, stagingRoot, now = Date.now }) {
       lock = fs.openSync(lockPath, 'wx', 0o600);
       original = fs.readFileSync(planPath);
       const plan = JSON.parse(original);
-      requireValue(plan.kind === 'edit' && plan.reviewHash === reviewHash, 'طرح یا تأیید آن کهنه شده است؛ دوباره بررسی کنید.', 409);
-      requireValue(plan.entries[0].blockers.length === 0, 'ارجاع حل‌نشده وجود دارد؛ تغییر نام خودکار مجاز نیست.', 409);
+      requireValue((kind === 'edit' ? plan.kind === 'edit' : ['replacement', 'rollback'].includes(plan.kind)) && plan.reviewHash === reviewHash, 'طرح یا تأیید آن کهنه شده است؛ دوباره بررسی کنید.', 409);
+      if (kind === 'edit') requireValue(plan.entries[0].blockers.length === 0, 'ارجاع حل‌نشده وجود دارد؛ تغییر نام خودکار مجاز نیست.', 409);
+      else requireValue(!plan.entries[0].noChange, 'فایل انتخاب‌شده با فایل فعلی یکسان است؛ تغییری لازم نیست.');
       plan.approved = true;
       fs.writeFileSync(planPath, JSON.stringify(plan), { mode: 0o600 });
-      return applyIconEditPlan(base, planPath);
+      return kind === 'edit' ? applyIconEditPlan(base, planPath) : applyReplacementPlan(base, planPath);
     } catch (error) {
       if (original) fs.writeFileSync(planPath, original, { mode: 0o600 });
       safeFailure(error);
     } finally { if (lock !== undefined) { fs.closeSync(lock); fs.unlinkSync(lockPath); } }
   }
-  return { stage, apply, metadata, stageEdit, applyEdit };
+  const applyEdit = (id, hash, confirmed, owner) => applyReviewed(id, hash, confirmed, owner, 'edit');
+  const applyAsset = (id, hash, confirmed, owner) => applyReviewed(id, hash, confirmed, owner, 'asset');
+  function replacementInfo(name, owner) {
+    requireValue(process.env.NODE_ENV === 'development', 'یافت نشد.', 404);
+    try { return readReplacementInfo(base, name, ownerHash(owner)); } catch (error) { safeFailure(error); }
+  }
+  const assetReview = (plan, staged) => ({ sessionId: staged.id, expiresAt: new Date(staged.expiresAt).toISOString(), reviewHash: plan.reviewHash, kind: plan.kind, ...plan.entries[0] });
+  function stageReplacement(name, file, licenseReview, owner) {
+    requireValue(process.env.NODE_ENV === 'development', 'یافت نشد.', 404);
+    requireValue(typeof licenseReview === 'string' && licenseReview.trim() && licenseReview.length <= 2000, 'بررسی مجوز فایل جایگزین الزامی است.');
+    let dir;
+    try {
+      const upload = stage([file], owner);
+      dir = session(upload.sessionId, owner);
+      requireValue(upload.entries[0].status !== 'invalid', `فایل SVG معتبر نیست: ${upload.entries[0].error ?? ''}`);
+      const plan = createReplacementPlan(base, name, path.join(dir, 'files', file.filename), licenseReview, ownerHash(owner));
+      fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify(plan), { mode: 0o600 });
+      return assetReview(plan, { id: upload.sessionId, expiresAt: Date.parse(upload.expiresAt) });
+    } catch (error) {
+      if (dir) fs.rmSync(dir, { recursive: true });
+      safeFailure(error);
+    }
+  }
+  function stageRollback(name, owner) {
+    requireValue(process.env.NODE_ENV === 'development', 'یافت نشد.', 404);
+    let staged;
+    try {
+      const digest = ownerHash(owner), plan = createRollbackPlan(base, name, digest);
+      staged = allocate(digest);
+      fs.writeFileSync(path.join(staged.dir, 'plan.json'), JSON.stringify(plan), { flag: 'wx', mode: 0o600 });
+      return assetReview(plan, staged);
+    } catch (error) {
+      if (staged) fs.rmSync(staged.dir, { recursive: true });
+      safeFailure(error);
+    }
+  }
+  return { stage, apply, metadata, stageEdit, applyEdit, replacementInfo, stageReplacement, stageRollback, applyAsset };
 }

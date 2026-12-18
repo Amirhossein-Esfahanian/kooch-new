@@ -9,7 +9,7 @@ const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const json = value => JSON.stringify(value, null, 2) + '\n';
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const key = (ctx, file) => path.relative(ctx.root, file).replaceAll('\\', '/');
-function state(ctx) {
+export function state(ctx) {
   return Object.fromEntries([...new Set([...iconReferenceFiles(ctx), ...files(ctx.target), ctx.registry, ctx.docs])].sort().map(file => [key(ctx, file), hash(fs.readFileSync(file))]));
 }
 
@@ -22,7 +22,7 @@ export function readIconMetadata(ctx, name) {
   return { metadata: { name, src: entry.src, category: entry.category, mirrorInRtl: entry.mirrorInRtl ?? false, usage: metadata.usage[name] ?? '', licenseReview: metadata.licenses[name] ?? '' }, preview: `data:image/svg+xml;base64,${bytes.toString('base64')}` };
 }
 
-function editRegistry(source, oldName, after) {
+export function editRegistry(source, oldName, after) {
   const { file, object } = readRegistry(source);
   const transformed = ts.transform(file, [context => root => {
     const visit = node => {
@@ -33,6 +33,7 @@ function editRegistry(source, oldName, after) {
           const field = member.name.getText(file).replace(/^['"]|['"]$/g, '');
           if (field === 'category') return ts.factory.updatePropertyAssignment(member, member.name, ts.factory.createStringLiteral(after.category));
           if (field === 'mirrorInRtl') return ts.factory.updatePropertyAssignment(member, member.name, after.mirrorInRtl ? ts.factory.createTrue() : ts.factory.createFalse());
+          if (field === 'src') return ts.factory.updatePropertyAssignment(member, member.name, ts.factory.createStringLiteral(after.src));
           return member;
         });
         if (!members.some(member => member.name.getText(file).replace(/^['"]|['"]$/g, '') === 'mirrorInRtl') && after.mirrorInRtl) members.push(ts.factory.createPropertyAssignment('mirrorInRtl', ts.factory.createTrue()));

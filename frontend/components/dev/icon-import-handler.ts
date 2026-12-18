@@ -63,6 +63,7 @@ export async function handleIconImportRequest(request: Request, loader: () => Pr
   const contracts = {
     stage: ["action", "files"], apply: ["action", "sessionId", "entries", "confirmed"],
     metadata: ["action", "name"], stageEdit: ["action", "originalName", "choice"], applyEdit: ["action", "sessionId", "reviewHash", "confirmed"],
+    replacementInfo: ["action", "name"], stageReplacement: ["action", "name", "file", "licenseReview"], stageRollback: ["action", "name"], applyAsset: ["action", "sessionId", "reviewHash", "confirmed"],
   };
   if (typeof data.action !== "string" || !Object.hasOwn(contracts, data.action)) return respond({ error: "عملیات مجاز نیست." }, 400);
   const keys = contracts[data.action as keyof typeof contracts];
@@ -70,12 +71,16 @@ export async function handleIconImportRequest(request: Request, loader: () => Pr
   const owners = (request.headers.get("cookie") ?? "").split(";").map(value => value.trim()).filter(value => value.startsWith(`${cookieName}=`));
   const savedOwner = owners.length === 1 ? owners[0].slice(cookieName.length + 1) : "";
   const validOwner = /^[a-f0-9]{64}$/.test(savedOwner);
-  if ((data.action === "apply" || data.action === "applyEdit") && !validOwner) return respond({ error: "نشست واردکردن معتبر نیست؛ دوباره بارگذاری کنید." }, 403);
+  if (["apply", "applyEdit", "applyAsset", "stageRollback"].includes(data.action) && !validOwner) return respond({ error: "نشست واردکردن معتبر نیست؛ دوباره بارگذاری کنید." }, 403);
   const owner = validOwner ? savedOwner : crypto.randomBytes(32).toString("hex");
   try {
     const service = await loader();
     let result: object;
     switch (data.action) {
+      case "replacementInfo": result = service.replacementInfo(data.name as string, owner); break;
+      case "stageReplacement": result = service.stageReplacement(data.name as string, data.file as Parameters<IconImportService["stageReplacement"]>[1], data.licenseReview as string, owner); break;
+      case "stageRollback": result = service.stageRollback(data.name as string, owner); break;
+      case "applyAsset": result = service.applyAsset(data.sessionId as string, data.reviewHash as string, data.confirmed as boolean, owner); break;
       case "metadata": result = service.metadata(data.name as string); break;
       case "stageEdit": result = service.stageEdit(data.originalName as string, data.choice as Parameters<IconImportService["stageEdit"]>[1], owner); break;
       case "applyEdit": result = service.applyEdit(data.sessionId as string, data.reviewHash as string, data.confirmed as boolean, owner); break;

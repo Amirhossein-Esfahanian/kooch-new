@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { JSDOM } from 'jsdom';
+import { addIconRevisionWrite } from './icon-replacement-history.mjs';
 
 const parser = new (new JSDOM('').window.DOMParser)();
 const categories = ['actions', 'controls', 'navigation', 'status', 'files'];
@@ -345,16 +346,22 @@ export function applyPlan(ctx, planPath, { beforePublish } = {}) {
 }
 
 // Import and metadata migration share the same lock, stale check, receipts and rollback.
-export function publishIconPlan(ctx, planPath, planBytes, plan, writes, state, { beforePublish } = {}) {
+export function publishIconPlan(ctx, planPath, planBytes, plan, writes, state, { beforePublish, directories = [] } = {}) {
   const lockPath = path.join(ctx.root, '.icon-import.lock');
   const lock = fs.openSync(lockPath, 'wx');
   const published = [];
   let staging;
   try {
+    addIconRevisionWrite(ctx, writes);
     staging = fs.mkdtempSync(path.join(ctx.root, '.icon-import-'));
     writes.forEach((write, index) => { write.staged = path.join(staging, String(index)); fs.writeFileSync(write.staged, write.bytes, { flag: 'wx' }); });
     beforePublish?.();
     assert(json(state()) === json(plan.baseline) && fs.readFileSync(planPath).equals(planBytes), 'Stale plan before publication');
+    for (const directory of directories) {
+      assert(path.dirname(directory) === ctx.root, 'Invalid metadata directory');
+      assert(!fs.existsSync(directory) || !fs.lstatSync(directory).isSymbolicLink() && fs.realpathSync(directory) === directory, 'Invalid metadata directory');
+      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    }
     for (const write of writes) {
       if (write.exclusive) fs.copyFileSync(write.staged, write.file, fs.constants.COPYFILE_EXCL);
       else {

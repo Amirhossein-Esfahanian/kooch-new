@@ -7,22 +7,16 @@ import { KoochField, KoochInput, KoochSelect } from "@/components/KoochFormContr
 import { KoochIcon, koochIconRegistry, type KoochIconName } from "@/components/KoochIcon";
 import type { KoochSvgIconSize } from "@/components/KoochSvgIcon";
 import type { IconGalleryPurposeData } from "./icon-gallery-data";
-import { categoryLabels, sizes } from "./icon-gallery-options";
+import { categoryLabels, sizes, previewColors as colors } from "./icon-gallery-options";
 import { IconImportDialog } from "./IconImportDialog";
 import { IconEditDialog } from "./IconEditDialog";
-const colors = {
-  foreground: { label: "متن", className: "text-foreground" },
-  primary: { label: "اصلی", className: "text-primary" },
-  muted: { label: "کم‌رنگ", className: "text-muted-foreground" },
-  success: { label: "موفقیت", className: "text-[var(--theme-success)]" },
-  warning: { label: "هشدار", className: "text-warning" },
-  danger: { label: "خطر", className: "text-destructive" },
-};
+import { IconReplacementDialog } from "./IconReplacementDialog";
 
 export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurposeData) {
   const router = useRouter();
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [replacing, setReplacing] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [size, setSize] = useState<KoochSvgIconSize>("lg");
@@ -96,11 +90,13 @@ export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurpose
           <KoochButton type="button" size="sm" variant="outline" className="w-fit" aria-label={`کپی نمونهٔ ${name}`}
             icon={<KoochIcon name="copy" size="sm" />} loading={copying === name} disabled={copying !== null} onClick={() => void copy(name)}>کپی نمونه</KoochButton>
           <KoochButton type="button" size="sm" variant="outline" className="w-fit" aria-label={`ویرایش ${name}`} icon={<KoochIcon name="edit" size="sm" />} onClick={() => setEditing(name)}>ویرایش</KoochButton>
+          <KoochButton type="button" size="sm" variant="outline" className="w-fit" aria-label={`فایل آیکون ${name}`} onClick={() => setReplacing(name)}>جایگزینی / بازگردانی</KoochButton>
         </article>)}
         {!visible.length && <p className="py-6 text-sm text-muted-foreground">آیکونی مطابق جست‌وجو پیدا نشد.</p>}
       </section>
     </div>
     <IconImportDialog open={importOpen} onOpenChange={setImportOpen} dark={theme === "dark"} onImported={() => { setFeedback("آیکون‌ها وارد شدند؛ گالری به‌روزرسانی شد."); router.refresh(); }} />
     <IconEditDialog name={editing} onClose={() => setEditing(null)} dark={theme === "dark"} onSaved={() => { setFeedback("تغییرات آیکون اعمال شد."); router.refresh(); }} />
+    <IconReplacementDialog name={replacing} onClose={() => setReplacing(null)} dark={theme === "dark"} onSaved={() => { setFeedback("نگاشت فایل آیکون به‌روزرسانی شد."); router.refresh(); }} />
   </main>;
 }

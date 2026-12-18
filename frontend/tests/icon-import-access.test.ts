@@ -5,7 +5,9 @@ import type { IconImportService } from "@/scripts/icon-import-server.mjs";
 
 const stage = vi.fn<IconImportService["stage"]>(), apply = vi.fn<IconImportService["apply"]>();
 const metadata = vi.fn<IconImportService["metadata"]>(), stageEdit = vi.fn<IconImportService["stageEdit"]>(), applyEdit = vi.fn<IconImportService["applyEdit"]>();
-const loader = vi.fn(async () => ({ stage, apply, metadata, stageEdit, applyEdit }));
+const replacementInfo = vi.fn<IconImportService["replacementInfo"]>(), stageReplacement = vi.fn<IconImportService["stageReplacement"]>();
+const stageRollback = vi.fn<IconImportService["stageRollback"]>(), applyAsset = vi.fn<IconImportService["applyAsset"]>();
+const loader = vi.fn(async () => ({ stage, apply, metadata, stageEdit, applyEdit, replacementInfo, stageReplacement, stageRollback, applyAsset }));
 function req(payload: unknown = { action: "stage", files: [] }, headers: Record<string, string> = {}, url = "http://localhost:3001/dev/icons/import") {
   return new Request(url, { method: "POST", headers: {
     host: new URL(url).host, origin: new URL(url).origin, "content-type": "application/json", "x-kooch-icon-import": "1", ...headers,
@@ -104,4 +106,32 @@ it("keeps metadata/edit actions behind the same environment, origin and ownershi
   expect((await handleIconImportRequest(req(actions[0]), loader)).status).toBe(200);
   expect(metadata).toHaveBeenCalledWith("fresh");
   expect((await handleIconImportRequest(req({ ...actions[1], path: "../arbitrary" }), loader)).status).toBe(400);
+});
+
+it("keeps replacement/rollback behind Development, local origin, strict transport and owned session guards", async () => {
+  const file = { filename: "fixture.svg", base64: "c3Zn" }, licenseReview = "MIT fixture reviewed";
+  const actions = [
+    { action: "replacementInfo", name: "fresh" }, { action: "stageReplacement", name: "fresh", file, licenseReview },
+    { action: "stageRollback", name: "fresh" }, { action: "applyAsset", sessionId: "s", reviewHash: "h", confirmed: true },
+  ];
+  vi.stubEnv("NODE_ENV", "production");
+  for (const action of actions) expect((await handleIconImportRequest(req(action), loader)).status).toBe(404);
+  vi.stubEnv("NODE_ENV", "development");
+  for (const action of actions) {
+    expect((await handleIconImportRequest(req(action, { origin: "https://bad.example" }), loader)).status).toBe(403);
+    expect((await handleIconImportRequest(req({ ...action, path: "../private" }), loader)).status).toBe(400);
+  }
+  for (const action of actions.slice(2)) expect((await handleIconImportRequest(req(action), loader)).status).toBe(403);
+  expect(loader).not.toHaveBeenCalled();
+  const owner = "a".repeat(64), headers = { cookie: `kooch_dev_icon_import=${owner}` };
+  const info: ReturnType<IconImportService["replacementInfo"]> = { metadata: { name: "fresh", src: "/svgs/fixed.svg", category: "actions", usage: "Example", mirrorInRtl: false, licenseReview: "" }, preview: "validated", rollbackAvailable: true, assetLicenseReview: null };
+  replacementInfo.mockReturnValue(info);
+  const review = { sessionId: "s", reviewHash: "h", expiresAt: "later", kind: "replacement" as const, before: info.metadata, after: info.metadata, beforePreview: info.preview, afterPreview: info.preview, operationId: "id", noChange: false, licenseReview, references: [], unresolved: [], sharedAssets: [] };
+  stageReplacement.mockReturnValue(review); stageRollback.mockReturnValue({ ...review, kind: "rollback" });
+  applyAsset.mockReturnValue({ operationId: "id", changed: 3, idempotent: false });
+  for (const action of actions) expect((await handleIconImportRequest(req(action, headers), loader)).status).toBe(200);
+  expect(replacementInfo).toHaveBeenCalledExactlyOnceWith("fresh", owner);
+  expect(stageReplacement).toHaveBeenCalledExactlyOnceWith("fresh", file, licenseReview, owner);
+  expect(stageRollback).toHaveBeenCalledExactlyOnceWith("fresh", owner);
+  expect(applyAsset).toHaveBeenCalledExactlyOnceWith("s", "h", true, owner);
 });

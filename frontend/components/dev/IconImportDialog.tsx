@@ -8,21 +8,12 @@ import { koochIconRegistry } from "@/components/KoochIcon";
 import { KoochSvgIcon, type KoochSvgIconSize } from "@/components/KoochSvgIcon";
 import type { IconImportChoice, IconImportEntry, IconImportReview, IconImportResult } from "@/scripts/icon-import-server.mjs";
 import { sizes } from "./icon-gallery-options";
-import { iconRequest as request } from "./icon-import-client";
+import { iconRequest as request, encodeIconFile as encodeFile } from "./icon-import-client";
 import { IconMetadataFields } from "./IconMetadataFields";
 
 const statusLabels = { new: "فایل جدید", reuse: "استفاده از فایل موجود؛ نام تازه لازم است", invalid: "SVG نامعتبر", "filename-conflict": "تعارض نام فایل؛ قابل واردکردن نیست" };
 const toChoice = ({ source, name, category, usage, mirrorInRtl, licenseReview, approved }: IconImportEntry): IconImportChoice =>
   ({ source, name, category, usage, mirrorInRtl, licenseReview, approved });
-
-function encodeFile(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1]);
-    reader.onerror = () => reject(new Error("خواندن فایل ممکن نیست."));
-    reader.readAsDataURL(file);
-  });
-}
 
 export function IconImportDialog({ open, onOpenChange, onImported, dark = false }: {
   open: boolean; onOpenChange: (open: boolean) => void; onImported: () => void; dark?: boolean;

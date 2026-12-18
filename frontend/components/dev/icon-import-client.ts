@@ -7,3 +7,12 @@ export async function iconRequest<T>(body: object, signal?: AbortSignal): Promis
   if (!response.ok) throw new Error(data?.error ?? "عملیات انجام نشد؛ اتصال و دسترسی محلی را بررسی کنید.");
   return data as T;
 }
+
+export function encodeIconFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.onerror = () => reject(new Error("خواندن فایل ممکن نیست."));
+    reader.readAsDataURL(file);
+  });
+}
