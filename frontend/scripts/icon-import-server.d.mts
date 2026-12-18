@@ -20,9 +20,20 @@ export type IconImportEntry = IconImportChoice & {
 };
 export type IconImportReview = { sessionId: string; expiresAt: string; entries: IconImportEntry[] };
 export type IconImportResult = { imported: number; reused?: number; registered?: number; idempotent: boolean };
+export type IconEditChoice = Pick<IconImportChoice, "name" | "category" | "usage" | "mirrorInRtl" | "licenseReview">;
+export type IconMetadata = IconEditChoice & { src: string };
+export type IconEditReview = {
+  sessionId: string; expiresAt: string; reviewHash: string; before: IconMetadata; after: IconMetadata; preview: string;
+  references: { file: string; line: number; kind: string; text: string }[];
+  blockers: { file: string; line: number; reason: string }[];
+  affectedFiles: string[];
+};
 export type IconImportService = {
   stage(files: { filename: string; base64: string }[], owner: string): IconImportReview;
   apply(id: string, choices: IconImportChoice[], confirmed: boolean, owner: string): IconImportResult;
+  metadata(name: string): { metadata: IconMetadata; preview: string };
+  stageEdit(originalName: string, choice: IconEditChoice, owner: string): IconEditReview;
+  applyEdit(id: string, reviewHash: string, confirmed: boolean, owner: string): { changed: number; idempotent: boolean };
 };
 export declare class IconImportError extends Error { status: number; constructor(status: number, message: string); }
 export declare function createIconImportService(options: { root: string; stagingRoot?: string; now?: () => number }): IconImportService;

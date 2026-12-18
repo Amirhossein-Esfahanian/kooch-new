@@ -41,6 +41,11 @@ it("falls back safely when the purpose document cannot be read", async () => {
   expect(await readIconGalleryPurposes()).toEqual({ purposes: {}, unavailable: true });
 });
 
+it("reads purposes from the optional license-review column without creating another metadata source", () => {
+  const table = '<!-- icons:inventory:start -->\n| `sample` | fixed.svg | actions | false | Sample purpose | License review |\n<!-- icons:inventory:end -->';
+  expect(parseIconGalleryPurposes(table)).toEqual({ sample: "Sample purpose" });
+});
+
 it("keeps the gallery standalone only in development and preserves other public screens", () => {
   vi.stubEnv("NODE_ENV", "development");
   const view = render(<PublicSiteShell>preview content</PublicSiteShell>);

@@ -60,19 +60,28 @@ export async function handleIconImportRequest(request: Request, loader: () => Pr
   catch (error) { return respond({ error: "درخواست نامعتبر یا بیش از اندازهٔ مجاز است." }, error instanceof Error && error.message === "too-large" ? 413 : 400); }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return respond({ error: "درخواست معتبر نیست." }, 400);
   const data = payload as Record<string, unknown>;
-  if (data.action !== "stage" && data.action !== "apply") return respond({ error: "عملیات مجاز نیست." }, 400);
-  const keys = data.action === "stage" ? ["action", "files"] : ["action", "sessionId", "entries", "confirmed"];
+  const contracts = {
+    stage: ["action", "files"], apply: ["action", "sessionId", "entries", "confirmed"],
+    metadata: ["action", "name"], stageEdit: ["action", "originalName", "choice"], applyEdit: ["action", "sessionId", "reviewHash", "confirmed"],
+  };
+  if (typeof data.action !== "string" || !Object.hasOwn(contracts, data.action)) return respond({ error: "عملیات مجاز نیست." }, 400);
+  const keys = contracts[data.action as keyof typeof contracts];
   if (Object.keys(data).length !== keys.length || Object.keys(data).some(key => !keys.includes(key))) return respond({ error: "فیلد اضافی یا مسیر فایل مجاز نیست." }, 400);
   const owners = (request.headers.get("cookie") ?? "").split(";").map(value => value.trim()).filter(value => value.startsWith(`${cookieName}=`));
   const savedOwner = owners.length === 1 ? owners[0].slice(cookieName.length + 1) : "";
   const validOwner = /^[a-f0-9]{64}$/.test(savedOwner);
-  if (data.action === "apply" && !validOwner) return respond({ error: "نشست واردکردن معتبر نیست؛ دوباره بارگذاری کنید." }, 403);
+  if ((data.action === "apply" || data.action === "applyEdit") && !validOwner) return respond({ error: "نشست واردکردن معتبر نیست؛ دوباره بارگذاری کنید." }, 403);
   const owner = validOwner ? savedOwner : crypto.randomBytes(32).toString("hex");
   try {
     const service = await loader();
-    const result = data.action === "stage"
-      ? service.stage(data.files as Parameters<IconImportService["stage"]>[0], owner)
-      : service.apply(data.sessionId as string, data.entries as Parameters<IconImportService["apply"]>[1], data.confirmed as boolean, owner);
+    let result: object;
+    switch (data.action) {
+      case "metadata": result = service.metadata(data.name as string); break;
+      case "stageEdit": result = service.stageEdit(data.originalName as string, data.choice as Parameters<IconImportService["stageEdit"]>[1], owner); break;
+      case "applyEdit": result = service.applyEdit(data.sessionId as string, data.reviewHash as string, data.confirmed as boolean, owner); break;
+      case "stage": result = service.stage(data.files as Parameters<IconImportService["stage"]>[0], owner); break;
+      default: result = service.apply(data.sessionId as string, data.entries as Parameters<IconImportService["apply"]>[1], data.confirmed as boolean, owner);
+    }
     return respond(result, 200, { "Set-Cookie": `${cookieName}=${owner}; HttpOnly; SameSite=Strict; Path=/dev/icons; Max-Age=1800${new URL(request.url).protocol === "https:" ? "; Secure" : ""}` });
   } catch (error) {
     const failure = error as { name?: string; status?: number; message?: string };

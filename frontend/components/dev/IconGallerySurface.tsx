@@ -9,6 +9,7 @@ import type { KoochSvgIconSize } from "@/components/KoochSvgIcon";
 import type { IconGalleryPurposeData } from "./icon-gallery-data";
 import { categoryLabels, sizes } from "./icon-gallery-options";
 import { IconImportDialog } from "./IconImportDialog";
+import { IconEditDialog } from "./IconEditDialog";
 const colors = {
   foreground: { label: "متن", className: "text-foreground" },
   primary: { label: "اصلی", className: "text-primary" },
@@ -21,6 +22,7 @@ const colors = {
 export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurposeData) {
   const router = useRouter();
   const [importOpen, setImportOpen] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [size, setSize] = useState<KoochSvgIconSize>("lg");
@@ -93,10 +95,12 @@ export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurpose
           <code dir="ltr" className="select-text break-all text-xs leading-5 text-muted-foreground">{example(name)}</code>
           <KoochButton type="button" size="sm" variant="outline" className="w-fit" aria-label={`کپی نمونهٔ ${name}`}
             icon={<KoochIcon name="copy" size="sm" />} loading={copying === name} disabled={copying !== null} onClick={() => void copy(name)}>کپی نمونه</KoochButton>
+          <KoochButton type="button" size="sm" variant="outline" className="w-fit" aria-label={`ویرایش ${name}`} icon={<KoochIcon name="edit" size="sm" />} onClick={() => setEditing(name)}>ویرایش</KoochButton>
         </article>)}
         {!visible.length && <p className="py-6 text-sm text-muted-foreground">آیکونی مطابق جست‌وجو پیدا نشد.</p>}
       </section>
     </div>
     <IconImportDialog open={importOpen} onOpenChange={setImportOpen} dark={theme === "dark"} onImported={() => { setFeedback("آیکون‌ها وارد شدند؛ گالری به‌روزرسانی شد."); router.refresh(); }} />
+    <IconEditDialog name={editing} onClose={() => setEditing(null)} dark={theme === "dark"} onSaved={() => { setFeedback("تغییرات آیکون اعمال شد."); router.refresh(); }} />
   </main>;
 }

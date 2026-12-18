@@ -16,7 +16,7 @@ export function parseIconGalleryPurposes(markdown: string): Record<string, strin
   for (const line of markdown.slice(start, end).split(/\r?\n/)) {
     const cells = line.split("|").map(cell => cell.trim());
     const name = cells[1]?.match(/^`([a-z][a-zA-Z0-9]*)`$/)?.[1];
-    if (!name || cells.length !== 7) continue;
+    if (!name || ![7, 8].includes(cells.length)) continue;
     purposes[name] = cells[5].replace(/`([^`]+)`/g, "$1").replaceAll("**", "")
       .replaceAll("&#124;", "|").replaceAll("&lt;", "<");
   }

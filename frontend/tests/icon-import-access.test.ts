@@ -4,7 +4,8 @@ import { POST } from "@/app/dev/icons/import/route";
 import type { IconImportService } from "@/scripts/icon-import-server.mjs";
 
 const stage = vi.fn<IconImportService["stage"]>(), apply = vi.fn<IconImportService["apply"]>();
-const loader = vi.fn(async () => ({ stage, apply }));
+const metadata = vi.fn<IconImportService["metadata"]>(), stageEdit = vi.fn<IconImportService["stageEdit"]>(), applyEdit = vi.fn<IconImportService["applyEdit"]>();
+const loader = vi.fn(async () => ({ stage, apply, metadata, stageEdit, applyEdit }));
 function req(payload: unknown = { action: "stage", files: [] }, headers: Record<string, string> = {}, url = "http://localhost:3001/dev/icons/import") {
   return new Request(url, { method: "POST", headers: {
     host: new URL(url).host, origin: new URL(url).origin, "content-type": "application/json", "x-kooch-icon-import": "1", ...headers,
@@ -84,4 +85,23 @@ it("loads the actual Node adapter through the route without treating Next contex
   const response = await POST(req());
   expect(response.status).toBe(400);
   expect(await response.text()).toContain("SVG");
+});
+
+it("keeps metadata/edit actions behind the same environment, origin and ownership guards", async () => {
+  const choice = { name: "fresh", category: "actions", usage: "Example", mirrorInRtl: true, licenseReview: "Fixture" };
+  const actions = [{ action: "metadata", name: "fresh" }, { action: "stageEdit", originalName: "fresh", choice }, { action: "applyEdit", sessionId: "s", reviewHash: "h", confirmed: true }];
+  vi.stubEnv("NODE_ENV", "production");
+  for (const action of actions) expect((await handleIconImportRequest(req(action), loader)).status).toBe(404);
+  vi.stubEnv("NODE_ENV", "development");
+  for (const action of actions) expect((await handleIconImportRequest(req(action, { origin: "https://bad.example" }), loader)).status).toBe(403);
+  expect(loader).not.toHaveBeenCalled();
+  expect((await handleIconImportRequest(req(actions[2]), loader)).status).toBe(403);
+  const cookie = `kooch_dev_icon_import=${"a".repeat(64)}`;
+  applyEdit.mockReturnValue({ changed: 2, idempotent: false });
+  expect((await handleIconImportRequest(req(actions[2], { cookie }), loader)).status).toBe(200);
+  expect(applyEdit).toHaveBeenCalledExactlyOnceWith("s", "h", true, "a".repeat(64));
+  metadata.mockReturnValue({ metadata: { ...choice, category: "actions", src: "/svgs/fixed.svg" }, preview: "validated" });
+  expect((await handleIconImportRequest(req(actions[0]), loader)).status).toBe(200);
+  expect(metadata).toHaveBeenCalledWith("fresh");
+  expect((await handleIconImportRequest(req({ ...actions[1], path: "../arbitrary" }), loader)).status).toBe(400);
 });

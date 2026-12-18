@@ -13,6 +13,14 @@ const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const json = value => JSON.stringify(value, null, 2) + '\n';
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const fail = message => { throw new Error(message); };
+export function validateSemanticName(name) {
+  assert(typeof name === 'string' && /^[a-z][a-zA-Z0-9]*$/.test(name) && !['__proto__', 'constructor', 'prototype'].includes(name), 'Invalid semantic name');
+}
+export function validateIconMetadata(entry) {
+  validateSemanticName(entry.name);
+  assert(categories.includes(entry.category) && typeof entry.mirrorInRtl === 'boolean' && typeof entry.usage === 'string' && entry.usage.trim(), 'Category, RTL and usage approval required');
+  assert(typeof entry.licenseReview === 'string' && entry.licenseReview.trim(), 'Explicit license review/evidence required (metadata is not legal approval)');
+}
 const numbers = value => value.trim().split(/[\s,]+/).map(Number);
 const numberPattern = /[-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?/gi;
 
@@ -128,7 +136,7 @@ export function inspectSvg(bytes) {
   return { hash: hash(bytes), geometryHash: hash(JSON.stringify({ viewBox, geometry })), viewBox, licensePresent: /(?:<!--[^]*?(?:copyright|license|SPDX)[^]*?-->|<(?:title|desc)[^>]*>[^<]*(?:copyright|license|SPDX))/i.test(text) };
 }
 
-function files(directory) {
+export function files(directory) {
   if (!fs.existsSync(directory)) return [];
   assert(!fs.lstatSync(directory).isSymbolicLink(), `Symlink directory not supported: ${directory}`);
   return fs.readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).flatMap(entry => {
@@ -159,7 +167,7 @@ export function readRegistry(text) {
   for (const property of object.properties) {
     assert(ts.isPropertyAssignment(property) && ts.isObjectLiteralExpression(property.initializer), 'Unsupported registry entry');
     const name = propertyName(property.name);
-    assert(/^[a-z][a-zA-Z0-9]*$/.test(name) && !['__proto__', 'constructor', 'prototype'].includes(name), 'Invalid semantic name');
+    validateSemanticName(name);
     assert(!Object.keys(entries).some(key => key.toLowerCase() === name.toLowerCase()), `Duplicate semantic name: ${name}`);
     const entry = {};
     for (const member of property.initializer.properties) {
@@ -190,24 +198,34 @@ function updateRegistry(text, additions) {
   finally { transformed.dispose(); }
 }
 
-function inventoryBounds(text) {
+export function inventoryBounds(text) {
   const start = text.indexOf(begin), stop = text.indexOf(end);
   assert(start >= 0 && stop > start && text.indexOf(begin, start + begin.length) < 0 && text.indexOf(end, stop + end.length) < 0, 'Missing/duplicate managed inventory markers');
   return { start, stop: stop + end.length, content: text.slice(start, stop + end.length) };
 }
 
 const cell = value => String(value).replace(/[\r\n]/g, ' ').replace(/\|/g, '&#124;').replace(/</g, '&lt;');
-export function inventoryBlock(entries, usage = {}) {
-  return [begin, '| Name | File under /svgs/ | Category | Mirror in RTL | Intended usage |', '| --- | --- | --- | --- | --- |', ...Object.entries(entries).map(([name, entry]) => `| \`${name}\` | ${entry.src.slice(6)} | ${entry.category} | ${entry.mirrorInRtl ?? false} | ${cell(usage[name] ?? name)} |`), end].join('\n');
+export function inventoryBlock(entries, usage = {}, licenses = {}) {
+  const withLicense = Object.keys(entries).some(name => licenses[name]);
+  return [begin, '| Name | File under /svgs/ | Category | Mirror in RTL | Intended usage |' + (withLicense ? ' License review |' : ''), '| --- | --- | --- | --- | --- |' + (withLicense ? ' --- |' : ''), ...Object.entries(entries).map(([name, entry]) => `| \`${name}\` | ${entry.src.slice(6)} | ${entry.category} | ${entry.mirrorInRtl ?? false} | ${cell(usage[name] ?? name)} |` + (withLicense ? ` ${cell(licenses[name] ?? '')} |` : '')), end].join('\n');
 }
 
-function usages(text) {
-  return Object.fromEntries([...inventoryBounds(text).content.matchAll(/^\| `([^`]+)` \| [^\n]*? \| [^\n]*? \| [^\n]*? \| (.*) \|$/gm)].map(match => [match[1], match[2]]));
+export function documentationMetadata(text) {
+  const usage = {}, licenses = {};
+  const decode = value => value.replaceAll('&#124;', '|').replaceAll('&lt;', '<');
+  for (const line of inventoryBounds(text).content.split(/\r?\n/)) {
+    const cells = line.split('|').map(value => value.trim());
+    const name = cells[1]?.match(/^`([a-z][a-zA-Z0-9]*)`$/)?.[1];
+    if (!name || ![7, 8].includes(cells.length)) continue;
+    usage[name] = decode(cells[5]); licenses[name] = cells.length === 8 ? decode(cells[6]) : '';
+  }
+  return { usage, licenses };
 }
 
-function updateDocs(text, entries, descriptions) {
+export function updateDocs(text, entries, descriptions, licenseReviews = {}) {
   const bounds = inventoryBounds(text);
-  return text.slice(0, bounds.start) + inventoryBlock(entries, { ...usages(text), ...descriptions }) + text.slice(bounds.stop);
+  const current = documentationMetadata(text);
+  return text.slice(0, bounds.start) + inventoryBlock(entries, { ...current.usage, ...descriptions }, { ...current.licenses, ...licenseReviews }) + text.slice(bounds.stop);
 }
 
 function snapshot(ctx) {
@@ -263,7 +281,8 @@ export function validate(ctx) {
     inspectSvg(fs.readFileSync(asset));
   }
   const docs = fs.readFileSync(ctx.docs, 'utf8');
-  assert(inventoryBounds(docs).content === inventoryBlock(entries, usages(docs)), 'Documentation inventory differs from registry');
+  const metadata = documentationMetadata(docs);
+  assert(inventoryBounds(docs).content === inventoryBlock(entries, metadata.usage, metadata.licenses), 'Documentation inventory differs from registry');
   return { registered: Object.keys(entries).length, documentationConsistent: true };
 }
 
@@ -289,16 +308,14 @@ export function applyPlan(ctx, planPath, { beforePublish } = {}) {
     assert(hash(Buffer.from(text)) === plan.baseline[path.relative(ctx.root, file).replaceAll('\\', '/')], 'Stale metadata read');
   }
   const { entries } = readRegistry(registryText);
-  const additions = [], imports = [], descriptions = {}, targets = new Set(), names = new Set();
+  const additions = [], imports = [], descriptions = {}, licenses = {}, targets = new Set(), names = new Set();
   for (const entry of selected) {
     const actual = live.find(item => item.source === entry.source);
     assert(actual && ['new', 'reuse'].includes(actual.status), `Invalid/conflicting candidate: ${entry.source}`);
     assert(actual.hash === entry.hash && actual.target === entry.target, 'Plan candidate identity/target changed');
-    assert(/^[a-z][a-zA-Z0-9]*$/.test(entry.name) && !['__proto__', 'constructor', 'prototype'].includes(entry.name), 'Invalid semantic name');
+    validateIconMetadata(entry);
     assert(!names.has(entry.name.toLowerCase()), 'Duplicate semantic approval');
     names.add(entry.name.toLowerCase());
-    assert(categories.includes(entry.category) && typeof entry.mirrorInRtl === 'boolean' && typeof entry.usage === 'string' && entry.usage.trim(), 'Category, RTL and usage approval required');
-    assert(typeof entry.licenseReview === 'string' && entry.licenseReview.trim(), 'Explicit license review/evidence required (metadata is not legal approval)');
     assert(!selected.some(other => other !== entry && other.source === entry.source), 'Repeated candidate in plan');
     const prior = Object.keys(entries).find(name => name.toLowerCase() === entry.name.toLowerCase());
     if (prior) {
@@ -308,6 +325,7 @@ export function applyPlan(ctx, planPath, { beforePublish } = {}) {
       additions.push({ name: entry.name, src: actual.target, category: entry.category, mirrorInRtl: entry.mirrorInRtl });
     }
     descriptions[entry.name] = entry.usage;
+    licenses[entry.name] = entry.licenseReview;
     if (actual.status === 'new') {
       assert(!targets.has(actual.target.toLowerCase()), 'Duplicate target approval');
       assert(!imports.some(item => item.geometryHash === actual.geometryHash), 'Equivalent approved candidates; approve only one');
@@ -319,9 +337,15 @@ export function applyPlan(ctx, planPath, { beforePublish } = {}) {
   }
   registryText = additions.length ? updateRegistry(registryText, additions) : registryText;
   const finalEntries = readRegistry(registryText).entries;
-  const docsText = updateDocs(originalDocs, finalEntries, descriptions);
+  const docsText = updateDocs(originalDocs, finalEntries, descriptions, licenses);
   const writes = [...imports.map(entry => ({ file: path.join(ctx.target, entry.target.slice(6)), bytes: entry.bytes, exclusive: true })),
     ...[[ctx.registry, registryText], [ctx.docs, docsText]].filter(([file, text]) => !fs.readFileSync(file).equals(Buffer.from(text))).map(([file, text]) => ({ file, bytes: Buffer.from(text), before: fs.readFileSync(file) }))];
+  publishIconPlan(ctx, planPath, planBytes, plan, writes, () => snapshot(ctx), { beforePublish });
+  return { imported: imports.length, reused: selected.length - imports.length, registered: additions.length, idempotent: false };
+}
+
+// Import and metadata migration share the same lock, stale check, receipts and rollback.
+export function publishIconPlan(ctx, planPath, planBytes, plan, writes, state, { beforePublish } = {}) {
   const lockPath = path.join(ctx.root, '.icon-import.lock');
   const lock = fs.openSync(lockPath, 'wx');
   const published = [];
@@ -330,7 +354,7 @@ export function applyPlan(ctx, planPath, { beforePublish } = {}) {
     staging = fs.mkdtempSync(path.join(ctx.root, '.icon-import-'));
     writes.forEach((write, index) => { write.staged = path.join(staging, String(index)); fs.writeFileSync(write.staged, write.bytes, { flag: 'wx' }); });
     beforePublish?.();
-    assert(json(snapshot(ctx)) === json(plan.baseline) && fs.readFileSync(planPath).equals(planBytes), 'Stale plan before publication');
+    assert(json(state()) === json(plan.baseline) && fs.readFileSync(planPath).equals(planBytes), 'Stale plan before publication');
     for (const write of writes) {
       if (write.exclusive) fs.copyFileSync(write.staged, write.file, fs.constants.COPYFILE_EXCL);
       else {
@@ -339,12 +363,11 @@ export function applyPlan(ctx, planPath, { beforePublish } = {}) {
       }
       published.push(write);
     }
-    const receipt = { ...plan, applied: { approvalHash: approvalHash(plan), after: snapshot(ctx) } };
+    const receipt = { ...plan, applied: { approvalHash: approvalHash(plan), after: state() } };
     assert(fs.readFileSync(planPath).equals(planBytes), 'Plan changed during publication');
     const receiptPath = path.join(staging, 'receipt');
     fs.writeFileSync(receiptPath, json(receipt), { flag: 'wx' });
     fs.renameSync(receiptPath, planPath);
-    return { imported: imports.length, reused: selected.length - imports.length, registered: additions.length, idempotent: false };
   } catch (error) {
     for (const write of published.reverse()) {
       if (!fs.existsSync(write.file) || !fs.readFileSync(write.file).equals(write.bytes)) throw new Error(`Concurrent modification prevented rollback of ${write.file}; preserve files and inspect manually`, { cause: error });

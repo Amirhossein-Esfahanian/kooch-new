@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { context, createPlan, applyPlan, readRegistry } from './icons.mjs';
+import { readIconMetadata, createIconEditPlan, applyIconEditPlan } from './icon-edit.mjs';
 
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const tokenPattern = /^[a-f0-9]{64}$/;
@@ -71,9 +72,26 @@ export function createIconImportService({ root, stagingRoot, now = Date.now }) {
       'Equivalent approved candidates; approve only one': 'دو آیکون تأییدشده هم‌هندسه‌اند؛ فقط یکی را تأیید کنید.',
       'Explicit license review/evidence required (metadata is not legal approval)': 'اطلاعات بررسی مجوز برای هر آیکون تأییدشده الزامی است.',
       'No approved candidates': 'حداقل یک آیکون معتبر را صریحاً تأیید کنید.',
+      'Unknown icon': 'آیکون در رجیستری موجود نیست.',
+      'Semantic-name conflict': 'نام معنایی انتخاب‌شده از قبل ثبت شده است.',
+      'Unresolved icon references': 'ارجاع حل‌نشده وجود دارد؛ تغییر نام خودکار مجاز نیست.',
+      'Category, RTL, usage and license review required': 'دسته‌بندی، کاربرد، جهت و اطلاعات بررسی مجوز الزامی است.',
+      'Dependency scan limit exceeded': 'دامنهٔ وابستگی بیش از حد ایمن است؛ بررسی دستی لازم است.',
     };
     if (Object.hasOwn(messages, error?.message)) throw new IconImportError(400, messages[error.message]);
     throw new IconImportError(400, 'اعتبارسنجی طرح ناموفق بود؛ نام‌ها، مجوز، تکرارها و تعارض‌ها را بررسی کنید.');
+  }
+
+  function allocate(ownerDigest) {
+    ensurePrivateRoot(); cleanExpired();
+    const metas = fs.readdirSync(privateRoot).filter(id => sessionPattern.test(id)).flatMap(id => {
+      try { return [JSON.parse(fs.readFileSync(path.join(directory(id), 'session.json'), 'utf8'))]; } catch { return []; }
+    });
+    requireValue(metas.length < 32 && metas.filter(meta => meta.ownerHash === ownerDigest).length < 16, 'تعداد طرح‌های موقت بیش از حد مجاز است؛ پس از انقضای طرح‌های قبلی دوباره تلاش کنید.', 429);
+    const id = crypto.randomBytes(24).toString('hex'), dir = directory(id), expiresAt = now() + lifetime;
+    fs.mkdirSync(dir, { mode: 0o700 });
+    fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ ownerHash: ownerDigest, expiresAt }), { flag: 'wx', mode: 0o600 });
+    return { id, dir, expiresAt };
   }
 
   function stage(files, owner) {
@@ -91,21 +109,13 @@ export function createIconImportService({ root, stagingRoot, now = Date.now }) {
       requireValue(bytes.length > 0 && bytes.length <= 256 * 1024 && bytes.toString('base64') === file.base64, 'هر فایل باید غیرخالی و حداکثر ۲۵۶ کیلوبایت باشد.');
       return { filename: file.filename, bytes };
     });
-    ensurePrivateRoot(); cleanExpired();
-    const metas = fs.readdirSync(privateRoot).filter(id => sessionPattern.test(id)).flatMap(id => {
-      try { return [JSON.parse(fs.readFileSync(path.join(directory(id), 'session.json'), 'utf8'))]; } catch { return []; }
-    });
-    requireValue(metas.length < 32 && metas.filter(meta => meta.ownerHash === ownerDigest).length < 16, 'تعداد طرح‌های موقت بیش از حد مجاز است؛ پس از انقضای طرح‌های قبلی دوباره تلاش کنید.', 429);
-    const id = crypto.randomBytes(24).toString('hex'), dir = directory(id);
-    fs.mkdirSync(dir, { mode: 0o700 });
+    const { id, dir, expiresAt } = allocate(ownerDigest);
     try {
       const source = path.join(dir, 'files'); fs.mkdirSync(source, { mode: 0o700 });
       for (const input of inputs) fs.writeFileSync(path.join(source, input.filename), input.bytes, { flag: 'wx', mode: 0o600 });
       const ctx = { ...base, source };
       const plan = createPlan(ctx);
-      const expiresAt = now() + lifetime;
       fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify(plan), { flag: 'wx', mode: 0o600 });
-      fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ ownerHash: ownerDigest, expiresAt }), { flag: 'wx', mode: 0o600 });
       return { sessionId: id, expiresAt: new Date(expiresAt).toISOString(), entries: plan.entries.map(entry => ({
         source: entry.source, status: entry.status, name: entry.name ?? '', category: entry.category ?? 'actions', usage: entry.usage ?? '', mirrorInRtl: entry.mirrorInRtl ?? false,
         approved: false, licenseReview: '', error: entry.error, warnings: entry.warnings ?? [], matches: entry.matches ?? [], matchType: entry.matchType,
@@ -134,6 +144,7 @@ export function createIconImportService({ root, stagingRoot, now = Date.now }) {
     try {
       original = fs.readFileSync(planPath);
       const plan = JSON.parse(original);
+      requireValue(!plan.kind, 'نوع طرح با عملیات سازگار نیست.');
       const choices = new Map();
       const registry = readRegistry(fs.readFileSync(base.registry, 'utf8')).entries;
       for (const edit of edits) {
@@ -153,5 +164,46 @@ export function createIconImportService({ root, stagingRoot, now = Date.now }) {
       safeFailure(error);
     } finally { fs.closeSync(lock); fs.unlinkSync(lockPath); }
   }
-  return { stage, apply };
+  function metadata(name) {
+    requireValue(process.env.NODE_ENV === 'development', 'یافت نشد.', 404);
+    try { return readIconMetadata(base, name); } catch (error) { safeFailure(error); }
+  }
+  function stageEdit(originalName, choice, owner) {
+    requireValue(process.env.NODE_ENV === 'development', 'یافت نشد.', 404);
+    const digest = ownerHash(owner);
+    requireValue(choice && typeof choice === 'object' && !Array.isArray(choice), 'اطلاعات ویرایش معتبر نیست.');
+    for (const [field, limit] of [['name', 64], ['category', 64], ['usage', 500], ['licenseReview', 2000]]) requireValue(typeof choice[field] === 'string' && choice[field].length <= limit, 'اطلاعات ویرایش معتبر نیست.');
+    let staging;
+    try {
+      const { plan, preview } = createIconEditPlan(base, originalName, choice);
+      staging = allocate(digest);
+      fs.writeFileSync(path.join(staging.dir, 'plan.json'), JSON.stringify(plan), { flag: 'wx', mode: 0o600 });
+      return { sessionId: staging.id, expiresAt: new Date(staging.expiresAt).toISOString(), reviewHash: plan.reviewHash, ...plan.entries[0], preview };
+    } catch (error) {
+      if (staging) fs.rmSync(staging.dir, { recursive: true });
+      safeFailure(error);
+    }
+  }
+  function applyEdit(id, reviewHash, confirmed, owner) {
+    requireValue(process.env.NODE_ENV === 'development', 'یافت نشد.', 404);
+    requireValue(confirmed === true, 'تأیید صریح ویرایش الزامی است.');
+    const dir = session(id, owner), planPath = path.join(dir, 'plan.json'), lockPath = path.join(dir, 'apply.lock');
+    requireValue(typeof reviewHash === 'string' && /^[a-f0-9]{64}$/.test(reviewHash), 'شناسهٔ بررسی معتبر نیست.');
+    requireValue(!fs.lstatSync(planPath).isSymbolicLink(), 'طرح معتبر نیست.', 409);
+    let lock, original;
+    try {
+      lock = fs.openSync(lockPath, 'wx', 0o600);
+      original = fs.readFileSync(planPath);
+      const plan = JSON.parse(original);
+      requireValue(plan.kind === 'edit' && plan.reviewHash === reviewHash, 'طرح یا تأیید آن کهنه شده است؛ دوباره بررسی کنید.', 409);
+      requireValue(plan.entries[0].blockers.length === 0, 'ارجاع حل‌نشده وجود دارد؛ تغییر نام خودکار مجاز نیست.', 409);
+      plan.approved = true;
+      fs.writeFileSync(planPath, JSON.stringify(plan), { mode: 0o600 });
+      return applyIconEditPlan(base, planPath);
+    } catch (error) {
+      if (original) fs.writeFileSync(planPath, original, { mode: 0o600 });
+      safeFailure(error);
+    } finally { if (lock !== undefined) { fs.closeSync(lock); fs.unlinkSync(lockPath); } }
+  }
+  return { stage, apply, metadata, stageEdit, applyEdit };
 }

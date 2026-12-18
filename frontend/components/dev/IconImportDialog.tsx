@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { KoochDialog } from "@/components/KoochDialog";
 import { KoochButton } from "@/components/KoochButton";
-import { KoochCheckbox, KoochField, KoochInput, KoochSelect, KoochTextarea } from "@/components/KoochFormControls";
+import { KoochCheckbox, KoochField, KoochInput } from "@/components/KoochFormControls";
 import { koochIconRegistry } from "@/components/KoochIcon";
 import { KoochSvgIcon, type KoochSvgIconSize } from "@/components/KoochSvgIcon";
 import type { IconImportChoice, IconImportEntry, IconImportReview, IconImportResult } from "@/scripts/icon-import-server.mjs";
-import { categoryLabels, sizes } from "./icon-gallery-options";
+import { sizes } from "./icon-gallery-options";
+import { iconRequest as request } from "./icon-import-client";
+import { IconMetadataFields } from "./IconMetadataFields";
 
 const statusLabels = { new: "فایل جدید", reuse: "استفاده از فایل موجود؛ نام تازه لازم است", invalid: "SVG نامعتبر", "filename-conflict": "تعارض نام فایل؛ قابل واردکردن نیست" };
 const toChoice = ({ source, name, category, usage, mirrorInRtl, licenseReview, approved }: IconImportEntry): IconImportChoice =>
@@ -20,16 +22,6 @@ function encodeFile(file: File): Promise<string> {
     reader.onerror = () => reject(new Error("خواندن فایل ممکن نیست."));
     reader.readAsDataURL(file);
   });
-}
-
-async function request<T>(body: object): Promise<T> {
-  const response = await fetch("/dev/icons/import", {
-    method: "POST", credentials: "same-origin", cache: "no-store",
-    headers: { "Content-Type": "application/json", "X-Kooch-Icon-Import": "1" }, body: JSON.stringify(body),
-  });
-  const data = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(data?.error ?? "عملیات انجام نشد؛ اتصال و دسترسی محلی را بررسی کنید.");
-  return data as T;
 }
 
 export function IconImportDialog({ open, onOpenChange, onImported, dark = false }: {
@@ -116,17 +108,7 @@ export function IconImportDialog({ open, onOpenChange, onImported, dark = false 
           {entry.duplicates.length > 0 && <p className="break-all text-warning">تکرار بین فایل‌های بارگذاری‌شده: {entry.duplicates.join("، ")}؛ فقط یک مورد را تأیید کنید.</p>}
           {entry.nameConflicts.length > 0 && <p className="break-all text-destructive">تعارض نام پیشنهادی: {entry.nameConflicts.join("، ")}</p>}
           {["new", "reuse"].includes(entry.status) && <>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <KoochField label={`نام معنایی ${entry.source}`} required error={nameConflict(entry) ? "نام معنایی تکراری است؛ یک نام تازه انتخاب کنید." : undefined}>
-                <KoochInput dir="ltr" value={entry.name} maxLength={64} disabled={busy} onChange={event => edit(entry.source, { name: event.target.value })} />
-              </KoochField>
-              <KoochField label={`دسته‌بندی ${entry.source}`}><KoochSelect value={entry.category} disabled={busy} onChange={event => edit(entry.source, { category: event.target.value as IconImportChoice["category"] })}>
-                {Object.entries(categoryLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </KoochSelect></KoochField>
-              <KoochField label={`کاربرد ${entry.source}`} required><KoochTextarea rows={2} maxLength={500} value={entry.usage} disabled={busy} onChange={event => edit(entry.source, { usage: event.target.value })} /></KoochField>
-              <KoochField label={`بررسی مجوز ${entry.source}`} required helperText="منبع، نوع مجوز و نتیجهٔ بررسی مجازبودن استفاده را ثبت کنید."><KoochTextarea rows={2} maxLength={2000} value={entry.licenseReview} disabled={busy} onChange={event => edit(entry.source, { licenseReview: event.target.value })} /></KoochField>
-            </div>
-            <KoochCheckbox label={`آینه‌سازی در RTL — ${entry.source}`} checked={entry.mirrorInRtl} disabled={busy} onChange={event => edit(entry.source, { mirrorInRtl: event.target.checked })} />
+            <IconMetadataFields value={entry} suffix={entry.source} disabled={busy} onChange={change => edit(entry.source, change)} nameError={nameConflict(entry) ? "نام معنایی تکراری است؛ یک نام تازه انتخاب کنید." : undefined} />
             <KoochCheckbox label={`تأیید این آیکون — ${entry.source}`} checked={entry.approved} disabled={busy} onChange={event => edit(entry.source, { approved: event.target.checked })} />
           </>}
         </section>)}
