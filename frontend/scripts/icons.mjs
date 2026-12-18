@@ -363,7 +363,10 @@ export function publishIconPlan(ctx, planPath, planBytes, plan, writes, state, {
       fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     }
     for (const write of writes) {
-      if (write.exclusive) fs.copyFileSync(write.staged, write.file, fs.constants.COPYFILE_EXCL);
+      if (write.remove) {
+        assert(fs.readFileSync(write.file).equals(write.before), 'Concurrent asset edit');
+        fs.unlinkSync(write.file);
+      } else if (write.exclusive) fs.copyFileSync(write.staged, write.file, fs.constants.COPYFILE_EXCL);
       else {
         assert(fs.readFileSync(write.file).equals(write.before), 'Concurrent metadata edit');
         fs.renameSync(write.staged, write.file);
@@ -377,6 +380,11 @@ export function publishIconPlan(ctx, planPath, planBytes, plan, writes, state, {
     fs.renameSync(receiptPath, planPath);
   } catch (error) {
     for (const write of published.reverse()) {
+      if (write.remove) {
+        assert(!fs.existsSync(write.file), 'Concurrent asset recreation prevented rollback');
+        fs.copyFileSync(write.staged, write.file, fs.constants.COPYFILE_EXCL);
+        continue;
+      }
       if (!fs.existsSync(write.file) || !fs.readFileSync(write.file).equals(write.bytes)) throw new Error(`Concurrent modification prevented rollback of ${write.file}; preserve files and inspect manually`, { cause: error });
       if (write.before) fs.writeFileSync(write.file, write.before);
       else fs.unlinkSync(write.file); // Only this operation's newly created, unchanged file.

@@ -11,12 +11,14 @@ import { categoryLabels, sizes, previewColors as colors } from "./icon-gallery-o
 import { IconImportDialog } from "./IconImportDialog";
 import { IconEditDialog } from "./IconEditDialog";
 import { IconReplacementDialog } from "./IconReplacementDialog";
+import { IconDeleteDialog } from "./IconDeleteDialog";
 
 export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurposeData) {
   const router = useRouter();
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [replacing, setReplacing] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [size, setSize] = useState<KoochSvgIconSize>("lg");
@@ -91,6 +93,7 @@ export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurpose
             icon={<KoochIcon name="copy" size="sm" />} loading={copying === name} disabled={copying !== null} onClick={() => void copy(name)}>کپی نمونه</KoochButton>
           <KoochButton type="button" size="sm" variant="outline" className="w-fit" aria-label={`ویرایش ${name}`} icon={<KoochIcon name="edit" size="sm" />} onClick={() => setEditing(name)}>ویرایش</KoochButton>
           <KoochButton type="button" size="sm" variant="outline" className="w-fit" aria-label={`فایل آیکون ${name}`} onClick={() => setReplacing(name)}>جایگزینی / بازگردانی</KoochButton>
+          <KoochButton type="button" size="sm" variant="ghost" className="w-fit text-destructive" aria-label={`حذف آیکون ${name}`} icon={<KoochIcon name="delete" size="sm" />} onClick={() => setDeleting(name)}>بررسی حذف</KoochButton>
         </article>)}
         {!visible.length && <p className="py-6 text-sm text-muted-foreground">آیکونی مطابق جست‌وجو پیدا نشد.</p>}
       </section>
@@ -98,5 +101,6 @@ export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurpose
     <IconImportDialog open={importOpen} onOpenChange={setImportOpen} dark={theme === "dark"} onImported={() => { setFeedback("آیکون‌ها وارد شدند؛ گالری به‌روزرسانی شد."); router.refresh(); }} />
     <IconEditDialog name={editing} onClose={() => setEditing(null)} dark={theme === "dark"} onSaved={() => { setFeedback("تغییرات آیکون اعمال شد."); router.refresh(); }} />
     <IconReplacementDialog name={replacing} onClose={() => setReplacing(null)} dark={theme === "dark"} onSaved={() => { setFeedback("نگاشت فایل آیکون به‌روزرسانی شد."); router.refresh(); }} />
+    <IconDeleteDialog name={deleting} onClose={() => setDeleting(null)} dark={theme === "dark"} onChanged={() => { setFeedback("عملیات حذف تأییدشده اعمال شد."); router.refresh(); }} />
   </main>;
 }

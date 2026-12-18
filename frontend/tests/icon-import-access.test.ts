@@ -7,7 +7,8 @@ const stage = vi.fn<IconImportService["stage"]>(), apply = vi.fn<IconImportServi
 const metadata = vi.fn<IconImportService["metadata"]>(), stageEdit = vi.fn<IconImportService["stageEdit"]>(), applyEdit = vi.fn<IconImportService["applyEdit"]>();
 const replacementInfo = vi.fn<IconImportService["replacementInfo"]>(), stageReplacement = vi.fn<IconImportService["stageReplacement"]>();
 const stageRollback = vi.fn<IconImportService["stageRollback"]>(), applyAsset = vi.fn<IconImportService["applyAsset"]>();
-const loader = vi.fn(async () => ({ stage, apply, metadata, stageEdit, applyEdit, replacementInfo, stageReplacement, stageRollback, applyAsset }));
+const stageDeletion = vi.fn<IconImportService["stageDeletion"]>(), stageAssetDeletion = vi.fn<IconImportService["stageAssetDeletion"]>(), applyDeletion = vi.fn<IconImportService["applyDeletion"]>();
+const loader = vi.fn(async () => ({ stage, apply, metadata, stageEdit, applyEdit, replacementInfo, stageReplacement, stageRollback, applyAsset, stageDeletion, stageAssetDeletion, applyDeletion }));
 function req(payload: unknown = { action: "stage", files: [] }, headers: Record<string, string> = {}, url = "http://localhost:3001/dev/icons/import") {
   return new Request(url, { method: "POST", headers: {
     host: new URL(url).host, origin: new URL(url).origin, "content-type": "application/json", "x-kooch-icon-import": "1", ...headers,
@@ -134,4 +135,25 @@ it("keeps replacement/rollback behind Development, local origin, strict transpor
   expect(stageReplacement).toHaveBeenCalledExactlyOnceWith("fresh", file, licenseReview, owner);
   expect(stageRollback).toHaveBeenCalledExactlyOnceWith("fresh", owner);
   expect(applyAsset).toHaveBeenCalledExactlyOnceWith("s", "h", true, owner);
+});
+
+it("keeps semantic/physical deletion behind the same access guards and never accepts a browser asset path", async () => {
+  const actions = [{ action: "stageDeletion", name: "fresh" }, { action: "stageAssetDeletion", sessionId: "s" }, { action: "applyDeletion", sessionId: "s", reviewHash: "h", confirmed: true }];
+  vi.stubEnv("NODE_ENV", "production");
+  for (const action of actions) expect((await handleIconImportRequest(req(action), loader)).status).toBe(404);
+  vi.stubEnv("NODE_ENV", "development");
+  for (const action of actions) {
+    expect((await handleIconImportRequest(req(action, { origin: "https://bad.example" }), loader)).status).toBe(403);
+    expect((await handleIconImportRequest(req({ ...action, src: "/svgs/anything.svg" }), loader)).status).toBe(400);
+  }
+  for (const action of actions.slice(1)) expect((await handleIconImportRequest(req(action), loader)).status).toBe(403);
+  expect(loader).not.toHaveBeenCalled();
+  const owner = "a".repeat(64), headers = { cookie: `kooch_dev_icon_import=${owner}` };
+  const review = { sessionId: "s", reviewHash: "h", expiresAt: "later", kind: "deleteSemantic" as const, name: "fresh", src: "/svgs/fixed.svg", sharedAssets: [], references: [], blockers: [], historyDependencies: [] };
+  stageDeletion.mockReturnValue(review); stageAssetDeletion.mockReturnValue({ ...review, kind: "deleteAsset" });
+  applyDeletion.mockReturnValue({ changed: 2, idempotent: false });
+  for (const action of actions) expect((await handleIconImportRequest(req(action, headers), loader)).status).toBe(200);
+  expect(stageDeletion).toHaveBeenCalledExactlyOnceWith("fresh", owner);
+  expect(stageAssetDeletion).toHaveBeenCalledExactlyOnceWith("s", owner);
+  expect(applyDeletion).toHaveBeenCalledExactlyOnceWith("s", "h", true, owner);
 });

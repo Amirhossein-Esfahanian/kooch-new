@@ -35,6 +35,11 @@ export type IconAssetReview = {
   references: IconEditReview["references"]; unresolved: IconEditReview["blockers"]; sharedAssets: string[];
 };
 export type IconReplacementInfo = { metadata: IconMetadata; preview: string; rollbackAvailable: boolean; assetLicenseReview: string | null };
+export type IconDeletionReview = {
+  sessionId: string; expiresAt: string; reviewHash: string; kind: "deleteSemantic" | "deleteAsset";
+  name: string; src: string; sharedAssets: string[]; references: IconEditReview["references"]; blockers: IconEditReview["blockers"];
+  historyDependencies: { operationId: string; name: string; createdAt: string; rolledBack: boolean }[];
+};
 export type IconImportService = {
   stage(files: { filename: string; base64: string }[], owner: string): IconImportReview;
   apply(id: string, choices: IconImportChoice[], confirmed: boolean, owner: string): IconImportResult;
@@ -45,6 +50,9 @@ export type IconImportService = {
   stageReplacement(name: string, file: { filename: string; base64: string }, licenseReview: string, owner: string): IconAssetReview;
   stageRollback(name: string, owner: string): IconAssetReview;
   applyAsset(id: string, reviewHash: string, confirmed: boolean, owner: string): { operationId: string; changed: number; idempotent: boolean };
+  stageDeletion(name: string, owner: string): IconDeletionReview;
+  stageAssetDeletion(semanticSession: string, owner: string): IconDeletionReview;
+  applyDeletion(id: string, reviewHash: string, confirmed: boolean, owner: string): { changed: number; idempotent: boolean };
 };
 export declare class IconImportError extends Error { status: number; constructor(status: number, message: string); }
 export declare function createIconImportService(options: { root: string; stagingRoot?: string; now?: () => number }): IconImportService;

@@ -11,7 +11,7 @@ const json = value => JSON.stringify(value, null, 2) + '\n';
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const key = (ctx, file) => path.relative(ctx.root, file).replaceAll('\\', '/');
 const latest = (history, name) => history.records.findLast(record => record.name === name);
-function state(ctx, source) {
+export function state(ctx, source) {
   const journal = historyFile(ctx);
   readReplacementHistory(ctx);
   return { ...iconState(ctx), [key(ctx, journal)]: fs.existsSync(journal) ? hash(fs.readFileSync(journal)) : null,

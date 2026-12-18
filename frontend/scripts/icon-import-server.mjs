@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { context, createPlan, applyPlan, readRegistry } from './icons.mjs';
 import { readIconMetadata, createIconEditPlan, applyIconEditPlan } from './icon-edit.mjs';
 import { replacementInfo as readReplacementInfo, createReplacementPlan, createRollbackPlan, applyReplacementPlan } from './icon-replacement.mjs';
+import { createIconDeletePlan, applyIconDeletePlan } from './icon-delete.mjs';
 
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const tokenPattern = /^[a-f0-9]{64}$/;
@@ -82,6 +83,7 @@ export function createIconImportService({ root, stagingRoot, now = Date.now }) {
       'Replacement license review required': 'بررسی مجوز فایل جایگزین الزامی است.',
       'Replacement asset conflict': 'مسیر فایل جایگزین تعارض دارد؛ هیچ فایل موجودی بازنویسی نمی‌شود.',
       'Replacement history full': 'تاریخچهٔ محلی پر است؛ پیش از عملیات جدید به بررسی دستی نیاز دارد.',
+      'Blocked deletion plan': 'وابستگی یا ابهام حل‌نشده وجود دارد؛ حذف مجاز نیست.',
     };
     if (Object.hasOwn(messages, error?.message)) throw new IconImportError(400, messages[error.message]);
     throw new IconImportError(400, 'اعتبارسنجی طرح ناموفق بود؛ نام‌ها، مجوز، تکرارها و تعارض‌ها را بررسی کنید.');
@@ -200,12 +202,13 @@ export function createIconImportService({ root, stagingRoot, now = Date.now }) {
       lock = fs.openSync(lockPath, 'wx', 0o600);
       original = fs.readFileSync(planPath);
       const plan = JSON.parse(original);
-      requireValue((kind === 'edit' ? plan.kind === 'edit' : ['replacement', 'rollback'].includes(plan.kind)) && plan.reviewHash === reviewHash, 'طرح یا تأیید آن کهنه شده است؛ دوباره بررسی کنید.', 409);
+      requireValue((kind === 'edit' ? plan.kind === 'edit' : kind === 'delete' ? ['deleteSemantic', 'deleteAsset'].includes(plan.kind) : ['replacement', 'rollback'].includes(plan.kind)) && plan.reviewHash === reviewHash, 'طرح یا تأیید آن کهنه شده است؛ دوباره بررسی کنید.', 409);
       if (kind === 'edit') requireValue(plan.entries[0].blockers.length === 0, 'ارجاع حل‌نشده وجود دارد؛ تغییر نام خودکار مجاز نیست.', 409);
+      else if (kind === 'delete') requireValue(plan.entries[0].blockers.length === 0, 'وابستگی یا ابهام حل‌نشده وجود دارد؛ حذف مجاز نیست.', 409);
       else requireValue(!plan.entries[0].noChange, 'فایل انتخاب‌شده با فایل فعلی یکسان است؛ تغییری لازم نیست.');
       plan.approved = true;
       fs.writeFileSync(planPath, JSON.stringify(plan), { mode: 0o600 });
-      return kind === 'edit' ? applyIconEditPlan(base, planPath) : applyReplacementPlan(base, planPath);
+      return kind === 'edit' ? applyIconEditPlan(base, planPath) : kind === 'delete' ? applyIconDeletePlan(base, planPath) : applyReplacementPlan(base, planPath);
     } catch (error) {
       if (original) fs.writeFileSync(planPath, original, { mode: 0o600 });
       safeFailure(error);
@@ -213,6 +216,7 @@ export function createIconImportService({ root, stagingRoot, now = Date.now }) {
   }
   const applyEdit = (id, hash, confirmed, owner) => applyReviewed(id, hash, confirmed, owner, 'edit');
   const applyAsset = (id, hash, confirmed, owner) => applyReviewed(id, hash, confirmed, owner, 'asset');
+  const applyDeletion = (id, hash, confirmed, owner) => applyReviewed(id, hash, confirmed, owner, 'delete');
   function replacementInfo(name, owner) {
     requireValue(process.env.NODE_ENV === 'development', 'یافت نشد.', 404);
     try { return readReplacementInfo(base, name, ownerHash(owner)); } catch (error) { safeFailure(error); }
@@ -247,5 +251,31 @@ export function createIconImportService({ root, stagingRoot, now = Date.now }) {
       safeFailure(error);
     }
   }
-  return { stage, apply, metadata, stageEdit, applyEdit, replacementInfo, stageReplacement, stageRollback, applyAsset };
+  function stageDeletion(name, owner, semanticSession) {
+    requireValue(process.env.NODE_ENV === 'development', 'یافت نشد.', 404);
+    let staged;
+    try {
+      const digest = ownerHash(owner);
+      let source;
+      if (semanticSession !== undefined) {
+        const dir = session(semanticSession, owner), planFile = path.join(dir, 'plan.json');
+        requireValue(!fs.lstatSync(planFile).isSymbolicLink(), 'طرح معتبر نیست.', 409);
+        const previous = JSON.parse(fs.readFileSync(planFile, 'utf8'));
+        requireValue(previous.kind === 'deleteSemantic' && previous.applied, 'ابتدا حذف نام معنایی باید با موفقیت تأیید شود.', 409);
+        name = previous.entries[0].name; source = previous.entries[0].src;
+        const asset = path.join(base.target, source.slice(6)), key = path.relative(base.root, asset).replaceAll('\\', '/');
+        requireValue(fs.existsSync(asset) && digestFile(asset) === previous.applied.after[key], 'فایل پس از حذف نام تغییر کرده است؛ حذف مجاز نیست.', 409);
+      }
+      const plan = createIconDeletePlan(base, name, source);
+      staged = allocate(digest);
+      fs.writeFileSync(path.join(staged.dir, 'plan.json'), JSON.stringify(plan), { flag: 'wx', mode: 0o600 });
+      return assetReview(plan, staged);
+    } catch (error) {
+      if (staged) fs.rmSync(staged.dir, { recursive: true });
+      safeFailure(error);
+    }
+  }
+  const digestFile = file => digest(fs.readFileSync(file));
+  const stageAssetDeletion = (id, owner) => stageDeletion(undefined, owner, id);
+  return { stage, apply, metadata, stageEdit, applyEdit, replacementInfo, stageReplacement, stageRollback, applyAsset, stageDeletion, stageAssetDeletion, applyDeletion };
 }

@@ -4,10 +4,11 @@ import ts from 'typescript';
 
 const code = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const text = /\.(?:[cm]?[jt]s|[jt]sx|json|mdx?|html|css|ya?ml)$/;
+const deletionText = /\.(?:cs|cshtml|svg|ps1|sh)$/;
 const ignored = new Set(['node_modules', '.next', '.git', '.agents', '.impeccable', 'public', 'coverage', 'bin', 'obj']);
 
 // Bounded dependency search, not a site-wide source rewrite. New/deleted files enter the snapshot.
-export function iconReferenceFiles(ctx) {
+export function iconReferenceFiles(ctx, { forDeletion = false } = {}) {
   const found = []; let bytes = 0;
   function add(full) {
     const size = fs.statSync(full).size; bytes += size;
@@ -22,10 +23,14 @@ export function iconReferenceFiles(ctx) {
       const full = path.join(dir, entry.name);
       if (entry.isSymbolicLink()) throw new Error('Unsupported dependency symlink');
       if (entry.isDirectory()) walk(full);
-      else if (text.test(entry.name)) add(full);
+      else if (text.test(entry.name) || forDeletion && deletionText.test(entry.name)) add(full);
     }
   }
   walk(path.join(ctx.root, 'frontend')); walk(path.join(ctx.root, 'docs'));
+  if (forDeletion) {
+    walk(path.join(ctx.root, 'backend')); walk(path.join(ctx.root, 'gpt')); walk(path.join(ctx.root, 'scripts'));
+    walk(ctx.target);
+  }
   for (const entry of fs.readdirSync(ctx.root, { withFileTypes: true })) {
     if (/\.(md|json|ya?ml)$/.test(entry.name)) {
       if (entry.isSymbolicLink()) throw new Error('Unsupported dependency symlink');
@@ -35,7 +40,7 @@ export function iconReferenceFiles(ctx) {
   return found.sort();
 }
 
-export function scanIconReferences(ctx, oldName, newName, src, inputs) {
+export function scanIconReferences(ctx, oldName, newName, src, inputs, { assetDeletion = false } = {}) {
   const normalize = file => path.resolve(file).replaceAll('\\', '/');
   inputs = Object.fromEntries(Object.entries(inputs).map(([file, value]) => [normalize(file), value]));
   const registryPath = normalize(ctx.registry), docsPath = normalize(ctx.docs);
@@ -141,6 +146,22 @@ export function scanIconReferences(ctx, oldName, newName, src, inputs) {
       continue;
     }
     function visit(node) {
+      if (assetDeletion && ts.isStringLiteralLike(node)) {
+        let value = node.text;
+        try { value = decodeURIComponent(value); } catch { /* Raw path scanning remains active. */ }
+        if (value.includes(src.split('/').at(-1))) record(file, node, 'unchanged asset path');
+      }
+      if (assetDeletion && ts.isPropertyAssignment(node) && ['mask', 'WebkitMask', 'maskImage', 'WebkitMaskImage', 'backgroundImage'].includes(node.name.getText(file).replace(/^['"]|['"]$/g, '')) && values(node.initializer) === null) {
+        block(file, node, 'مسیر تصویر یا ماسک پویا است و حذف ایمن فایل قابل اثبات نیست.');
+      }
+      if (assetDeletion && ts.isJsxAttribute(node) && ['src', 'href', 'srcSet', 'xlinkHref'].includes(node.name.getText(file)) &&
+        node.initializer && ts.isJsxExpression(node.initializer) && values(node.initializer.expression) === null) {
+        block(file, node, 'مسیر دارایی پویا است و نبود وابستگی به فایل قابل اثبات نیست.');
+      }
+      if (assetDeletion && (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) && /(?:^|\/)svgs(?:\/|$)/.test(node.text ?? node.getText(file)) &&
+        !(ts.isStringLiteralLike(node) && /^\/?svgs\/[a-z0-9/-]+\.svg(?:[?#].*)?$/.test(node.text))) {
+        block(file, node, 'مسیر SVG پویا یا ناقص است؛ حذف فایل نیازمند بررسی دستی است.');
+      }
       if (ts.isImportSpecifier(node)) {
         const imported = (node.propertyName ?? node.name).text;
         if (symbols[imported] && resolveSymbol(node.name) !== symbols[imported]) block(file, node, 'واردکردن مؤلفه/نوع آیکون به نماد مرجع قابل حل نیست.');
@@ -225,6 +246,10 @@ export function scanIconReferences(ctx, oldName, newName, src, inputs) {
       };
       inspect(file);
     } else {
+      if (assetDeletion && (/url\(\s*(?:var\(|\$\{)/.test(searchable) || /["']svgs["']/.test(searchable) ||
+        [...searchable.matchAll(/\/?svgs\/[^"'`\s<>()]*/g)].some(match => !/^\/?svgs\/[a-z0-9/-]+\.svg(?:[?#].*)?$/.test(match[0])))) {
+        blockers.push({ file: relative(filename), line: 1, reason: 'مسیر SVG یا تصویر پویا در فایل قدیمی قابل حل نیست.' });
+      }
       const needle = new RegExp(`(?<![a-zA-Z0-9])${oldName}(?![a-zA-Z0-9])`, 'g');
       for (const match of searchable.matchAll(needle)) {
         const line = searchable.slice(0, match.index).split('\n').length;
@@ -233,7 +258,9 @@ export function scanIconReferences(ctx, oldName, newName, src, inputs) {
         blockers.push({ file: relative(filename), line, reason: 'ارجاع متنی/پیکربندی نیازمند مهاجرت دستی است.' });
       }
     }
-    for (const match of source.matchAll(new RegExp(src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))) references.push({ file: relative(filename), line: source.slice(0, match.index).split('\n').length, kind: 'unchanged asset path', text: src });
+    const assetNeedle = assetDeletion ? src.split('/').at(-1) : src;
+    const pathSource = assetDeletion ? searchable : source;
+    for (const match of pathSource.matchAll(new RegExp(assetNeedle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))) references.push({ file: relative(filename), line: pathSource.slice(0, match.index).split('\n').length, kind: 'unchanged asset path', text: assetNeedle });
   }
   const changes = {};
   for (const [filename, list] of edits) {

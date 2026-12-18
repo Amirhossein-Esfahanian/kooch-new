@@ -1,6 +1,6 @@
 # KoochIcons
 
-Status: maintained documentation of the current implementation. Updated: 2026-12-18 (6F-18C4D).
+Status: maintained documentation of the current implementation. Updated: 2026-12-18 (6F-18C4E).
 Paths below are relative to the repository root. This document consolidates the 6F-18 contracts and supersedes duplicated icon API notes in [UI_GUIDELINES.md](UI_GUIDELINES.md).
 
 ## Maintenance and source of truth
@@ -36,6 +36,7 @@ SVG replacements preserve semantic metadata. Replacement-specific asset license 
 | `frontend/components/dev/IconEditDialog.tsx`, `IconMetadataFields.tsx`, `icon-import-client.ts` | On-demand editing, shared import/edit controls and transport, RTL preview, before/after/dependency review and final explicit apply. No client filesystem logic. |
 | `frontend/components/dev/IconReplacementDialog.tsx` | Validated side-by-side file review, semantic colors/theme/direction/sizes, usages/shared assets and explicit replacement/rollback confirmation. |
 | `frontend/scripts/icon-replacement.mjs`, `icon-replacement-history.mjs` | Replacement/rollback plans reuse SVG inspection, AST registry/document readers and shared publication. Versioned local mapping journal and cooperative revision checks. |
+| `frontend/components/dev/IconDeleteDialog.tsx`, `frontend/scripts/icon-delete.mjs` | Separate reviewed semantic removal and optional physical deletion. Reuse dependency analysis, owned staging, confirmation controls and shared publisher; no automatic cleanup. |
 | `.kooch-dev-icons/replacements.json` | Git-ignored development-only replacement records; created only by an approved replacement, outside public assets. Never a browser-supplied restoration source. |
 | `frontend/components/amenities/AmenitySelectionCard.tsx` | Entity amenity/category icons use KoochSvgIcon for SVG paths; legacy non-SVG values retain their own decorative fallback. |
 | `backend/Kooch.Api/Services/Svg/SvgSanitizer.cs` | Server-side strict uploaded-SVG parser/allowlist. Static repository assets do not automatically pass through it. |
@@ -53,7 +54,7 @@ Open **`/dev/icons` on the currently running frontend development origin**. Do n
 - Each entry shows a selectable component example reflecting current size/color settings, plus a labeled copy button. Clipboard copying uses the existing browser API; unavailable/denied clipboard access reports a manual-copy alternative instead of introducing an insecure fallback. Copying does not modify any file.
 - Purpose prose comes from the managed inventory below via a server-only read. A missing purpose is explicitly described as undocumented; a missing/unreadable document displays a warning while preserving all registry icons. This is not a second source of runtime icon metadata. The development process is expected to run with `frontend/` as its working directory, as with the existing npm commands.
 - Access is gated by **NODE_ENV === development**, using the same notFound-based approach as the existing development preview. Test/production/other modes get 404 before importing the surface or reading documentation. Imports live inside the development branch; the public shell bypass is also development-only and limited to `/dev/icons`. There are no production navigation links or gallery dependencies on other routes. Root application providers remain unchanged.
-- The gallery does **not** import the Node CLI, TypeScript compiler or jsdom into the browser. The Node adapter is loaded server-side only after development/access checks. Import adds new icons; existing-icon metadata/semantic renames and file replacement/rollback have separate review flows. There are no deletion, permission mutation or arbitrary CLI execution actions. Existing CLI commands remain unchanged.
+- The gallery does **not** import the Node CLI, TypeScript compiler or jsdom into the browser. The Node adapter is loaded server-side only after development/access checks. Import, metadata/rename, replacement/rollback and guarded deletion have separate review flows. There are no permission mutation, automatic cleanup or arbitrary CLI execution actions. Existing CLI commands remain unchanged.
 
 These are environment restrictions, not a new authentication system. As with other development previews, do not expose the development server to untrusted networks. Production bundle emission/tree-shaking was not measured with a full build; production request rejection and deferred loading are verified in focused tests.
 
@@ -110,6 +111,32 @@ Every successful cooperating CLI import, metadata edit, replacement or rollback 
 Publication stages asset, registry, managed document and journal together; ordinary errors restore the tool's writes. Failed unpublished new asset copies can be removed by the existing error cleanup, but successful replacement/rollback never deletes any SVG. This is **not crash-atomic filesystem storage**. Deliberate external edits to the private journal are outside the trust model; a non-cooperating external editor that changes and restores identical bytes cannot be detected from hashes alone. Do not edit files concurrently or expose this local development write interface to untrusted clients. Manual crash/journal/cookie-loss recovery remains separate work.
 
 No actual approved asset or any of the 57 real mappings was replaced while implementing/testing this task. All write coverage uses temporary repositories; HTTP/UI tests use mocks. Real-browser masks, comparison contrast/RTL, responsive layout, focus, successful approved operation/HMR and crash recovery remain unverified.
+
+### Guarded deletion — implemented in 6F-18C4E
+
+Each gallery entry offers **بررسی حذف**. Opening creates only a private, owned review plan. It shows detected semantic/path references, other mappings sharing the asset, replacement-history dependencies and unresolved blockers. No reference is rewritten automatically, and no removal happens on opening or cancellation.
+
+**Step 1 — semantic removal:** **حذف نام از رجیستری** opens the shared destructive confirmation. Successful confirmation removes exactly that registry property through the existing AST editor and its managed-document row through updateDocs. The SVG is preserved by default, as are other mappings sharing it. Proven references to the semantic name, ambiguous/unresolved semantic consumers and any replacement record with that name block removal. Direct file references and another name's asset history are displayed but need not block semantic removal, because its physical file remains unchanged. Registry-derived iteration is supported as before, not rewritten into a new list.
+
+**Step 2 — optional physical deletion:** after a successful semantic removal, the same dialog offers **بررسی جداگانهٔ حذف فایل SVG**. This creates a fresh independent review. **حذف فایل SVG** requires a second shared destructive confirmation. Every remaining registry mapping, direct/relative/legacy path reference, unresolved potential asset consumer or before/after replacement-history reference blocks physical deletion. All replacement records count, including stale, superseded or rolled-back records; their files are not treated as disposable merely because Undo is currently unavailable. No history is purged to enable deletion.
+
+| Development transport action | Accepted fields beyond action | Purpose |
+| --- | --- | --- |
+| `stageDeletion` | `name` | Semantic dependency review; returns owned sessionId, reviewHash, blockers, usages, shared assets and history dependencies. |
+| `stageAssetDeletion` | `sessionId` | Reads the file path only from that browser's successful semantic-removal receipt, checks its original asset hash, then creates a fresh physical review. |
+| `applyDeletion` | `sessionId`, `reviewHash`, `confirmed: true` | Applies exactly one unblocked, revalidated server plan; cannot substitute a different plan kind or supply restoration/path data. |
+
+No deletion request accepts a browser SVG path, filesystem path or shell command. Apply and physical review require the existing private owner cookie; private sessions expire after 30 minutes as before. Physical review is deliberately limited to a recent successfully removed semantic entry in that same owned session. There is no general orphan browser, post-expiry cleanup or automatic asset deletion.
+
+The existing AST/symbol/path engine is reused in fail-closed deletion mode. In addition to its normal frontend/docs/root-text scope, deletion includes existing backend, gpt, root scripts and static SVG text consumers. Unrelated scopes and source files are read, never rewritten. File/byte/review limits and symlink rejection remain enforced. Asset analysis also recognizes basename/relative paths, decoded JS literals/percent-encoded paths, unresolved JSX resource URLs, dynamic mask/image properties and incomplete SVG-prefix/legacy CSS paths. The selected SVG's own bytes and the managed registry/inventory row are not mistaken for external consumers; other mappings and historical records are checked explicitly.
+
+This analysis is conservative, not a proof over arbitrary programs. Dynamic or generic resource renderers may block a file even if a human knows they cannot load it. It does not execute code, query external databases, recover unknown runtime strings or prove absence of remote/generated references. Do not waive blockers by changing browser data. Unsupported encodings/runtime loaders or resources outside the bounded repository scope require manual assessment; resolving them safely is follow-up work, not permission to force deletion.
+
+Plans hash the expanded dependency set, SVG files, registry, managed document and local replacement journal. New/changed/deleted dependencies invalidate a staged plan. On apply the server rebuilds the plan and verifies reviewHash, then rechecks under the existing `.icon-import.lock` before any write. Every successful cooperating write still advances the replacement journal revision when one exists. Default import/edit/replacement/rollback contracts are unchanged. Identical repeated apply is a no-op; stale or conflicting deletion is not automatically retried.
+
+The shared publisher stages exact old file bytes before an explicitly requested physical unlink. Ordinary publication/receipt failures restore its own deleted file and metadata/revision writes; external recreation prevents unsafe overwrite during recovery. Successful physical deletion is **not user Undo** and has no built-in file recovery. OS/process crashes and non-cooperating filesystem writers retain the documented non-atomic limitations. Preserve normal source-control/backups; never expose this Development-only interface beyond trusted loopback access.
+
+The gallery refreshes after each successful step without automatically opening or applying the next operation. Browser tests here use mocked HTTP; no actual existing icon, SVG or candidate was removed/modified during implementation or verification.
 
 ## Renderer APIs
 
@@ -419,6 +446,7 @@ Current limitations: no runtime src/name recovery, no mask-loading fallback, no 
 | 6F-18C4B | Local-development staged SVG upload, validated previews, editable new-icon metadata/license review and explicit confirmation through the existing import engine. Existing mappings/assets and CLI remain unchanged. |
 | 6F-18C4C | Existing-icon metadata/license editing, before/after + RTL/dependency review and conservative AST semantic renaming through owned server plans and the shared import publication lock. No real icon changes in implementation/tests. |
 | 6F-18C4D | Validated immutable-asset replacement, exact selected mapping updates, side-by-side dependency/license review, persisted owned rollback plans and shared-writer revision conflict detection. No actual icon replacement during implementation/tests. |
+| 6F-18C4E | Fail-closed semantic removal with SVG retention, separately reviewed/confirmed physical deletion, shared-asset/history protection and shared locked publication. Fixture-only destructive tests; no actual icon deletion. |
 
 6F-18C3 verification:
 
@@ -469,3 +497,18 @@ git diff --check
 - Frontend final run: **55 passed, 0 failed/skipped** across the six files above. Eight new replacement dialog cases and the new transport access case cover validated-only side-by-side sizes, semantic color/theme/direction controls, license review, usages/shared assets, explicit replacement/rollback confirmation, pending duplicate suppression, stale errors, scope isolation and on-demand gallery refresh. Existing import/edit/gallery/access regressions remain passing.
 - TypeScript passed without incremental output. `icons:validate` passed with **57 registered** and consistent managed inventory. Whitespace checks include new files. Existing registry, SVG assets and candidate originals remain byte-for-byte unchanged in git.
 - Simulated DOM tests do not establish actual mask rendering, theme contrast, direction appearance, focus/scroll/mobile fit or successful real-operation HMR. Browser/screen-reader and approved live replacement verification remain pending. No full build, dependency/backend/database changes, service restart or commit. The pre-existing Browserslist age warning remains unchanged.
+
+6F-18C4E verification (2026-12-18):
+
+```powershell
+node --test --test-reporter=spec --test-concurrency=1 scripts/icon-delete.test.mjs scripts/icon-replacement.test.mjs scripts/icon-edit.test.mjs scripts/icons.test.mjs scripts/icon-import-server.test.mjs
+npm test -- --maxWorkers=1 tests/icon-delete-dialog.test.tsx tests/icon-import-access.test.ts tests/icon-replacement-dialog.test.tsx tests/icon-import-dialog.test.tsx tests/icon-edit-dialog.test.tsx tests/icon-gallery.test.tsx tests/icon-gallery-access.test.tsx
+npm run typecheck -- --incremental false
+npm run icons:validate
+git diff --check
+```
+
+- **105 Node tests passed, 0 failed/skipped**: 21 deletion cases and 84 existing import/edit/replacement/rollback regressions. Temporary-fixture coverage includes separate semantic/physical confirmation, byte retention by default, exact semantic/doc removal, duplicate apply, shared mappings, static/dynamic/registry references, relative/escaped/encoded/legacy paths, unresolved images/masks/CSS, backend and SVG consumers, active/rolled-back history dependencies, ownership, stale review/dependencies/assets, root locking, production rejection, corrupt history, under-lock revalidation and ordinary-error restoration of deleted bytes/metadata/shared revision evidence.
+- **61 frontend tests passed, 0 failed/skipped** across the seven focused files. New coverage includes on-demand dependency review, shared/history/blocker presentation, two independent confirmations, cancellation without mutation, no automatic physical cleanup, duplicate apply suppression, stale errors without retry, scope changes, gallery refresh and Development/origin/cookie/strict-payload access controls. Existing import/edit/replacement and gallery behavior remains passing.
+- TypeScript passed without incremental output. `icons:validate` passed with **57 registered** and consistent managed inventory. Whitespace checks include new files. Git confirms no changes to actual KoochIcon mappings, static SVGs or candidates; fixture tests never delete an actual approved icon.
+- Browser layout/focus/confirmation/HMR, screen readers and physical-device verification remain unperformed. No full build, new dependency, ASP.NET/backend/database mutation, service restart or commit. The existing Browserslist age warning is unchanged. Conservative dynamic-dependency blocking, recent owned-session-only physical deletion and filesystem crash/non-cooperating-writer limitations remain as documented above.

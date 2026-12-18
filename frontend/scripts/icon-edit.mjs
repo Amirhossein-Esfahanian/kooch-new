@@ -27,7 +27,7 @@ export function editRegistry(source, oldName, after) {
   const transformed = ts.transform(file, [context => root => {
     const visit = node => {
       if (node !== object) return ts.visitEachChild(node, visit, context);
-      return ts.factory.updateObjectLiteralExpression(object, object.properties.map(property => {
+      return ts.factory.updateObjectLiteralExpression(object, object.properties.filter(property => after !== null || property.name.getText(file).replace(/^['"]|['"]$/g, '') !== oldName).map(property => {
         if (property.name.getText(file).replace(/^['"]|['"]$/g, '') !== oldName) return property;
         const members = property.initializer.properties.map(member => {
           const field = member.name.getText(file).replace(/^['"]|['"]$/g, '');
