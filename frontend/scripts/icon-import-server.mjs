@@ -20,13 +20,25 @@ const requireValue = (condition, message, status = 400) => { if (!condition) thr
 
 // Transport/session adapter only: validation, quote snapshots and publication remain in icons.mjs.
 export function createIconImportService({ root, stagingRoot, now = Date.now }) {
+  requireValue(process.env.NODE_ENV === 'development', 'یافت نشد.', 404);
   const base = context(fs.realpathSync(root));
   const privateRoot = path.resolve(stagingRoot ?? path.join(os.tmpdir(), `kooch-dev-icons-${digest(base.root).slice(0, 16)}`));
 
   function ensurePrivateRoot() {
+    const inside = directory => {
+      const relative = path.relative(directory, privateRoot);
+      return relative === '' || !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
+    };
+    requireValue(privateRoot !== base.root && ![base.source, path.join(base.root, 'frontend'), path.join(base.root, 'backend'), path.join(base.root, 'docs'), path.join(base.root, '.kooch-dev-icons')].some(inside), 'فضای موقت معتبر نیست.', 409);
+    // Validate the existing ancestor before mkdir can follow a junction/symlink outside the intended path.
+    let ancestor = privateRoot;
+    while (!fs.existsSync(ancestor)) {
+      requireValue(!fs.lstatSync(ancestor, { throwIfNoEntry: false })?.isSymbolicLink(), 'فضای موقت معتبر نیست.', 409);
+      ancestor = path.dirname(ancestor);
+    }
+    requireValue(!fs.lstatSync(ancestor).isSymbolicLink() && fs.statSync(ancestor).isDirectory() && fs.realpathSync(ancestor) === ancestor, 'فضای موقت معتبر نیست.', 409);
     fs.mkdirSync(privateRoot, { recursive: true, mode: 0o700 });
     requireValue(!fs.lstatSync(privateRoot).isSymbolicLink() && fs.realpathSync(privateRoot) === privateRoot, 'فضای موقت معتبر نیست.', 409);
-    requireValue(![base.target, base.source].some(directory => privateRoot === directory || privateRoot.startsWith(directory + path.sep)), 'فضای موقت معتبر نیست.', 409);
   }
   function directory(id) {
     requireValue(typeof id === 'string' && sessionPattern.test(id), 'شناسهٔ طرح معتبر نیست.');

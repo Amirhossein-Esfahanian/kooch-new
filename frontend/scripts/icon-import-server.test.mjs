@@ -127,3 +127,52 @@ test('rejects unsafe filenames, extra fields, duplicate filenames, invalid base6
     assert.throws(() => service.stage(files, owner), status(400));
   }
 });
+
+test('non-development service construction rejects before resolving any filesystem root', t => {
+  for (const environment of ['production', 'test', '']) {
+    process.env.NODE_ENV = environment;
+    const resolve = t.mock.method(fs, 'realpathSync', () => { throw new Error('Unexpected root access'); });
+    assert.throws(() => createIconImportService({ root: 'missing-private-root' }), status(404));
+    assert.equal(resolve.mock.callCount(), 0); resolve.mock.restore();
+  }
+});
+
+test('staging rejects public/source/metadata roots before creating directories', () => {
+  const { ctx } = fixture();
+  for (const stagingRoot of [ctx.root, path.join(ctx.target, 'private'), path.join(ctx.source, 'private'), path.join(ctx.root, 'frontend', 'public', 'private'), path.join(ctx.root, 'frontend', 'public', '..', 'public', 'private'), path.join(ctx.root, 'frontend', 'other-private'), path.join(ctx.root, 'backend', 'Kooch.Api', 'wwwroot', 'private'), path.join(ctx.root, 'docs', 'private'), path.join(ctx.root, '.kooch-dev-icons')]) {
+    const existed = fs.existsSync(stagingRoot), service = createIconImportService({ root: ctx.root, stagingRoot });
+    assert.throws(() => service.stage([file()], owner), status(409));
+    assert.equal(fs.existsSync(stagingRoot), existed);
+  }
+});
+
+test('nested private staging remains supported outside application/public trees', () => {
+  const { ctx } = fixture(), stagingRoot = path.join(ctx.root, 'private-parent', 'nested', 'sessions');
+  const service = createIconImportService({ root: ctx.root, stagingRoot }), review = service.stage([file()], owner);
+  assert.ok(fs.existsSync(path.join(stagingRoot, review.sessionId, 'plan.json')));
+  assert.equal(service.apply(review.sessionId, choices(review), true, owner).imported, 1);
+});
+
+test('staging rejects junction/symlink ancestors before mkdir follows them', t => {
+  const { ctx } = fixture(), actual = path.join(ctx.root, 'outside-private'), linked = path.join(ctx.root, 'linked-private');
+  fs.mkdirSync(actual);
+  try { fs.symlinkSync(actual, linked, process.platform === 'win32' ? 'junction' : 'dir'); }
+  catch (error) { if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) { t.skip('OS does not permit fixture directory links'); return; } throw error; }
+  const service = createIconImportService({ root: ctx.root, stagingRoot: path.join(linked, 'nested', 'sessions') });
+  assert.throws(() => service.stage([file()], owner), status(409));
+  assert.equal(fs.existsSync(path.join(actual, 'nested')), false);
+});
+
+test('every manager service action rejects outside Development before filesystem or session work', t => {
+  const { service } = fixture(); process.env.NODE_ENV = 'production';
+  const access = t.mock.method(fs, 'mkdirSync', () => { throw new Error('Unexpected staging work'); });
+  const actions = [
+    () => service.stage([file()], owner), () => service.apply('invalid', [], true, owner), () => service.metadata('old0'),
+    () => service.stageEdit('old0', {}, owner), () => service.applyEdit('invalid', '', true, owner),
+    () => service.replacementInfo('old0', owner), () => service.stageReplacement('old0', file(), 'review', owner),
+    () => service.stageRollback('old0', owner), () => service.applyAsset('invalid', '', true, owner),
+    () => service.stageDeletion('old0', owner), () => service.stageAssetDeletion('invalid', owner), () => service.applyDeletion('invalid', '', true, owner),
+  ];
+  for (const action of actions) assert.throws(action, status(404));
+  assert.equal(access.mock.callCount(), 0);
+});

@@ -157,3 +157,35 @@ it("keeps semantic/physical deletion behind the same access guards and never acc
   expect(stageAssetDeletion).toHaveBeenCalledExactlyOnceWith("s", owner);
   expect(applyDeletion).toHaveBeenCalledExactlyOnceWith("s", "h", true, owner);
 });
+
+const managerActions = [
+  { action: "stage", files: [] }, { action: "apply", sessionId: "s", entries: [], confirmed: true },
+  { action: "metadata", name: "fresh" }, { action: "stageEdit", originalName: "fresh", choice: {} },
+  { action: "applyEdit", sessionId: "s", reviewHash: "h", confirmed: true }, { action: "replacementInfo", name: "fresh" },
+  { action: "stageReplacement", name: "fresh", file: {}, licenseReview: "review" }, { action: "stageRollback", name: "fresh" },
+  { action: "applyAsset", sessionId: "s", reviewHash: "h", confirmed: true }, { action: "stageDeletion", name: "fresh" },
+  { action: "stageAssetDeletion", sessionId: "s" }, { action: "applyDeletion", sessionId: "s", reviewHash: "h", confirmed: true },
+];
+it.each(managerActions)("rejects unsafe access for $action before loading its implementation", async action => {
+  for (const environment of ["production", "test", ""]) {
+    vi.stubEnv("NODE_ENV", environment);
+    expect((await handleIconImportRequest(req(action), loader)).status).toBe(404);
+  }
+  vi.stubEnv("NODE_ENV", "development");
+  const denied: Record<string, string>[] = [{ origin: "" }, { origin: "null" }, { origin: "http://localhost:3002" }, { origin: "https://evil.example" }, { "x-kooch-icon-import": "" }, { "x-forwarded-for": "203.0.113.1" }, { "sec-fetch-site": "same-site" }];
+  for (const headers of denied) {
+    expect((await handleIconImportRequest(req(action, headers), loader)).status).toBe(403);
+  }
+  expect((await handleIconImportRequest(req(action, {}, "http://192.168.1.1:3001/dev/icons/import"), loader)).status).toBe(403);
+  for (const field of ["path", "root", "stagingRoot", "command", "src"]) expect((await handleIconImportRequest(req({ ...action, [field]: "../not-allowed" }), loader)).status).toBe(400);
+  expect(loader).not.toHaveBeenCalled();
+});
+
+it("keeps cookies secure on HTTPS and rejects unsupported methods without loading the engine", async () => {
+  vi.stubEnv("NODE_ENV", "development"); stage.mockReturnValue({ sessionId: "s", expiresAt: "later", entries: [] });
+  const response = await handleIconImportRequest(req(undefined, {}, "https://localhost:3001/dev/icons/import"), loader);
+  expect(response.headers.get("set-cookie")).toContain("; Secure");
+  loader.mockClear();
+  const get = new Request("http://localhost:3001/dev/icons/import", { method: "GET", headers: { host: "localhost:3001", origin: "http://localhost:3001", "x-kooch-icon-import": "1" } });
+  expect((await handleIconImportRequest(get, loader)).status).toBe(405); expect(loader).not.toHaveBeenCalled();
+});

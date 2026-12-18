@@ -19,8 +19,8 @@ vi.mock("@/components/auth/UserProfileAvatarProvider", () => ({ UserProfileAvata
 const inventory = '<!-- icons:inventory:start -->\n| `undo` | arrow-u-turn-up-left.svg | actions | true | Reverse **latest** `operation` &#124; test |\n<!-- icons:inventory:end -->';
 afterEach(() => { vi.unstubAllEnvs(); mocks.read.mockReset(); mocks.pathname = "/dev/icons"; });
 
-it("blocks production before loading the gallery or reading the filesystem", async () => {
-  vi.stubEnv("NODE_ENV", "production");
+it.each(["production", "test", ""])("blocks %s before loading the gallery or reading the filesystem", async environment => {
+  vi.stubEnv("NODE_ENV", environment);
   await expect(IconsPreviewPage()).rejects.toThrow("NEXT_NOT_FOUND");
   expect(mocks.surfaceLoaded).not.toHaveBeenCalled();
   expect(mocks.read).not.toHaveBeenCalled();
