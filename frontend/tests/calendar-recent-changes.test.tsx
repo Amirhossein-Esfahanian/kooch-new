@@ -47,14 +47,17 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-it.each(["inventory", "pricing"] as const)("uses a left-facing 16px Undo icon without changing the %s hold button", async calendarType => {
-  render(<Harness calendarType={calendarType} presentation="inventory" />);
+it.each([
+  ["inventory", "inventory"], ["pricing", "inventory"], ["inventory", "compact"], ["pricing", "compact"],
+] as const)("keeps %s/%s Undo square, icon-only and accessible with its approved 16px icon", async (calendarType, presentation) => {
+  render(<Harness calendarType={calendarType} presentation={presentation} />);
   await act(async () => {
     const task = operations.startWrite()!;
     try { await task.record(id(2), calendarType === "inventory" ? "inventoryUpdate" : "pricingUpdate"); }
     finally { task.finish(); }
   });
-  const button = screen.getByRole("button", { name: "بازگردانی" });
+  const label = presentation === "inventory" ? "بازگردانی" : "بازگشت آخرین تغییر";
+  const button = screen.getByRole("button", { name: label });
   const icon = button.querySelector<HTMLElement>('[style*="mask"]')!;
   expect(icon.style.mask).toContain("/svgs/arrow-u-turn-up-left.svg");
   expect(icon.className).not.toContain("mirrorInRtl");
@@ -63,12 +66,25 @@ it.each(["inventory", "pricing"] as const)("uses a left-facing 16px Undo icon wi
   expect(icon.style.height).toBe("16px");
   expect(icon.className).not.toMatch(/\b[hw]-6\b/);
   expect(icon.getAttribute("aria-hidden")).toBe("true");
-  expect(button.className).toContain("w-fit min-w-0");
+  expect(button.className).toContain("h-9 w-9 min-w-0");
+  expect(button.className).toContain("!p-0");
+  expect(button.className).toContain("[@media(pointer:coarse)]:w-11");
+  expect(within(button).getByText(label).className).toBe("sr-only");
   expect(button.className).toContain("items-center");
-  expect(button.style.gap).toBe("6px");
+  expect(button.style.gap).toBe("0px");
+  const tooltip = document.getElementById(button.getAttribute("aria-describedby")!.split(" ")[0])!;
+  expect(tooltip.getAttribute("role")).toBe("tooltip");
+  expect(tooltip.textContent).toBe("بازگردانی");
+  expect(tooltip.className).toContain("group-hover:visible");
+  expect(tooltip.className).toContain("group-focus-within:visible");
+  fireEvent.mouseEnter(button.parentElement!);
+  act(() => button.focus());
+  expect(document.activeElement).toBe(button);
+  expect(screen.getByRole("list").className).toContain("text-[11px]");
+  expect(screen.getByRole("list").className).toContain("flex-1");
   const buttonCss = readFileSync("components/KoochButton.module.css", "utf8");
   expect(buttonCss).toMatch(/\.content\s*\{[^}]*align-items: center;[^}]*gap: inherit;/);
-  expect(button.style.getPropertyValue("--kooch-hold-progress-color")).toBe("var(--primary)");
+  expect(button.style.getPropertyValue("--kooch-hold-progress-color")).toBe(presentation === "inventory" ? "var(--primary)" : "");
   mocks.preview.mockClear(); mocks.pricingPreview.mockClear();
   fireEvent.keyDown(button, { key: "Enter" });
   act(() => vi.advanceTimersByTime(2999));
@@ -89,6 +105,35 @@ it("keeps panel motion local, reversible, semantic and reduced-motion aware", ()
   expect(css).toContain("transition: none");
   expect(css).toContain("var(--card)");
   expect(css).toContain("var(--primary)");
+});
+
+it.each(["inventory", "pricing"] as const)("keeps the %s icon-only button square while Undo is pending", async calendarType => {
+  render(<Harness calendarType={calendarType} presentation="inventory" />);
+  await act(async () => {
+    const task = operations.startWrite()!;
+    try { await task.record(id(2), calendarType === "inventory" ? "inventoryUpdate" : "pricingUpdate"); }
+    finally { task.finish(); }
+  });
+  let respond!: (value: InventoryUndoPreview) => void;
+  const pending = new Promise<InventoryUndoPreview>(resolve => { respond = resolve; });
+  if (calendarType === "inventory") mocks.preview.mockReturnValueOnce(pending);
+  else mocks.pricingPreview.mockReturnValueOnce(pending);
+  const button = screen.getByRole("button", { name: "بازگردانی" });
+  const classes = button.className;
+  fireEvent.keyDown(button, { key: "Enter" });
+  act(() => vi.advanceTimersByTime(3000));
+  expect(screen.getByRole("button", { name: "در حال بازگردانی..." })).toBe(button);
+  expect(button.getAttribute("aria-busy")).toBe("true");
+  expect(button.hasAttribute("disabled")).toBe(true);
+  expect(button.className).toBe(classes);
+  expect(within(button).getByText("در حال بازگردانی...").className).toBe("sr-only");
+  expect(button.querySelector(".animate-spin")).toBeTruthy();
+  await act(async () => {
+    const result = preview(10, id(2));
+    respond(calendarType === "pricing" ? { ...result, cells: result.cells.map(cell => ({ ...cell, guestType: "Iranian" })) } : result);
+  });
+  expect(calendarType === "inventory" ? mocks.apply : mocks.pricingApply).toHaveBeenCalledOnce();
+  expect(mocks.refresh).toHaveBeenCalledOnce();
 });
 
 it("slides inventory history with one morphing trigger, safe hidden controls and Escape/outside dismissal", async () => {
@@ -142,12 +187,16 @@ it("keeps all inventory entries in a three-row scroll area with primary hold pro
   expect(list.querySelector("time")).toBeNull();
   expect(readCalendarOperationHistory(scope)[0].recordedAt).toBeTruthy();
   expect(screen.getByText("هر بازگردانی آخرین تغییر را برمی‌گرداند.")).toBeTruthy();
-  expect(button.nextElementSibling?.contains(list)).toBe(true);
+  expect(button.parentElement?.nextElementSibling?.contains(list)).toBe(true);
   const explanation = screen.getByText("هر بازگردانی آخرین تغییر را برمی‌گرداند.");
   expect(explanation.parentElement?.getAttribute("aria-label")).toBe("تغییرات اخیر تقویم");
-  expect(explanation.className).toContain("w-full text-right");
+  expect(explanation.className).toContain("absolute bottom-0 right-0");
+  expect(explanation.className).toContain("text-[10px]");
+  expect(explanation.className).toContain("text-muted-foreground");
+  expect(explanation.parentElement?.className).toContain("relative");
+  expect(explanation.parentElement?.className).toContain("pb-4");
   expect(button.textContent).not.toContain("در حال بازگردانی");
-  expect(button.className).toContain("w-fit min-w-0");
+  expect(button.className).toContain("h-9 w-9 min-w-0");
   expect(button.style.getPropertyValue("--kooch-hold-progress-color")).toBe("var(--primary)");
   fireEvent.keyDown(button, { key: "Enter" });
   act(() => vi.advanceTimersByTime(2999)); expect(mocks.preview).not.toHaveBeenCalled();
