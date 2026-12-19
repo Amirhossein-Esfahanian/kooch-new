@@ -251,8 +251,21 @@ describe("OwnerPricingGrid operational settings", () => {
     expect(day.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("۱ روز انتخاب شده")).toBeTruthy();
     expect(screen.getByText("روز پایان بازه را انتخاب کنید.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "تکی" }));
+    expect(screen.queryByRole("button", { name: "تکی" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "بازه‌ای" })).toBeNull();
+    const selectAll = screen.getByRole("button", { name: "انتخاب همه" });
+    expect(selectAll.className).toContain("!min-h-7");
+    expect(selectAll.className).toContain("text-primary");
+    fireEvent.click(selectAll);
     expect(screen.queryByText("روز پایان بازه را انتخاب کنید.")).toBeNull();
+    expect(selectAll.getAttribute("aria-pressed")).toBe("true");
+    const dates = screen.getAllByRole("button", { name: /^اتاق تست،/ });
+    expect(dates.filter(button => !(button as HTMLButtonElement).disabled).every(button => button.getAttribute("aria-pressed") === "true")).toBe(true);
+    expect(dates.filter(button => (button as HTMLButtonElement).disabled).every(button => button.getAttribute("aria-pressed") === "false")).toBe(true);
+    fireEvent.click(selectAll);
+    expect(selectAll.getAttribute("aria-pressed")).toBe("false");
+    expect(day.getAttribute("aria-pressed")).toBe("false");
+    expect(mocks.apiRequest.mock.calls.some(([, init]) => init?.method === "POST" || init?.method === "PUT")).toBe(false);
 
     const callsBeforeMonthChange = mocks.apiRequest.mock.calls.filter(([path]) => path.startsWith("/owner/properties/51/pricing?")).length;
     fireEvent.click(screen.getByRole("button", { name: "ماه بعد" }));

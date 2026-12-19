@@ -443,10 +443,11 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
           return row ? renderCellOverlay?.(row, date) : null;
         }} rooms={rows.map(row => ({
           id: Number(row.id), name: row.label,
-          headerActions: <KoochButton size="sm" variant="ghost" disabled={readonly || saving || interactionDisabled}
-            className={inventory ? "!min-h-7 !px-1.5 !py-1 text-primary hover:text-primary hover:!bg-[var(--theme-primary-soft)] [@media(pointer:coarse)]:!min-h-11" : undefined}
-            aria-pressed={inventory ? selectionDomain.dates.size > 0 && [...selectionDomain.dates].every(date => selection.has(keyFor(row.id, date))) : undefined}
-            onClick={() => toggleRoomColumn(row.id)}>{inventory ? "انتخاب همه" : "انتخاب همه روزها"}</KoochButton>,
+          selectAll: {
+            selected: selectionDomain.dates.size > 0 && [...selectionDomain.dates].every(date => selection.has(keyFor(row.id, date))),
+            disabled: readonly || saving || interactionDisabled,
+            onToggle: () => toggleRoomColumn(row.id),
+          },
           onDaySelect: date => toggleCell(row.id, date),
           onDayEdit: date => editCell(row.id, date),
           days: days.map(day => {

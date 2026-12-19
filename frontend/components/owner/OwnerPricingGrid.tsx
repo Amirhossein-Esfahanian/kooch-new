@@ -645,18 +645,25 @@ export function OwnerPricingGrid({
     );
   }
 
-  function setCalendarSelectionMode(
-    roomTypeId: number,
-    mode: CompactSelectionMode,
-  ) {
+  function toggleCalendarRoom(roomTypeId: number) {
+    if (operations.busy || loading || inventoryLoading || calendarPriceSaving || calendarInventorySaving ||
+      !compactDomain.roomIds.has(String(roomTypeId))) return;
+    const dates = [...compactDomain.dates];
+    if (!dates.length) return;
+    const selection = getCalendarSelection(roomTypeId);
+    if (dates.every(date => selection.dates.includes(date))) {
+      clearCalendarSelection(roomTypeId);
+      return;
+    }
     setCalendarActiveRoomId(roomTypeId);
     setCalendarEditMode("pricing");
     setCalendarEditorOpen(false);
+    setCalendarEditorError("");
     setCalendarSelections({
       [roomTypeId]: {
-        mode,
+        mode: selection.mode,
         anchorDate: null,
-        dates: [],
+        dates,
       },
     });
   }
@@ -1399,27 +1406,11 @@ export function OwnerPricingGrid({
       name: row.label,
       onDaySelect: (date) => toggleCalendarDate(row.roomTypeId, date),
       onDayEdit: (date) => editCalendarCell(row.roomTypeId, date),
-      headerActions: (
-        <div className="inline-flex shrink-0 rounded-md border border-border bg-muted p-0.5">
-          {[
-            { value: "range" as const, label: "بازه‌ای" },
-            { value: "single" as const, label: "تکی" },
-          ].map((option) => (
-            <button
-              className={`rounded px-2 py-1 text-[9px] font-bold transition ${
-                selection.mode === option.value
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-              key={option.value}
-              onClick={() => setCalendarSelectionMode(row.roomTypeId, option.value)}
-              type="button"
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      ),
+      selectAll: {
+        selected: compactDomain.dates.size > 0 && [...compactDomain.dates].every(date => selectedDateSet.has(date)),
+        disabled: operations.busy || loading || inventoryLoading || calendarPriceSaving || calendarInventorySaving,
+        onToggle: () => toggleCalendarRoom(row.roomTypeId),
+      },
       selectionSummary: (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">

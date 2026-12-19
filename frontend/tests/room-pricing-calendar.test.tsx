@@ -25,15 +25,16 @@ const days: RoomPricingCalendarRoom["days"] = [
 ];
 
 describe("shared RoomType pricing calendar presentation", () => {
-  it.each(["Available", "OnRequest", "Unavailable"] as const)("keeps editable zero inventory with %s status selectable, selected and subtly destructive", status => {
+  it.each((["inventory", "pricing"] as const).flatMap(valueKind => (["Available", "OnRequest", "Unavailable"] as const).map(status => ({ valueKind, status }))))("keeps editable zero capacity in $valueKind with $status status selectable, selected and subtly destructive", ({ valueKind, status }) => {
     const select = vi.fn(), edit = vi.fn();
-    render(<RoomPricingCalendar valueKind="inventory" startOffset={0} renderDayOverlay={() => <button type="button">رزرو روز</button>}
+    const priceLabel = valueKind === "inventory" ? "۰" : days[0].priceLabel;
+    render(<RoomPricingCalendar valueKind={valueKind} startOffset={0} renderDayOverlay={() => <button type="button">رزرو روز</button>}
       rooms={[{ id: 7, name: "اتاق تست", onDaySelect: select, onDayEdit: edit,
-        days: [{ ...days[0], availableUnits: 0, status, priceLabel: "۰", priceAccessibleLabel: "۰" }] }]} />);
-    const cell = screen.getByRole("button", { name: /اتاق تست،.*موجودی باقی‌مانده ۰/ });
+        days: [{ ...days[0], availableUnits: 0, status, priceLabel, priceAccessibleLabel: valueKind === "inventory" ? "۰" : days[0].priceAccessibleLabel }] }]} />);
+    const cell = screen.getByRole("button", { name: /^اتاق تست،/ });
     expect(cell.className).toContain("bg-[var(--theme-danger-soft)]");
     expect(cell.className).toContain("text-destructive");
-    expect(within(cell).getByText("۰").className).toContain("text-destructive");
+    expect(within(cell).getByText(priceLabel).className).toContain("text-destructive");
     expect(cell.className).toContain("ring-primary");
     expect(cell.className).toContain("hover:brightness-");
     expect((cell as HTMLButtonElement).disabled).toBe(false);
@@ -44,9 +45,9 @@ describe("shared RoomType pricing calendar presentation", () => {
     fireEvent.doubleClick(cell); expect(edit).toHaveBeenCalledExactlyOnceWith(days[0].date);
   });
 
-  it.each(["past", "disabled", "pricing", "read-only"])("does not apply editable-zero danger styling to %s dates", kind => {
+  it.each(["past", "disabled", "guest", "read-only"])("does not apply editable-zero danger styling to %s dates", kind => {
     const select = vi.fn();
-    render(<RoomPricingCalendar valueKind={kind === "pricing" ? "pricing" : "inventory"} startOffset={0}
+    render(<RoomPricingCalendar valueKind="pricing" audience={kind === "guest" ? "guest" : "operator"} startOffset={0}
       rooms={[{ id: 7, name: "اتاق تست", onDaySelect: kind === "read-only" ? undefined : select,
         days: [{ ...days[0], availableUnits: 0, isPast: kind === "past", isDisabled: kind === "disabled" }] }]} />);
     const cell = screen.getByRole(kind === "read-only" ? "group" : "button", { name: /اتاق تست،/ });
@@ -54,6 +55,21 @@ describe("shared RoomType pricing calendar presentation", () => {
     expect(cell.className).not.toContain("--theme-danger-soft");
     if (kind === "past" || kind === "disabled") expect((cell as HTMLButtonElement).disabled).toBe(true);
     if (kind === "past") expect(within(cell).getByText(days[0].priceLabel).className).toContain("text-muted-foreground");
+  });
+
+  it("reuses one compact select-all control with pressed, disabled and callback contracts", () => {
+    const onToggle = vi.fn(), onDaySelect = vi.fn();
+    const room = { id: 7, name: "اتاق تست", days, onDaySelect, selectAll: { selected: false, onToggle } };
+    const view = render(<RoomPricingCalendar rooms={[room]} startOffset={0} />);
+    const button = screen.getByRole("button", { name: "انتخاب همه" });
+    expect(button.className).toContain("!min-h-7");
+    expect(button.className).toContain("text-primary");
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(button); expect(onToggle).toHaveBeenCalledOnce(); expect(onDaySelect).not.toHaveBeenCalled();
+    view.rerender(<RoomPricingCalendar rooms={[{ ...room, selectAll: { selected: true, disabled: true, onToggle } }]} startOffset={0} />);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(button); expect(onToggle).toHaveBeenCalledOnce();
   });
 
   it("reuses the existing Light/Dark danger surface and foreground tokens", () => {

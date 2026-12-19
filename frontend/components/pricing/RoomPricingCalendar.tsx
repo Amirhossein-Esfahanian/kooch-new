@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useCalendarCellInteraction } from "@/lib/use-calendar-cell-interaction";
+import { KoochButton } from "@/components/KoochButton";
 
 const weekdays = ["شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه"] as const;
 
@@ -28,6 +29,7 @@ export interface RoomPricingCalendarRoom {
   name: string;
   days: RoomPricingCalendarDay[];
   headerActions?: ReactNode;
+  selectAll?: { selected: boolean; disabled?: boolean; onToggle: () => void };
   selectionSummary?: ReactNode;
   onDaySelect?: (date: string) => void;
   onDayEdit?: (date: string) => void;
@@ -66,6 +68,9 @@ export function RoomPricingCalendar({
             <div className="flex min-w-0 items-center justify-between gap-2">
               <h3 className="min-w-0 truncate text-sm font-bold text-foreground">{room.name}</h3>
               {room.headerActions}
+              {room.selectAll && <KoochButton size="sm" variant="ghost" disabled={room.selectAll.disabled}
+                className="!min-h-7 !px-1.5 !py-1 text-primary hover:text-primary hover:!bg-[var(--theme-primary-soft)] [@media(pointer:coarse)]:!min-h-11"
+                aria-pressed={room.selectAll.selected} onClick={room.selectAll.onToggle}>انتخاب همه</KoochButton>}
             </div>
             {room.selectionSummary}
           </div>}
@@ -89,11 +94,11 @@ export function RoomPricingCalendar({
               const overlay = !isGuest ? renderDayOverlay?.(room, day.date) : null;
               const isAvailable = day.status === "Available" && day.availableUnits > 0;
               const isOnRequest = day.status === "OnRequest" && day.availableUnits > 0;
-              const editableZeroInventory = !isGuest && valueKind === "inventory" && day.availableUnits === 0 &&
+              const editableZeroCapacity = !isGuest && day.availableUnits === 0 &&
                 !day.isPast && !day.isDisabled && Boolean(room.onDaySelect);
               const statusSurface = day.isPast
                 ? "bg-muted text-muted-foreground"
-                : editableZeroInventory
+                : editableZeroCapacity
                   ? "bg-[var(--theme-danger-soft)] text-destructive"
                   : isAvailable
                     ? "bg-[var(--theme-success-soft)] text-foreground"
@@ -136,7 +141,7 @@ export function RoomPricingCalendar({
                     )}
                   </div>
                   <div className="text-center">
-                    <div className={`min-w-0 break-words text-[11px] leading-tight tabular-nums ${day.isPast ? "font-medium text-muted-foreground" : editableZeroInventory ? "font-bold text-destructive" : "font-bold text-foreground"}`}>{day.priceLabel}</div>
+                    <div className={`min-w-0 break-words text-[11px] leading-tight tabular-nums ${day.isPast ? "font-medium text-muted-foreground" : editableZeroCapacity ? "font-bold text-destructive" : "font-bold text-foreground"}`}>{day.priceLabel}</div>
                   </div>
                   <div className={`text-left text-[9px] font-semibold leading-none tabular-nums text-muted-foreground ${overlay ? "pe-7" : ""}`}>
                     {day.availabilityLabel ?? <>{persianNumber(day.availableUnits)}{day.totalInventory == null ? null : `/${persianNumber(day.totalInventory)}`}</>}
