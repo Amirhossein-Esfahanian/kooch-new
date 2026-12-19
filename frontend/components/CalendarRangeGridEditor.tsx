@@ -192,6 +192,13 @@ function normalizeRange(range: RangeSelection): RangeSelection {
 
 export type CalendarSelectionEditorMode = "inventory" | "pricing";
 
+const selectionEditorTypography = {
+  title: "text-base font-bold leading-6",
+  summary: "text-xs font-medium leading-4",
+  label: "text-[13px] font-bold leading-5",
+  value: "text-sm font-bold leading-5",
+};
+
 export interface CalendarSelectionEditorProps {
   /** When true, render a denser/smaller selection-mode control suitable for compact headers. */
   compactSelectionModeControls?: boolean;
@@ -350,9 +357,7 @@ export function CalendarSelectionEditor({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3
-                    className={`font-bold text-foreground ${
-                      mode === "pricing" ? "text-base" : "text-lg"
-                    }`}
+                    className={`${selectionEditorTypography.title} text-foreground`}
                   >
                     {mode === "inventory" ? "ویرایش ظرفیت" : "ویرایش قیمت"}
                   </h3>
@@ -384,11 +389,7 @@ export function CalendarSelectionEditor({
                 </div>
 
                 <p
-                  className={`mt-1 text-muted-foreground ${
-                    mode === "pricing"
-                      ? "text-xs font-medium"
-                      : "text-sm font-semibold"
-                  }`}
+                  className={`mt-1 ${selectionEditorTypography.summary} text-muted-foreground`}
                 >
                   {selectionSummary}
                 </p>
@@ -412,7 +413,7 @@ export function CalendarSelectionEditor({
                 <div className="rounded-xl border border-border/70 bg-muted/50 p-3 lg:flex-1">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-[9rem] flex-1 text-sm font-bold text-foreground sm:flex-none">
-                      <label className="text-[13px]" htmlFor={priceInputId}>
+                      <label className={selectionEditorTypography.label} htmlFor={priceInputId}>
                         نرخ اتاق
                       </label>
                       <span className="relative mt-1 block">
@@ -423,7 +424,7 @@ export function CalendarSelectionEditor({
                               ? undefined
                               : `${priceInputId}-words`
                           }
-                          className={`w-full rounded-lg border border-border bg-background py-2 text-foreground outline-none transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+                          className={`w-full rounded-lg border border-border bg-background py-2 ${selectionEditorTypography.value} text-foreground outline-none transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
                             pricingCurrencyLabel ? "pl-16 pr-3" : "px-3"
                           }`}
                           inputMode="numeric"
@@ -459,10 +460,10 @@ export function CalendarSelectionEditor({
               ) : (
                 <div className="grid gap-3 rounded-xl border border-border/70 bg-muted/50 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
                   <label className="flex min-w-0 flex-col justify-center gap-2 text-sm font-bold text-foreground sm:self-stretch">
-                    {valueLabel}
+                    <span className={selectionEditorTypography.label}>{valueLabel}</span>
 
                     <input
-                      className="rounded-lg border border-border bg-background px-3 py-2 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                      className={`rounded-lg border border-border bg-background px-3 py-2 ${selectionEditorTypography.value} text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background`}
                       disabled={saving || (!remainingInventory && inventoryStatus === "Unavailable")}
                       min={minValue}
                       max={maxValue}

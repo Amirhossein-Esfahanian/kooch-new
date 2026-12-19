@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CalendarRangeGridEditor, CalendarSelectionEditor } from "@/components/CalendarRangeGridEditor";
 
@@ -18,6 +18,40 @@ beforeEach(() => {
 });
 
 describe("effective room/day selection summary", () => {
+  it.each(["inventory", "pricing"] as const)("preserves the pricing typography reference for all roles in the shared %s panel", mode => {
+    render(<CalendarSelectionEditor mode={mode} availableModes={["pricing", "inventory"]} onModeChange={vi.fn()}
+      selectedCount={33} selectedDayCount={30} selectedRoomLabels={["اتاق تست"]} selectionRangeCount={1} open
+      onOpenChange={vi.fn()} onCancel={vi.fn()} onSave={vi.fn()} priceValue={1000} inventoryValue={2}
+      valueLabel="ظرفیت قابل فروش" remainingInventory mixedInventoryValue mixedInventoryStatus mixedPricingValue
+      statusOptions={[{ value: "Available", label: "موجود" }]} />);
+    const title = screen.getByRole("heading", { name: mode === "pricing" ? "ویرایش قیمت" : "ویرایش ظرفیت" });
+    for (const token of ["text-base", "font-bold", "leading-6"]) expect(title.className).toContain(token);
+    const summaryText = screen.getByText(text(33));
+    for (const token of ["text-xs", "font-medium", "leading-4"]) expect(summaryText.className).toContain(token);
+    const label = screen.getByText(mode === "pricing" ? "نرخ اتاق" : "ظرفیت قابل فروش");
+    for (const token of ["text-[13px]", "font-bold", "leading-5"]) expect(label.className).toContain(token);
+    const input = screen.getByLabelText(mode === "pricing" ? "نرخ اتاق" : /^ظرفیت قابل فروش/);
+    for (const token of ["text-sm", "font-bold", "leading-5"]) expect(input.className).toContain(token);
+    for (const tab of within(screen.getByRole("group", { name: "نوع ویرایش" })).getAllByRole("button")) {
+      expect(tab.className).toContain("text-xs"); expect(tab.className).toContain("font-semibold");
+    }
+    for (const name of ["انصراف", "ذخیره"]) {
+      const action = screen.getByRole("button", { name });
+      expect(action.className).toContain("text-sm"); expect(action.className).toContain("font-semibold");
+      expect(action.className).toContain("px-4 py-2");
+    }
+    if (mode === "inventory") {
+      const status = screen.getByRole("button", { name: "موجود" });
+      expect(status.className).toContain("text-sm font-semibold");
+      for (const message of ["ظرفیت روزهای انتخاب‌شده متفاوت است", "وضعیت روزهای انتخاب‌شده متفاوت است"]) {
+        expect(screen.getByText(message).className).toContain("text-xs font-semibold");
+      }
+      expect(label.parentElement?.className).toContain("gap-2");
+    } else {
+      expect(screen.getByText(/چند سلول با قیمت‌های متفاوت/).className).toContain("text-xs font-semibold");
+      expect(screen.getByText(/هزار/).className).toContain("text-xs font-normal leading-5");
+    }
+  });
   it.each([
     ["one cell", 1, () => fireEvent.click(cell())],
     ["one row", 30, () => row(0)],

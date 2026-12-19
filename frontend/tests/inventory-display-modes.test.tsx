@@ -74,6 +74,30 @@ async function openCombined(host: "inventory" | "pricing") {
   return screen.getByRole("button", { name: host === "inventory" ? /اتاق تست،.*موجودی باقی‌مانده ۱$/ : /اتاق تست،.*نرخ ۳۰۰٬۰۰۰ تومان$/ });
 }
 
+it.each((["inventory", "pricing"] as const).flatMap(host => (["پیش‌فرض", "جدول", "تقویم"] as const).map(mode => ({ host, mode }))))(
+  "uses canonical editing typography in the $host $mode view", async ({ host, mode }) => {
+    if (host === "inventory") await openView(mode);
+    else {
+      render(<OwnerPricingGrid propertyId={10} />);
+      await screen.findByRole("button", { name: "اتاق تست" });
+      fireEvent.click(screen.getByRole("button", { name: `نمایش ${mode}` }));
+    }
+    const cell = () => mode === "تقویم"
+      ? screen.getByRole("button", { name: host === "inventory" ? /اتاق تست،.*موجودی باقی‌مانده ۱$/ : /اتاق تست،.*نرخ ۳۰۰٬۰۰۰ تومان$/ })
+      : mode === "جدول" && host === "inventory"
+        ? screen.getByRole("button", { name: `اتاق تست، ${today}، موجودی باقی‌مانده ۱` })
+        : [...document.querySelectorAll<HTMLButtonElement>("td > button")].find(button => button.firstElementChild?.textContent?.trim() === (host === "inventory" ? "۱" : "۳۰۰٬۰۰۰"))!;
+    await waitFor(() => expect(cell()).toBeTruthy());
+    fireEvent.doubleClick(cell());
+    expect(screen.getByRole("heading", { name: host === "inventory" ? "ویرایش ظرفیت" : "ویرایش قیمت" }).className).toContain("text-base font-bold leading-6");
+    const count = screen.getAllByText("۱ اتاق/روز انتخاب شده").find(element => !element.closest('[aria-hidden="true"]'))!;
+    expect(count.className).toContain("text-xs font-medium leading-4");
+    expect(screen.getByLabelText(host === "inventory" ? "موجودی باقی‌مانده" : "نرخ اتاق").className).toContain("text-sm font-bold leading-5");
+    expect(screen.getByRole("button", { name: "ذخیره" }).className).toContain("text-sm");
+    expect(mocks.api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+  },
+);
+
 it.each(["inventory", "pricing"] as const)("right-aligns currency/rules and uses the final shared calendar title on %s", async host => {
   await openCombined(host);
   expect(screen.getByText("تقویم نرخ و موجودی")).toBeTruthy();
