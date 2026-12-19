@@ -5,8 +5,12 @@ import { OwnerInventoryGrid } from "@/components/owner/OwnerInventoryGrid";
 import { OwnerPricingGrid } from "@/components/owner/OwnerPricingGrid";
 import { readCalendarOperationHistory, synchronizeCalendarHistoryUser } from "@/lib/calendar-operation-history";
 
-const mocks = vi.hoisted(() => ({ api: vi.fn(), preview: vi.fn(), pricingPreview: vi.fn() }));
-vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: true, loading: false, user: { userId: 7 }, propertyMemberships: [] }) }));
+const mocks = vi.hoisted(() => ({ api: vi.fn(), preview: vi.fn(), pricingPreview: vi.fn(),
+  pricing: true, inventory: true, memberPropertyId: 10, platformRole: "SuperAdmin", platformPermissions: ["ManagePricing", "ManageAvailability"] }));
+vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: true, loading: false, user: { userId: 7 },
+  platformRole: mocks.platformRole, platformPermissions: mocks.platformPermissions,
+  propertyMemberships: [{ propertyId: mocks.memberPropertyId, isActive: true, membershipStatus: "Active",
+    effectivePermissions: { Pricing: { edit: mocks.pricing }, Inventory: { edit: mocks.inventory } } }] }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/currency", async original => ({ ...await original<typeof import("@/lib/currency")>(), useSiteCurrencyLabel: () => "تومان" }));
@@ -23,22 +27,33 @@ const day = { availabilityId: 1, roomTypeId: 20, date: today, configuredCapacity
   remainingCapacity: 1, availableCount: 1, configuredStatus: "Available", status: "Available", isClosed: false };
 
 beforeEach(() => {
+  mocks.pricing = true; mocks.inventory = true; mocks.memberPropertyId = 10; mocks.platformRole = "SuperAdmin";
+  mocks.platformPermissions = ["ManagePricing", "ManageAvailability"];
   vi.clearAllMocks(); sessionStorage.clear(); localStorage.clear(); synchronizeCalendarHistoryUser(7);
   Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
   window.matchMedia = vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
   mocks.api.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/inventory/bulk-cells/preview")) return { propertyId: 10, items: [], conflicts: [], hasConflicts: false };
+    if (url.endsWith("/pricing/bulk-cells")) return [{ id: 1, roomTypeId: 20, date: today, basePrice: JSON.parse(String(init?.body)).basePrice, guestType: JSON.parse(String(init?.body)).guestType, pricingOperationId: operationId }];
     if (init?.method === "POST") return [{ ...day, remainingCapacity: 2, availableCount: 2, inventoryOperationId: operationId }];
+    if (url.includes("/pricing?")) return { propertyId: 10, guestType: "Iranian", roomTypes: [{ roomTypeId: 20, name: "اتاق تست", days: [{ id: 1, roomTypeId: 20, date: today, basePrice: 300000, guestType: "Iranian" }] }] };
+    if (url.endsWith("/pricing/history") || url.endsWith("/room-types")) return [];
+    if (url === "/site-settings/management") return {};
+    if (url === "/owner/properties/10") return { id: 10, hasSeparateForeignPricing: false, extraGuestPrice: 100, childPrice: 100 };
     return { propertyId: 10, roomTypes: [{ roomTypeId: 20, name: "اتاق تست", totalInventory: 4, inventoryMode: "TypeBasedInventory", days: [day] }] };
   });
   mocks.preview.mockResolvedValue({ propertyId: 10, operationId, canUndo: true, reviewHash: "A".repeat(64), conflicts: [],
     cells: [{ roomTypeId: 20, date: today, restoreRecordExists: true, configuredCapacity: 2, status: "Available", isClosed: false }] });
+  mocks.pricingPreview.mockResolvedValue({ propertyId: 10, operationId, canUndo: true, reviewHash: "A".repeat(64), conflicts: [],
+    cells: [{ roomTypeId: 20, date: today, guestType: "Iranian", restoreRecordExists: true, basePrice: 300000 }] });
 });
 
 async function openView(mode: "پیش‌فرض" | "جدول" | "تقویم") {
   render(<OwnerInventoryGrid propertyId={10} />);
   await screen.findByRole("button", { name: "اتاق تست" });
   fireEvent.click(screen.getByRole("button", { name: `نمایش ${mode}` }));
+  if (mode === "تقویم") await waitFor(() => expect((screen.getByRole("button", { name: /اتاق تست،.*موجودی باقی‌مانده ۱$/ }) as HTMLButtonElement).disabled).toBe(false));
+  if (mode === "تقویم" && mocks.pricing) await screen.findByText("۳۰۰");
 }
 function selectDay(mode: "جدول" | "تقویم") {
   fireEvent.click(screen.getByRole("button", { name: mode === "جدول"
@@ -49,6 +64,157 @@ function edit(value = "2") {
   fireEvent.change(screen.getByLabelText("موجودی باقی‌مانده"), { target: { value } });
   fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
 }
+
+async function openCombined(host: "inventory" | "pricing") {
+  if (host === "inventory") await openView("تقویم");
+  else {
+    render(<OwnerPricingGrid propertyId={10} initialRoomTypeId={20} />);
+    await waitFor(() => expect((screen.getByRole("button", { name: /اتاق تست،.*نرخ ۳۰۰٬۰۰۰ تومان$/ }) as HTMLButtonElement).disabled).toBe(false));
+  }
+  return screen.getByRole("button", { name: host === "inventory" ? /اتاق تست،.*موجودی باقی‌مانده ۱$/ : /اتاق تست،.*نرخ ۳۰۰٬۰۰۰ تومان$/ });
+}
+
+it.each(["inventory", "pricing"] as const)("reuses the combined editor with %s priority, host default and stable tab selection", async host => {
+  const cell = await openCombined(host);
+  expect(cell.querySelector(`[data-calendar-primary="${host}"]`)?.textContent).toBe(host === "inventory" ? "۱" : "۳۰۰");
+  fireEvent.doubleClick(cell);
+  const modes = screen.getByRole("group", { name: "نوع ویرایش" });
+  const own = within(modes).getByRole("button", { name: host === "inventory" ? "ظرفیت" : "قیمت" });
+  const other = within(modes).getByRole("button", { name: host === "inventory" ? "قیمت" : "ظرفیت" });
+  expect(own.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(other);
+  expect(other.getAttribute("aria-pressed")).toBe("true");
+  expect(cell.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(own);
+  expect(own.getAttribute("aria-pressed")).toBe("true");
+  expect(cell.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "انصراف" }));
+  expect(cell.getAttribute("aria-pressed")).toBe("true");
+  expect(mocks.api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+});
+
+it.each(["inventory", "pricing"] as const)("routes cross-editing on %s to one authorized save and the correct history scope", async host => {
+  const cell = await openCombined(host); fireEvent.doubleClick(cell);
+  const target = host === "inventory" ? "pricing" : "inventory";
+  fireEvent.click(within(screen.getByRole("group", { name: "نوع ویرایش" })).getByRole("button", { name: target === "pricing" ? "قیمت" : "ظرفیت" }));
+  fireEvent.change(screen.getByLabelText(target === "pricing" ? "نرخ اتاق" : "موجودی باقی‌مانده"), { target: { value: target === "pricing" ? "400000" : "2" } });
+  fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
+  const committed = () => mocks.api.mock.calls.filter(([url, init]) => init?.method === "POST" && !url.endsWith("/preview"));
+  await waitFor(() => expect(committed()).toHaveLength(1));
+  expect(committed()[0][0]).toBe(`/owner/properties/10/${target}/bulk-cells`);
+  expect(JSON.parse(committed()[0][1].body)).toMatchObject({ items: [{ roomTypeId: 20, date: today }],
+    ...(target === "pricing" ? { guestType: "Iranian", basePrice: 400000 } : { remainingCapacity: 2 }) });
+  const targetScope = target === "pricing" ? { ...historyScope, calendarType: "pricing" as const, guestType: "Iranian" as const } : historyScope;
+  await waitFor(() => expect(readCalendarOperationHistory(targetScope)).toHaveLength(1));
+  expect(readCalendarOperationHistory(target === "pricing" ? historyScope : { ...historyScope, calendarType: "pricing", guestType: "Iranian" })).toHaveLength(0);
+  await waitFor(() => expect(cell.getAttribute("aria-pressed")).toBe("false"));
+});
+
+it.each(["inventory", "pricing"] as const)("does not offer or load the other operation without its independent %s-host permission", async host => {
+  mocks.platformRole = "AdminAssistant";
+  mocks.pricing = host === "pricing"; mocks.inventory = host === "inventory";
+  const cell = await openCombined(host); fireEvent.doubleClick(cell);
+  expect(screen.queryByRole("group", { name: "نوع ویرایش" })).toBeNull();
+  expect(screen.getByLabelText(host === "pricing" ? "نرخ اتاق" : "موجودی باقی‌مانده")).toBeTruthy();
+  expect(screen.queryByLabelText(host === "pricing" ? "موجودی باقی‌مانده" : "نرخ اتاق")).toBeNull();
+  expect(mocks.api.mock.calls.some(([url]) => url.includes(host === "pricing" ? "/inventory?" : "/pricing?"))).toBe(false);
+});
+
+it("keeps cross-edit selection and values on a failed pricing save", async () => {
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation((url, init) => url.endsWith("/pricing/bulk-cells") ? Promise.reject(new Error("ذخیره آزمایشی ناموفق")) : original(url, init));
+  const cell = await openCombined("inventory"); fireEvent.doubleClick(cell);
+  fireEvent.click(within(screen.getByRole("group", { name: "نوع ویرایش" })).getByRole("button", { name: "قیمت" }));
+  fireEvent.change(screen.getByLabelText("نرخ اتاق"), { target: { value: "400000" } });
+  fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
+  await screen.findByText("ذخیره آزمایشی ناموفق");
+  expect(cell.getAttribute("aria-pressed")).toBe("true");
+  expect((screen.getByLabelText("نرخ اتاق") as HTMLInputElement).value).toContain("۴۰۰");
+  expect(readCalendarOperationHistory({ ...historyScope, calendarType: "pricing", guestType: "Iranian" })).toHaveLength(0);
+});
+
+it("keeps multi-room matrix coordinates through both calendar tabs and one cross-price save", async () => {
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation(async (url, init) => {
+    const result = await original(url, init);
+    if (url.includes("/inventory?")) return { ...result, roomTypes: [...result.roomTypes, { ...result.roomTypes[0], roomTypeId: 21, name: "اتاق دوم", days: [{ ...day, roomTypeId: 21 }] }] };
+    return result;
+  });
+  await openView("جدول"); selectDay("جدول");
+  fireEvent.click(screen.getByRole("button", { name: `اتاق دوم، ${today}، موجودی باقی‌مانده ۱` }));
+  fireEvent.click(screen.getByRole("button", { name: "نمایش تقویم" }));
+  await screen.findByText("۳۰۰");
+  const first = screen.getByRole("button", { name: /اتاق تست،.*موجودی باقی‌مانده ۱$/ });
+  const second = screen.getByRole("button", { name: /اتاق دوم،.*موجودی باقی‌مانده ۱$/ });
+  expect(first.getAttribute("aria-pressed")).toBe("true");
+  expect(second.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "بازکردن پنل ویرایش" }));
+  fireEvent.click(within(screen.getByRole("group", { name: "نوع ویرایش" })).getByRole("button", { name: "قیمت" }));
+  fireEvent.change(screen.getByLabelText("نرخ اتاق"), { target: { value: "400000" } });
+  fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
+  const priceWrites = () => mocks.api.mock.calls.filter(([url]) => url.endsWith("/pricing/bulk-cells"));
+  await waitFor(() => expect(priceWrites()).toHaveLength(1));
+  expect(JSON.parse(priceWrites()[0][1].body).items).toEqual([{ roomTypeId: 20, date: today }, { roomTypeId: 21, date: today }]);
+  expect(writes()).toHaveLength(0);
+  await waitFor(() => expect(first.getAttribute("aria-pressed")).toBe("false"));
+  expect(second.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("uses the existing foreign guest pricing and history scope from the inventory host", async () => {
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation(async (url, init) => {
+    const result = await original(url, init);
+    if (url === "/owner/properties/10") return { ...result, hasSeparateForeignPricing: true };
+    if (url.includes("guestType=Foreign")) return { ...result, guestType: "Foreign", roomTypes: result.roomTypes.map((room: { days: object[] }) => ({ ...room, days: room.days.map(date => ({ ...date, guestType: "Foreign" })) })) };
+    return result;
+  });
+  await openCombined("inventory");
+  fireEvent.click(screen.getByRole("button", { name: "خارجی" }));
+  await waitFor(() => expect(mocks.api.mock.calls.some(([url]) => url.includes("guestType=Foreign"))).toBe(true));
+  const cell = await screen.findByRole("button", { name: /اتاق تست،.*موجودی باقی‌مانده ۱$/ });
+  await waitFor(() => expect((cell as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.doubleClick(cell);
+  fireEvent.click(within(screen.getByRole("group", { name: "نوع ویرایش" })).getByRole("button", { name: "قیمت" }));
+  mocks.pricingPreview.mockResolvedValue({ propertyId: 10, operationId, canUndo: true, reviewHash: "A".repeat(64), conflicts: [], cells: [{ roomTypeId: 20, date: today, guestType: "Foreign" }] });
+  fireEvent.change(screen.getByLabelText("نرخ اتاق"), { target: { value: "400000" } });
+  fireEvent.click(screen.getByRole("button", { name: "ذخیره" }));
+  const scope = { ...historyScope, calendarType: "pricing" as const, guestType: "Foreign" as const };
+  await waitFor(() => expect(readCalendarOperationHistory(scope)).toHaveLength(1));
+  const write = mocks.api.mock.calls.find(([url]) => url.endsWith("/pricing/bulk-cells"))!;
+  expect(JSON.parse(write[1].body).guestType).toBe("Foreign");
+  expect(readCalendarOperationHistory({ ...scope, guestType: "Iranian" })).toHaveLength(0);
+});
+
+it("does not borrow cross-edit permissions from another property", async () => {
+  mocks.platformRole = "AdminAssistant"; mocks.memberPropertyId = 99;
+  render(<OwnerPricingGrid propertyId={10} initialRoomTypeId={20} />);
+  expect(screen.queryByRole("group", { name: "نوع ویرایش" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "ذخیره" })).toBeNull();
+  await waitFor(() => expect(mocks.api).toHaveBeenCalled());
+  expect(mocks.api.mock.calls.some(([url]) => url.includes("/pricing?") || url.includes("/inventory?"))).toBe(false);
+});
+
+it("keeps the existing AdminAssistant platform ceiling on both cross-edit permissions", async () => {
+  mocks.platformRole = "AdminAssistant"; mocks.platformPermissions = [];
+  render(<OwnerPricingGrid propertyId={10} initialRoomTypeId={20} />);
+  await waitFor(() => expect(mocks.api).toHaveBeenCalled());
+  expect(screen.queryByRole("button", { name: "ذخیره" })).toBeNull();
+  expect(mocks.api.mock.calls.some(([url]) => url.includes("/pricing?") || url.includes("/inventory?"))).toBe(false);
+});
+
+it("preserves the existing availableCount compatibility fallback without inventing zero capacity", async () => {
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation(async (url, init) => {
+    const result = await original(url, init);
+    if (url.includes("/inventory?")) return { ...result, roomTypes: result.roomTypes.map((room: { days: object[] }) => ({ ...room,
+      days: room.days.map(date => ({ ...date, remainingCapacity: undefined })) })) };
+    return result;
+  });
+  const cell = await openCombined("inventory");
+  expect(cell.querySelector('[data-calendar-primary="inventory"]')?.textContent).toBe("۱");
+  fireEvent.doubleClick(cell);
+  expect((screen.getByLabelText("موجودی باقی‌مانده") as HTMLInputElement).value).toBe("۱");
+});
 
 it.each(["پیش‌فرض", "جدول", "تقویم"] as const)("renders real %s view and hides dots without changing data or fetching", async mode => {
   await openView(mode);
@@ -143,14 +309,14 @@ it.each(["جدول", "تقویم"] as const)("edits remaining inventory through 
 it("keeps matrix selection when switching to the room calendar", async () => {
   await openView("جدول"); selectDay("جدول");
   fireEvent.click(screen.getByRole("button", { name: "نمایش تقویم" }));
-  expect(screen.getByRole("button", { name: /اتاق تست،.*موجودی باقی‌مانده ۱$/ }).getAttribute("aria-pressed")).toBe("true");
+  await waitFor(() => expect(screen.getByRole("button", { name: /اتاق تست،.*موجودی باقی‌مانده ۱$/ }).getAttribute("aria-pressed")).toBe("true"));
   expect(screen.getAllByText("۱ اتاق/روز انتخاب شده").length).toBeGreaterThan(0);
   expect(writes()).toHaveLength(0);
 });
 
 it.each(["جدول", "تقویم"] as const)("rejects inventory above the physical ceiling before preview in %s", async mode => {
   await openView(mode); selectDay(mode); edit("5");
-  await screen.findByText("ظرفیت انتخاب‌شده نمی‌تواند بیشتر از ۴ باشد.");
+  await screen.findByText(mode === "تقویم" ? "موجودی انتخاب‌شده نمی‌تواند بیشتر از ۴ باشد." : "ظرفیت انتخاب‌شده نمی‌تواند بیشتر از ۴ باشد.");
   expect(writes()).toHaveLength(0);
   expect(mocks.api.mock.calls.filter(([url]) => url.endsWith("/inventory/bulk-cells/preview"))).toHaveLength(0);
   expect(screen.getAllByText("۱ اتاق/روز انتخاب شده").length).toBeGreaterThan(0);

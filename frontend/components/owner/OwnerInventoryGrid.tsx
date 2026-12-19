@@ -32,6 +32,7 @@ import { InventoryAdjustmentReview, remainingInventoryRequest, requiresBulkCalen
 import { useInventoryReservations } from "./useInventoryReservations";
 import { useCalendarOperationHistory } from "./useCalendarOperationHistory";
 import { InventoryRecentChangesPanel } from "./InventoryRecentChangesPanel";
+import { OwnerPricingGrid } from "./OwnerPricingGrid";
 
 dayjs.extend(jalaliday);
 
@@ -130,6 +131,8 @@ export function OwnerInventoryGrid({
   const [loading, setLoading] = useState(false);
   const [showReservations, setShowReservations] = useState(true);
   const [viewMode, setViewMode] = useState<CalendarDisplayMode>("default");
+  const [calendarSelection, setCalendarSelection] = useState(new Set<string>());
+  useEffect(() => { setCalendarSelection(new Set()); }, [activeMonth, propertyId]);
   const [error, setError] = useState("");
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
   const [bulkConfirmPayload, setBulkConfirmPayload] =
@@ -202,9 +205,10 @@ export function OwnerInventoryGrid({
     hasLoadedInventory && hasRooms && !hasInventoryInSelectedRange;
 
   useEffect(() => {
+    if (viewMode === "calendar") return;
     loadMonth().catch((caught: Error) => setError(caught.message));
     return () => { inventoryRequest.current++; };
-  }, [activeMonth, propertyId]);
+  }, [activeMonth, propertyId, viewMode === "calendar"]);
 
   async function loadMonth(background = false) {
     const request = ++inventoryRequest.current;
@@ -350,6 +354,12 @@ export function OwnerInventoryGrid({
   const reservationVisibility = <KoochSwitch label="نمایش رزروها" checked={showReservations}
     onChange={event => setShowReservations(event.target.checked)} />;
 
+  if (viewMode === "calendar") return <OwnerPricingGrid key={propertyId} context={context} propertyId={propertyId}
+    inventoryCalendar={{ month: activeMonth, onMonthChange: setActiveMonth, onDisplayModeChange: setViewMode,
+      initialInventory: inventory?.propertyId === propertyId ? inventory : null,
+      selectedCells: calendarSelection, onSelectionChange: setCalendarSelection,
+      showReservations, onShowReservationsChange: setShowReservations }} />;
+
   return (
     <div className="w-full max-w-full min-w-0 overflow-hidden">
       <KoochCard
@@ -445,13 +455,14 @@ export function OwnerInventoryGrid({
             <div className="mt-3 w-full max-w-full min-w-0 overflow-hidden border-t border-border pt-2">
               {viewMode !== "default" ? <RoomPricingMatrixEditor
                 key={propertyId}
+                selectionState={{ value: calendarSelection, onChange: setCalendarSelection }}
                 toolbarEnd={reservationVisibility}
                 rows={rows} days={gridDays} getCellValue={getCellValue} onApplyRange={applyRange}
                 inventory={{ getValue: (id, date) => {
                   const day = getCellValue(id, date);
                   return { remainingCapacity: day.remainingCapacity ?? day.availableCount, status: day.status };
                 }, statusOptions }}
-                layout={viewMode === "calendar" ? "calendar" : "table"}
+                layout="table"
                 calendarStartOffset={(monthStart.day() + 1) % 7}
                 loading={loading} interactionDisabled={operations.busy || loading}
                 disabledDateResolver={date => dayjs(date).isBefore(dayjs().startOf("day"), "day")}

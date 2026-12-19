@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: false, propertyMemberships: [] }) }));
+vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: true, loading: false, platformRole: "SuperAdmin", propertyMemberships: [] }) }));
 
 const mocks = vi.hoisted(() => ({
   apiRequest: vi.fn(),

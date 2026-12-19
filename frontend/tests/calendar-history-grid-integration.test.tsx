@@ -12,7 +12,7 @@ vi.mock("@/components/pricing/PricingBulkEditDialog", () => ({ default: ({ open,
   <button onClick={() => onSubmit({ startDate: dayjs().format("YYYY-MM-DD"), endDate: dayjs().add(1, "day").format("YYYY-MM-DD"),
     weekdays: ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
     roomPrices: [{ roomId: 20, roomLabel: "اتاق تست", basePrice: 100 }, { roomId: 21, roomLabel: "اتاق دوم", basePrice: 200 }] })}>ثبت گروهی آزمایشی</button> : null }));
-vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: true, loading: false, user: { userId: 7 }, propertyMemberships: [] }) }));
+vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: true, loading: false, platformRole: "SuperAdmin", user: { userId: 7 }, propertyMemberships: [] }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { success: mocks.success, error: mocks.error } }));
 vi.mock("@/lib/currency", async original => ({ ...await original<typeof import("@/lib/currency")>(), useSiteCurrencyLabel: () => "تومان" }));

@@ -25,6 +25,20 @@ const days: RoomPricingCalendarRoom["days"] = [
 ];
 
 describe("shared RoomType pricing calendar presentation", () => {
+  it.each(["pricing", "inventory"] as const)("keeps both values and selects %s as the explicit visual priority", fieldPriority => {
+    render(<RoomPricingCalendar fieldPriority={fieldPriority} rooms={[{ id: 7, name: "اتاق تست", days: [days[0]] }]} startOffset={0} />);
+    const cell = screen.getByRole("group");
+    expect(cell.querySelector(`[data-calendar-primary="${fieldPriority}"]`)?.textContent).toBe(fieldPriority === "pricing" ? "۳٬۰۰۰" : "۲");
+    expect(cell.textContent).toContain("۳٬۰۰۰");
+    expect(cell.textContent).toContain("۲");
+  });
+
+  it("does not present inaccessible inventory as an authoritative zero", () => {
+    render(<RoomPricingCalendar rooms={[{ id: 7, name: "اتاق تست", onDaySelect: vi.fn(), days: [{ ...days[0], inventoryKnown: false, availableUnits: 0 }] }]} startOffset={0} />);
+    const cell = screen.getByRole("button", { name: /^اتاق تست،/ });
+    expect(cell.className).not.toContain("--theme-danger-soft");
+    expect(cell.textContent).toContain("—");
+  });
   it.each((["inventory", "pricing"] as const).flatMap(valueKind => (["Available", "OnRequest", "Unavailable"] as const).map(status => ({ valueKind, status }))))("keeps editable zero capacity in $valueKind with $status status selectable, selected and subtly destructive", ({ valueKind, status }) => {
     const select = vi.fn(), edit = vi.fn();
     const priceLabel = valueKind === "inventory" ? "۰" : days[0].priceLabel;

@@ -15,6 +15,7 @@ export interface RoomPricingCalendarDay {
   priceLabel: string;
   priceAccessibleLabel: string;
   availableUnits: number;
+  inventoryKnown?: boolean;
   availabilityLabel?: string;
   totalInventory?: number;
   status: RoomPricingCalendarStatus;
@@ -47,6 +48,7 @@ export function RoomPricingCalendar({
   audience = "operator",
   renderDayOverlay,
   valueKind = "pricing",
+  fieldPriority = "pricing",
 }: {
   rooms: RoomPricingCalendarRoom[];
   startOffset: number;
@@ -55,6 +57,8 @@ export function RoomPricingCalendar({
   audience?: "operator" | "guest";
   renderDayOverlay?: (room: RoomPricingCalendarRoom, date: string) => ReactNode;
   valueKind?: "pricing" | "inventory";
+  /** Visual priority only; price and remaining inventory retain their own values. */
+  fieldPriority?: "pricing" | "inventory";
 }) {
   const isGuest = audience === "guest";
   const cellInteraction = useCalendarCellInteraction();
@@ -94,7 +98,7 @@ export function RoomPricingCalendar({
               const overlay = !isGuest ? renderDayOverlay?.(room, day.date) : null;
               const isAvailable = day.status === "Available" && day.availableUnits > 0;
               const isOnRequest = day.status === "OnRequest" && day.availableUnits > 0;
-              const editableZeroCapacity = !isGuest && day.availableUnits === 0 &&
+              const editableZeroCapacity = !isGuest && day.inventoryKnown !== false && day.availableUnits === 0 &&
                 !day.isPast && !day.isDisabled && Boolean(room.onDaySelect);
               const statusSurface = day.isPast
                 ? "bg-muted text-muted-foreground"
@@ -114,8 +118,10 @@ export function RoomPricingCalendar({
               const availabilityLabel = day.totalInventory == null
                 ? persianNumber(day.availableUnits)
                 : `${persianNumber(day.availableUnits)} از ${persianNumber(day.totalInventory)}`;
+              const capacityLabel = day.inventoryKnown === false ? "—" : persianNumber(day.availableUnits);
               const statusDescription = isGuest
                 ? day.availabilityLabel ? `، ${day.availabilityLabel}` : ""
+                : day.inventoryKnown === false ? "، ظرفیت در دسترس نیست"
                 : `، ${day.availabilityLabel ?? `${bookingLabel}، ${availabilityLabel}`}`;
               const label = `${room.name}، ${day.dateLabel}${statusDescription}، ${valueKind === "inventory" ? "موجودی باقی‌مانده" : "نرخ"} ${day.priceAccessibleLabel}`;
               const content = isGuest ? (
@@ -141,10 +147,10 @@ export function RoomPricingCalendar({
                     )}
                   </div>
                   <div className="text-center">
-                    <div className={`min-w-0 break-words text-[11px] leading-tight tabular-nums ${day.isPast ? "font-medium text-muted-foreground" : editableZeroCapacity ? "font-bold text-destructive" : "font-bold text-foreground"}`}>{day.priceLabel}</div>
+                    <div data-calendar-primary={fieldPriority} className={`min-w-0 break-words text-[11px] leading-tight tabular-nums ${day.isPast ? "font-medium text-muted-foreground" : editableZeroCapacity ? "font-bold text-destructive" : "font-bold text-foreground"}`}>{fieldPriority === "inventory" ? capacityLabel : day.priceLabel}</div>
                   </div>
                   <div className={`text-left text-[9px] font-semibold leading-none tabular-nums text-muted-foreground ${overlay ? "pe-7" : ""}`}>
-                    {day.availabilityLabel ?? <>{persianNumber(day.availableUnits)}{day.totalInventory == null ? null : `/${persianNumber(day.totalInventory)}`}</>}
+                    {fieldPriority === "inventory" ? day.priceLabel : day.inventoryKnown === false ? "—" : day.availabilityLabel ?? <>{persianNumber(day.availableUnits)}{day.totalInventory == null ? null : `/${persianNumber(day.totalInventory)}`}</>}
                   </div>
                 </>
               );

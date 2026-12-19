@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from "react";
 import { toast } from "sonner";
 import { calendarSelectionDomain, pruneCalendarKeys } from "@/lib/calendar-selection";
 import { useCalendarCellInteraction } from "@/lib/use-calendar-cell-interaction";
@@ -81,6 +81,8 @@ export interface RoomPricingMatrixEditorProps<
   calendarStartOffset?: number;
   interactionDisabled?: boolean;
   toolbarEnd?: ReactNode;
+  /** Optional shared selection when the host reuses another calendar presentation. */
+  selectionState?: { value: Set<string>; onChange: Dispatch<SetStateAction<Set<string>>> };
 }
 
 export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
@@ -108,8 +110,11 @@ export function RoomPricingMatrixEditor<RowType extends PricingMatrixRoom>({
   calendarStartOffset = 0,
   interactionDisabled = false,
   toolbarEnd,
+  selectionState,
 }: RoomPricingMatrixEditorProps<RowType>) {
-  const [storedSelection, setSelection] = useState(() => new Set<string>());
+  const [localSelection, setLocalSelection] = useState(() => new Set<string>());
+  const storedSelection = selectionState?.value ?? localSelection;
+  const setSelection = selectionState?.onChange ?? setLocalSelection;
   const cellInteraction = useCalendarCellInteraction();
   const [editorValue, setEditorValue] = useState<number | "">("");
   const [confirmOpen, setConfirmOpen] = useState(false);

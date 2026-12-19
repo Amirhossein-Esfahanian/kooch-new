@@ -6,7 +6,7 @@ import { calendarSelectionDomain } from "@/lib/calendar-selection";
 import jalaliday from "jalaliday/dayjs";
 import "dayjs/locale/fa";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { toast } from "sonner";
 import {
   apiRequest,
@@ -29,7 +29,9 @@ import {
   CalendarSelectionEditor,
 } from "@/components/CalendarRangeGridEditor";
 import RoomPricingMatrixEditor from "@/components/pricing/RoomPricingMatrixEditor";
-import { CalendarDisplayModeSelector } from "@/components/CalendarDisplayModeSelector";
+import { CalendarDisplayModeSelector, type CalendarDisplayMode } from "@/components/CalendarDisplayModeSelector";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
+import { InventoryRecentChangesPanel } from "./InventoryRecentChangesPanel";
 import { KoochSwitch } from "@/components/KoochSwitch";
 import { RoomPricingCalendar, type RoomPricingCalendarRoom } from "@/components/pricing/RoomPricingCalendar";
 import PricingBulkEditDialog, {
@@ -286,16 +288,40 @@ export function OwnerPricingGrid({
   context = "owner",
   propertyId,
   initialRoomTypeId,
+  inventoryCalendar,
 }: {
   context?: "admin" | "owner";
   propertyId: number;
   initialRoomTypeId?: number;
+  /** Reuse the combined calendar/editor on the inventory page; other views stay with their host. */
+  inventoryCalendar?: {
+    month: string;
+    initialInventory: PropertyInventoryResponse | null;
+    onMonthChange: (month: string) => void;
+    onDisplayModeChange: (mode: CalendarDisplayMode) => void;
+    selectedCells: Set<string>;
+    onSelectionChange: (cells: Set<string>) => void;
+    showReservations: boolean;
+    onShowReservationsChange: (show: boolean) => void;
+  };
 }) {
   const router = useRouter();
+  const session = useAuthSession();
+  const member = session.propertyMemberships?.find(item => item.propertyId === propertyId && item.isActive && item.membershipStatus === "Active");
+  const canEdit = (group: "Pricing" | "Inventory", platformPermission: "ManagePricing" | "ManageAvailability") =>
+    session.authenticated && !session.loading && (session.platformRole === "SuperAdmin" ||
+      (member?.effectivePermissions?.[group]?.edit === true &&
+        (session.platformRole !== "AdminAssistant" || session.platformPermissions.includes(platformPermission))));
+  const canEditPricing = canEdit("Pricing", "ManagePricing");
+  const canEditInventory = canEdit("Inventory", "ManageAvailability");
+  const defaultCalendarMode = inventoryCalendar && canEditInventory ? "inventory" : canEditPricing ? "pricing" : "inventory";
+  const availableCalendarModes = (["pricing", "inventory"] as const).filter(mode => mode === "pricing" ? canEditPricing : canEditInventory);
   const adjustment = useInventoryAdjustmentReview(propertyId);
-  const [activeMonth, setActiveMonth] = useState(() =>
+  const [localMonth, setLocalMonth] = useState(() =>
     dayjs().calendar("jalali").format("YYYY-MM"),
   );
+  const activeMonth = inventoryCalendar?.month ?? localMonth;
+  const setActiveMonth = inventoryCalendar?.onMonthChange ?? setLocalMonth;
   const [activeGuestType, setActiveGuestType] =
     useState<PricingGuestType>(readStoredGuestType);
   const [property, setProperty] = useState<PropertyResponse | null>(null);
@@ -307,7 +333,7 @@ export function OwnerPricingGrid({
     : "Iranian";
   const [pricing, setPricing] = useState<PropertyPricingResponse | null>(null);
   const [inventory, setInventory] = useState<PropertyInventoryResponse | null>(
-    null,
+    inventoryCalendar?.initialInventory ?? null,
   );
   const [priceBounds, setPriceBounds] = useState({
     minimum: 0,
@@ -315,7 +341,9 @@ export function OwnerPricingGrid({
   });
   const currencyLabel = useSiteCurrencyLabel();
   const [loading, setLoading] = useState(false);
-  const [showReservations, setShowReservations] = useState(true);
+  const [localShowReservations, setLocalShowReservations] = useState(true);
+  const showReservations = inventoryCalendar?.showReservations ?? localShowReservations;
+  const setShowReservations = inventoryCalendar?.onShowReservationsChange ?? setLocalShowReservations;
   const reservationVisibility = <KoochSwitch label="نمایش رزروها" checked={showReservations}
     onChange={event => setShowReservations(event.target.checked)} />;
   const pricingRequest = useRef(0);
@@ -360,16 +388,36 @@ export function OwnerPricingGrid({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [usePricingMatrix, setUsePricingMatrix] = useState(false);
-  const [usePricingCalendar, setUsePricingCalendar] = useState(initialRoomTypeId != null);
-  const [calendarSelections, setCalendarSelections] = useState<
+  const [usePricingCalendar, setUsePricingCalendar] = useState(Boolean(inventoryCalendar) || initialRoomTypeId != null);
+  const [calendarSelections, setLocalCalendarSelections] = useState<
     Record<number, CompactCalendarSelection>
-  >({});
+  >(() => {
+    const selections: Record<number, CompactCalendarSelection> = {};
+    inventoryCalendar?.selectedCells.forEach(key => {
+      const [room, date] = key.split("|");
+      (selections[Number(room)] ??= { mode: "single", anchorDate: null, dates: [] }).dates.push(date);
+    });
+    return selections;
+  });
+  function setCalendarSelections(update: SetStateAction<Record<number, CompactCalendarSelection>>) {
+    const next = typeof update === "function" ? update(calendarSelections) : update;
+    setLocalCalendarSelections(next);
+    inventoryCalendar?.onSelectionChange(new Set(Object.entries(next).flatMap(([room, selection]) => selection.dates.map(date => `${room}|${date}`))));
+  }
   const [calendarActiveRoomId, setCalendarActiveRoomId] = useState<
     number | null
-  >(null);
+  >(() => Object.keys(calendarSelections).length ? Number(Object.keys(calendarSelections)[0]) : null);
   const [calendarEditMode, setCalendarEditMode] = useState<
     "pricing" | "inventory"
-  >("pricing");
+  >(defaultCalendarMode);
+  const permissionsReady = useRef(!session.loading);
+  useEffect(() => {
+    if ((!session.loading && !permissionsReady.current) || !(calendarEditMode === "pricing" ? canEditPricing : canEditInventory)) {
+      setCalendarEditMode(defaultCalendarMode);
+      setCalendarEditorOpen(false);
+    }
+    permissionsReady.current = !session.loading;
+  }, [canEditPricing, canEditInventory, defaultCalendarMode, calendarEditMode, session.loading]);
   const [calendarEditorOpen, setCalendarEditorOpen] = useState(false);
   const [calendarPriceValue, setCalendarPriceValue] = useState<number>(
     Number.NaN,
@@ -425,13 +473,14 @@ export function OwnerPricingGrid({
   );
   const rows = useMemo<PricingRow[]>(
     () =>
-      pricing?.roomTypes.map((roomType) => ({
+      (inventoryCalendar ? inventory?.roomTypes.map(room => ({ ...room,
+        days: pricing?.roomTypes.find(priceRoom => priceRoom.roomTypeId === room.roomTypeId)?.days ?? [] })) : pricing?.roomTypes)?.map((roomType) => ({
         id: roomType.roomTypeId,
         roomTypeId: roomType.roomTypeId,
         label: roomType.name,
         days: roomType.days,
       })) ?? [],
-    [pricing],
+    [pricing, inventory, Boolean(inventoryCalendar)],
   );
   const today = dayjs().format("YYYY-MM-DD");
   const compactDomain = useMemo(() => calendarSelectionDomain(rows, gridDays, date => date < today), [rows, gridDays, today]);
@@ -454,11 +503,11 @@ export function OwnerPricingGrid({
   useEffect(() => {
     if (validCalendarSelections !== calendarSelections) setCalendarSelections(validCalendarSelections);
     if (calendarActiveRoomId != null && !validCalendarSelections[calendarActiveRoomId]) {
-      setCalendarActiveRoomId(null);
+      setCalendarActiveRoomId(inventoryCalendar && Object.keys(validCalendarSelections).length ? Number(Object.keys(validCalendarSelections)[0]) : null);
       setCalendarEditorOpen(false);
     }
   }, [validCalendarSelections, calendarSelections, calendarActiveRoomId]);
-  const compactScope = `${propertyId}|${activeMonth}|${JSON.stringify(validCalendarSelections)}`;
+  const compactScope = `${propertyId}|${activeMonth}|${pricingGuestType}|${JSON.stringify(validCalendarSelections)}`;
   const latestCompactScope = useRef(compactScope);
   latestCompactScope.current = compactScope;
   const inventoryRoomById = useMemo(
@@ -506,7 +555,7 @@ export function OwnerPricingGrid({
     context === "admin"
       ? `/admin/properties/${propertyId}/rooms`
       : `/owner/properties/${propertyId}/rooms`;
-  const hasLoadedPricing = pricing !== null;
+  const hasLoadedPricing = inventoryCalendar ? inventory !== null : pricing !== null;
   const hasRooms = rows.length > 0;
   const hasPriceInSelectedRange = rows.some((row) =>
     row.days.some((day) => day.id != null && Number(day.basePrice) > 0),
@@ -516,17 +565,22 @@ export function OwnerPricingGrid({
     hasLoadedPricing && hasRooms && !hasPriceInSelectedRange;
 
   useEffect(() => {
-    if (!property) return;
+    if (!property || !canEditPricing) return;
     loadMonth().catch((caught: Error) => setError(caught.message));
     return () => { pricingRequest.current++; };
-  }, [activeMonth, pricingGuestType, property, propertyId]);
+  }, [activeMonth, pricingGuestType, property, propertyId, canEditPricing]);
   useEffect(() => {
+    if (!canEditInventory) return;
     loadInventoryMonth().catch((caught: Error) =>
       setInventoryError(caught.message),
     );
     return () => { inventoryRequest.current++; };
-  }, [activeMonth, propertyId]);
+  }, [activeMonth, propertyId, canEditInventory]);
+  const selectionMonth = useRef(`${propertyId}:${activeMonth}`);
   useEffect(() => {
+    const scope = `${propertyId}:${activeMonth}`;
+    if (selectionMonth.current === scope) return;
+    selectionMonth.current = scope;
     setCalendarSelections({});
     setCalendarActiveRoomId(null);
     setCalendarEditorOpen(false);
@@ -558,6 +612,7 @@ export function OwnerPricingGrid({
   }, [propertyId]);
   useEffect(() => {
     let active = true;
+    if (!canEditPricing) return;
     apiRequest<RoomDailyPriceHistoryResponse[]>(
       `/owner/properties/${propertyId}/pricing/history`,
     )
@@ -570,7 +625,7 @@ export function OwnerPricingGrid({
     return () => {
       active = false;
     };
-  }, [propertyId]);
+  }, [propertyId, canEditPricing]);
   useEffect(() => {
     apiRequest<Record<string, string>>("/site-settings/management")
       .then((settings: Record<string, string>) => {
@@ -584,6 +639,7 @@ export function OwnerPricingGrid({
       .catch(() => undefined);
   }, []);
   async function loadMonth() {
+    if (!canEditPricing) return;
     const request = ++pricingRequest.current;
     setLoading(true);
     setError("");
@@ -602,6 +658,7 @@ export function OwnerPricingGrid({
   }
 
   async function loadInventoryMonth(background = false) {
+    if (!canEditInventory) return;
     const request = ++inventoryRequest.current;
     if (!background) setInventoryLoading(true);
     setInventoryError("");
@@ -638,7 +695,7 @@ export function OwnerPricingGrid({
   function getCalendarSelection(roomTypeId: number) {
     return (
       validCalendarSelections[roomTypeId] ?? {
-        mode: "range" as CompactSelectionMode,
+        mode: (inventoryCalendar ? "single" : "range") as CompactSelectionMode,
         anchorDate: null,
         dates: [],
       }
@@ -656,10 +713,11 @@ export function OwnerPricingGrid({
       return;
     }
     setCalendarActiveRoomId(roomTypeId);
-    setCalendarEditMode("pricing");
+    setCalendarEditMode(defaultCalendarMode);
     setCalendarEditorOpen(false);
     setCalendarEditorError("");
     setCalendarSelections({
+      ...(inventoryCalendar ? calendarSelections : {}),
       [roomTypeId]: {
         mode: selection.mode,
         anchorDate: null,
@@ -672,7 +730,7 @@ export function OwnerPricingGrid({
     if (dayjs(date).isBefore(dayjs().startOf("day"), "day")) return;
 
     setCalendarActiveRoomId(roomTypeId);
-    setCalendarEditMode("pricing");
+    setCalendarEditMode(defaultCalendarMode);
     setCalendarEditorOpen(false);
     setCalendarEditorError("");
 
@@ -680,7 +738,7 @@ export function OwnerPricingGrid({
       const selection =
         current[roomTypeId] ??
         ({
-          mode: "range",
+          mode: inventoryCalendar ? "single" : "range",
           anchorDate: null,
           dates: [],
         } satisfies CompactCalendarSelection);
@@ -710,9 +768,10 @@ export function OwnerPricingGrid({
         };
       }
 
-      return nextSelection.dates.length > 0
-        ? { [roomTypeId]: nextSelection }
-        : {};
+      const next = inventoryCalendar ? { ...current } : {};
+      if (nextSelection.dates.length) next[roomTypeId] = nextSelection;
+      else delete next[roomTypeId];
+      return next;
     });
   }
 
@@ -733,24 +792,28 @@ export function OwnerPricingGrid({
     roomTypeId: number,
     selection: CompactCalendarSelection,
   ): CalendarRangeApplyPayload | null {
-    if (selection.dates.length === 0) return null;
-    const dates = [...selection.dates].sort();
+    const items = inventoryCalendar
+      ? Object.entries(validCalendarSelections).flatMap(([room, selected]) => selected.dates.map(date => ({ rowId: Number(room), date })))
+      : selection.dates.map(date => ({ rowId: roomTypeId, date }));
+    if (!items.length) return null;
+    const dates = items.map(item => item.date).sort();
     return {
       rowId: roomTypeId,
       startDate: dates[0],
       endDate: dates[dates.length - 1],
       value: 0,
-      items: dates.map((date) => ({ rowId: roomTypeId, date })),
-      selectionRangeCount:
+      items,
+      selectionRangeCount: inventoryCalendar ? items.length :
         selection.mode === "single" ? selection.dates.length : 1,
     };
   }
 
-  function prepareCalendarPriceEditor(roomTypeId: number, dates = getCalendarSelection(roomTypeId).dates) {
-    if (dates.length === 0) return;
+  function prepareCalendarPriceEditor(roomTypeId: number, dates?: string[]) {
+    const cells = dates ? dates.map(date => ({ rowId: roomTypeId, date })) : selectionPayload(roomTypeId, getCalendarSelection(roomTypeId))?.items ?? [];
+    if (!cells.length) return;
 
-    const values = dates.map(
-      (date) => getCellValue(roomTypeId, date).basePrice,
+    const values = cells.map(
+      (cell) => getCellValue(cell.rowId, cell.date).basePrice,
     );
     const first = values[0] ?? 0;
     const mixed = values.some((value) => value !== first);
@@ -767,20 +830,20 @@ export function OwnerPricingGrid({
       !compactDomain.roomIds.has(String(roomTypeId)) || !compactDomain.dates.has(date)) return;
     const mode = getCalendarSelection(roomTypeId).mode;
     setCalendarSelections({ [roomTypeId]: { mode, anchorDate: null, dates: [date] } });
-    prepareCalendarPriceEditor(roomTypeId, [date]);
+    if (defaultCalendarMode === "inventory") prepareCalendarInventoryEditor(roomTypeId, [date]);
+    else prepareCalendarPriceEditor(roomTypeId, [date]);
     setCalendarEditorOpen(true);
   }
 
-  function prepareCalendarInventoryEditor(roomTypeId: number) {
-    const selection = getCalendarSelection(roomTypeId);
-    if (selection.dates.length === 0) return;
+  function prepareCalendarInventoryEditor(roomTypeId: number, dates?: string[]) {
+    const cells = dates ? dates.map(date => ({ rowId: roomTypeId, date })) : selectionPayload(roomTypeId, getCalendarSelection(roomTypeId))?.items ?? [];
+    if (!cells.length) return;
 
-    const inventoryRoom = inventoryRoomById.get(roomTypeId);
-    const values = selection.dates.map((date) => {
-      const day = inventoryRoom?.days.find((item) => item.date === date);
+    const values = cells.map((cell) => {
+      const day = inventoryRoomById.get(Number(cell.rowId))?.days.find((item) => item.date === cell.date);
       return {
         availabilityId: day?.availabilityId ?? null,
-        availableCount: day?.remainingCapacity ?? 0,
+        availableCount: day?.remainingCapacity ?? day?.availableCount ?? 0,
         status: day?.configuredStatus === "OnRequest" ? "OnRequest" as const : "Available" as const,
       };
     });
@@ -816,7 +879,8 @@ export function OwnerPricingGrid({
   }
 
   function changeCompactCalendarEditMode(nextMode: "pricing" | "inventory") {
-    if (operations.busy) return;
+    if (operations.busy || !availableCalendarModes.includes(nextMode)) return;
+    if (nextMode === "pricing" ? !pricing || loading : !inventory || inventoryLoading) return;
     if (calendarActiveRoomId == null || nextMode === calendarEditMode) return;
 
     if (nextMode === "pricing") {
@@ -829,6 +893,7 @@ export function OwnerPricingGrid({
   }
 
   async function saveCalendarPrice() {
+    if (!canEditPricing) return;
     if (calendarActiveRoomId == null) return;
     const selection = getCalendarSelection(calendarActiveRoomId);
     const payload = selectionPayload(calendarActiveRoomId, selection);
@@ -864,7 +929,10 @@ export function OwnerPricingGrid({
       if (latestCompactScope.current !== compactScope) return;
       if (await applyPrices(pricePayload) === false) return;
       toast.success("قیمت روزهای انتخاب‌شده ذخیره شد.");
-      if (latestCompactScope.current === compactScope) clearCalendarSelection(calendarActiveRoomId);
+      if (latestCompactScope.current === compactScope) {
+        if (inventoryCalendar) { setCalendarSelections({}); setCalendarEditorOpen(false); }
+        else clearCalendarSelection(calendarActiveRoomId);
+      }
     } catch (caught) {
       setCalendarEditorError(
         caught instanceof Error ? caught.message : "ذخیره قیمت انجام نشد.",
@@ -907,6 +975,7 @@ export function OwnerPricingGrid({
   }
 
   async function saveCalendarInventory() {
+    if (!canEditInventory) return;
     if (operations.busy) return;
     if (calendarInventorySaveLock.current) return;
     if (calendarActiveRoomId == null) return;
@@ -978,7 +1047,10 @@ export function OwnerPricingGrid({
       );
 
       toast.success("موجودی روزهای انتخاب‌شده ذخیره شد.");
-      if (latestCompactScope.current === compactScope) clearCalendarSelection(calendarActiveRoomId);
+      if (latestCompactScope.current === compactScope) {
+        if (inventoryCalendar) { setCalendarSelections({}); setCalendarEditorOpen(false); }
+        else clearCalendarSelection(calendarActiveRoomId);
+      }
     } catch (caught) {
       if (!write.isCurrent()) return;
       setCalendarEditorError(
@@ -992,6 +1064,7 @@ export function OwnerPricingGrid({
   }
 
   async function applyPrices(payload: CalendarRangeApplyPayload) {
+    if (!canEditPricing) return false;
     const write = operations.startWrite();
     if (!write) return false;
     try {
@@ -1385,6 +1458,8 @@ export function OwnerPricingGrid({
   function changeGuestType(nextGuestType: PricingGuestType) {
     if (!hasSeparateForeignPricing || nextGuestType === activeGuestType) return;
     setActiveGuestType(nextGuestType);
+    setCalendarEditorOpen(false);
+    setCalendarPriceValue(Number.NaN);
     setPricing(null);
     setHistory([]);
     setHistoryOpen(false);
@@ -1404,11 +1479,11 @@ export function OwnerPricingGrid({
     return {
       id: row.roomTypeId,
       name: row.label,
-      onDaySelect: (date) => toggleCalendarDate(row.roomTypeId, date),
-      onDayEdit: (date) => editCalendarCell(row.roomTypeId, date),
+      onDaySelect: availableCalendarModes.length ? (date) => toggleCalendarDate(row.roomTypeId, date) : undefined,
+      onDayEdit: availableCalendarModes.length ? (date) => editCalendarCell(row.roomTypeId, date) : undefined,
       selectAll: {
         selected: compactDomain.dates.size > 0 && [...compactDomain.dates].every(date => selectedDateSet.has(date)),
-        disabled: operations.busy || loading || inventoryLoading || calendarPriceSaving || calendarInventorySaving,
+        disabled: !availableCalendarModes.length || operations.busy || loading || inventoryLoading || calendarPriceSaving || calendarInventorySaving,
         onToggle: () => toggleCalendarRoom(row.roomTypeId),
       },
       selectionSummary: (
@@ -1443,9 +1518,10 @@ export function OwnerPricingGrid({
           date: iso,
           dayLabel: formatPlainNumber(Number(date.calendar("jalali").format("D"))),
           dateLabel: formatIsoDate(iso),
-          priceLabel: priceDay.basePrice > 0 ? formatCalendarPrice(priceDay.basePrice) : "—",
-          priceAccessibleLabel: formatPriceWithCurrency(priceDay.basePrice, currencyLabel),
-          availableUnits: inventoryDay?.availableCount ?? 0,
+          priceLabel: canEditPricing && priceDay.basePrice > 0 ? formatCalendarPrice(priceDay.basePrice) : "—",
+          priceAccessibleLabel: inventoryCalendar ? formatPlainNumber(inventoryDay?.remainingCapacity ?? inventoryDay?.availableCount ?? 0) : formatPriceWithCurrency(priceDay.basePrice, currencyLabel),
+          availableUnits: (inventoryCalendar ? inventoryDay?.remainingCapacity ?? inventoryDay?.availableCount : inventoryDay?.availableCount) ?? 0,
+          inventoryKnown: canEditInventory && inventory !== null,
           totalInventory,
           status: inventoryDay?.status ?? "Unavailable",
           isPast: dayjs(iso).isBefore(dayjs().startOf("day"), "day"),
@@ -1469,13 +1545,14 @@ export function OwnerPricingGrid({
           className="flex min-w-0 flex-wrap items-center gap-2 lg:col-start-3 lg:row-start-1 lg:flex-nowrap lg:justify-self-end"
           dir="rtl"
         >
-          <CalendarDisplayModeSelector label="نوع نمایش قیمت" value={viewMode} disabled={operations.busy}
+          <CalendarDisplayModeSelector label={inventoryCalendar ? "نوع نمایش موجودی" : "نوع نمایش قیمت"} value={viewMode} disabled={operations.busy}
             onChange={mode => {
+              if (inventoryCalendar) { inventoryCalendar.onDisplayModeChange(mode); return; }
               setUsePricingMatrix(mode === "table");
               setUsePricingCalendar(mode === "calendar");
               setCalendarEditorOpen(false);
             }} />
-          <CalendarRecentChanges history={operations} context={usePricingCalendar && calendarEditMode === "inventory" ? { propertyId, calendarType: "inventory" } : { propertyId, calendarType: "pricing", guestType: pricingGuestType }} />
+          {!inventoryCalendar && <CalendarRecentChanges history={operations} context={usePricingCalendar && calendarEditMode === "inventory" ? { propertyId, calendarType: "inventory" } : { propertyId, calendarType: "pricing", guestType: pricingGuestType }} />}
         </div>
 
         <div
@@ -1517,7 +1594,10 @@ export function OwnerPricingGrid({
           className="flex flex-wrap items-center gap-2 lg:col-start-1 lg:row-start-1 lg:justify-self-start"
           dir="rtl"
         >
-          <KoochButton
+          {inventoryCalendar ? calendarEditMode === "inventory"
+            ? <InventoryRecentChangesPanel history={operations} propertyId={propertyId} />
+            : <CalendarRecentChanges history={operations} context={{ propertyId, calendarType: "pricing", guestType: pricingGuestType }} />
+          : <><KoochButton
             className="w-full sm:w-auto"
             disabled={!hasRooms || operations.busy}
             onClick={() => setBulkEditOpen(true)}
@@ -1537,9 +1617,10 @@ export function OwnerPricingGrid({
           >
             مشاهده سوابق تغییر قیمت
           </KoochButton>
+          </>}
         </div>
       </div>
-      {hasSeparateForeignPricing && (
+      {canEditPricing && hasSeparateForeignPricing && (
         <div
           className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-muted p-2"
           dir="rtl"
@@ -1576,11 +1657,11 @@ export function OwnerPricingGrid({
           {error}
         </p>
       )}
-      <PricingSettingsWarning
+      {!inventoryCalendar && <PricingSettingsWarning
         className="mt-5"
         editHref={propertyEditHref}
         warnings={pricingWarnings}
-      />
+      />}
       {shouldShowNoRoomsState ? (
         <KoochCard
           className="mt-5 flex flex-col items-center justify-center gap-4 border-dashed py-10 text-center"
@@ -1610,7 +1691,7 @@ export function OwnerPricingGrid({
             dir="rtl"
           >
             <div className="min-h-5">
-              {shouldShowNoPricingWarning && (
+              {canEditPricing && shouldShowNoPricingWarning && (
                 <span className="font-semibold text-[var(--theme-warning)]">
                   برای این بازه هنوز قیمتی ثبت نشده است.
                 </span>
@@ -1625,7 +1706,7 @@ export function OwnerPricingGrid({
                 </span>
               )}
 
-              {pricingWarnings.length === 0 && property && (
+              {canEditPricing && pricingWarnings.length === 0 && property && (
                 <button
                   className="inline-flex items-center gap-1.5 text-foreground transition hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                   onClick={() => setGuestPricingRulesOpen(true)}
@@ -1673,7 +1754,7 @@ export function OwnerPricingGrid({
                   <p className="rounded-xl bg-muted p-4 text-sm text-muted-foreground">
                     در حال بارگذاری موجودی تقویم...
                   </p>
-                ) : inventoryError ? (
+                ) : inventoryError && canEditInventory ? (
                   <KoochAlert variant="destructive">
                     {inventoryError}
                   </KoochAlert>
@@ -1685,6 +1766,7 @@ export function OwnerPricingGrid({
                     {!hasLoadedPricing ? <p role="status">در حال بارگذاری اتاق‌ها…</p> : initialRoomTypeId != null && !calendarRooms.some(room => room.id === initialRoomTypeId)
                       ? <KoochAlert title="اتاق در دسترس نیست">اتاق انتخاب‌شده در اطلاعات مجاز این اقامتگاه موجود نیست.</KoochAlert>
                       : <RoomPricingCalendar rooms={initialRoomTypeId == null ? calendarRooms : calendarRooms.filter(room => room.id === initialRoomTypeId)} startOffset={pricingCalendarStartOffset}
+                          fieldPriority={inventoryCalendar ? "inventory" : "pricing"} valueKind={inventoryCalendar ? "inventory" : "pricing"}
                           renderDayOverlay={(room, date) => reservationIndicator(room.id, room.name, date)} />}
                   </>
                 )}
@@ -1777,9 +1859,9 @@ export function OwnerPricingGrid({
         </>
       )}
 
-      {usePricingCalendar && calendarActiveRoomId != null && (
+      {usePricingCalendar && availableCalendarModes.includes(calendarEditMode) && calendarActiveRoomId != null && (
         <CalendarSelectionEditor
-          availableModes={["pricing", "inventory"]}
+          availableModes={availableCalendarModes}
           error={calendarEditorError}
           inventoryStatus={calendarInventoryStatus}
           inventoryValue={calendarInventoryValue}
@@ -1791,7 +1873,7 @@ export function OwnerPricingGrid({
           mixedPricingValue={calendarPriceMixed}
           mode={calendarEditMode}
           onModeChange={changeCompactCalendarEditMode}
-          onCancel={() => clearCalendarSelection(calendarActiveRoomId)}
+          onCancel={() => setCalendarEditorOpen(false)}
           onCopyPricing={
             hasSeparateForeignPricing && calendarEditMode === "pricing"
               ? openCompactCopyPricingDialog
@@ -1830,16 +1912,16 @@ export function OwnerPricingGrid({
               : calendarInventorySaving)
           }
           selectedCount={
-            getCalendarSelection(calendarActiveRoomId).dates.length
+            selectionPayload(calendarActiveRoomId, getCalendarSelection(calendarActiveRoomId))?.items.length ?? 0
           }
           selectedDayCount={
-            getCalendarSelection(calendarActiveRoomId).dates.length
+            new Set(selectionPayload(calendarActiveRoomId, getCalendarSelection(calendarActiveRoomId))?.items.map(cell => cell.date)).size
           }
           selectedRoomLabels={rows
-            .filter((row) => row.roomTypeId === calendarActiveRoomId)
+            .filter((row) => inventoryCalendar ? Boolean(validCalendarSelections[row.roomTypeId]) : row.roomTypeId === calendarActiveRoomId)
             .map((row) => row.label)}
           selectionRangeCount={
-            getCalendarSelection(calendarActiveRoomId).mode === "single"
+            inventoryCalendar ? selectionPayload(calendarActiveRoomId, getCalendarSelection(calendarActiveRoomId))?.items.length ?? 0 : getCalendarSelection(calendarActiveRoomId).mode === "single"
               ? getCalendarSelection(calendarActiveRoomId).dates.length
               : 1
           }
