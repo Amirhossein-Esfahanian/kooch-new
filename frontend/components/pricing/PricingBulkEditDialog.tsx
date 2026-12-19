@@ -213,7 +213,7 @@ function fallbackDateFields({
   return (
     <div className="grid gap-2 text-sm font-bold text-foreground">
       <span>
-        بازه ورود و خروج<span className="text-destructive"> *</span>
+        بازه قیمت‌گذاری<span className="text-destructive"> *</span>
       </span>
 
       <div className="relative">
@@ -249,8 +249,8 @@ function fallbackDateFields({
           calendarType="jalali"
           disablePastDates
           minDate={formatLocalIsoDate(new Date())}
-          labelsAbove={true}
-          showFieldLabels
+          labelsAbove={false}
+          showFieldLabels={false}
           controlClassName="grid h-9 px-3 py-1.5 text-right text-sm transition"
         />
       </div>
@@ -264,7 +264,7 @@ export function PricingBulkEditDialog({
   rooms,
   onOpenChange,
   onSubmit,
-  title = "تعیین قیمت",
+  title = "قیمت‌گذاری گروهی",
   description = "محدوده تاریخ، اتاق‌ها و روزهای هفته را انتخاب کنید.",
   initialStartDate = "",
   initialEndDate = "",
@@ -632,7 +632,7 @@ export function PricingBulkEditDialog({
                     قیمت اتاق‌ها
                   </h3>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    اعداد به صورت سه‌رقمی جدا می‌شوند.
+                    تعیین قیمت به‌صورت یکسان یا تک‌به‌تک
                   </p>
                 </div>
 

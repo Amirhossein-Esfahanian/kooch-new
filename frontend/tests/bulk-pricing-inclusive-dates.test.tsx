@@ -17,6 +17,24 @@ function submittedDays(payload: PricingBulkEditPayload) {
   return getCheckInCheckoutDates(payload.startDate, payload.endDate)
     .filter(date => payload.weekdays.includes(names[parseLocalIsoDate(date).getDay()]));
 }
+it("uses bulk-pricing copy and hides visual date labels while preserving accessible names and placeholders", async () => {
+  const submit = await open("", "");
+  expect(screen.getByRole("heading", { name: "قیمت‌گذاری گروهی" })).toBeTruthy();
+  expect(screen.getByText("بازه قیمت‌گذاری")).toBeTruthy();
+  expect(screen.getByText("تعیین قیمت به‌صورت یکسان یا تک‌به‌تک")).toBeTruthy();
+  for (const oldText of ["تعیین قیمت", "بازه ورود و خروج", "اعداد به صورت سه‌رقمی جدا می‌شوند.", "از تاریخ", "تا تاریخ"]) {
+    expect(screen.queryByText(oldText, { exact: true })).toBeNull();
+  }
+  const start = screen.getByRole("button", { name: "از تاریخ: تاریخ شروع" });
+  const end = screen.getByRole("button", { name: "تا تاریخ: تاریخ پایان" });
+  expect(within(start).getByText("تاریخ شروع")).toBeTruthy();
+  expect(within(end).getByText("تاریخ پایان")).toBeTruthy();
+  expect(start.className).toContain("h-9 px-3 py-1.5");
+  expect(end.className).toBe(start.className);
+  fireEvent.click(start);
+  expect(screen.getByRole("dialog", { name: "انتخاب بازه قیمت‌گذاری" })).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+});
 it.each([
   ["2030-08-24", "2030-08-24", "2030-08-25", ["2030-08-24"]],
   ["2030-08-24", "2030-08-26", "2030-08-27", ["2030-08-24", "2030-08-25", "2030-08-26"]],
