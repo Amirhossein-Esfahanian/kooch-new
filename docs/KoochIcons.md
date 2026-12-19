@@ -5,6 +5,16 @@ Paths below are relative to the repository root. This document consolidates the 
 
 ## Maintenance and source of truth
 
+### Development gallery folder actions (2026-12-19)
+
+Each card's compact three-dot disclosure offers **کپی آدرس پوشه** and **باز کردن پوشه** without changing card dimensions or existing management controls. Both are disabled when a verified local Windows SVG path is unavailable. Only the semantic name and action (`copy` / `open`) are sent to `POST /dev/icons/folder`; browser paths and commands are never accepted. Copy uses `navigator.clipboard.writeText`, with Persian success/failure messages. Failed Explorer launch falls back to copying the returned verified directory; clipboard failure is reported without an insecure fallback.
+
+`components/dev/icon-asset-location.ts` resolves the current registry mapping within the server's `frontend/public/svgs` tree, validates its lexical path, rejects symlinks/junctions in every ancestor, requires an existing regular file and verifies its canonical path. Missing/invalid paths and unsupported non-Windows environments fail closed. No absolute workstation path is hardcoded in client code. The action revalidates the file rather than trusting page-time metadata.
+
+The route returns **404 outside Development**, loads its handler only in the Development branch, and reuses `iconImportAccess` (loopback Host/Origin, custom header, Fetch Metadata and forwarding checks) and bounded JSON parsing. Opening uses the trusted server Windows `SystemRoot` Explorer executable with separate `/select,` and validated-file arguments, `shell:false`, no PATH lookup or browser arguments. It opens Explorer **on the server's local desktop**, not on a remote browser machine. A successful response means process launch was accepted, not proof that a visible Explorer window appeared. OS desktop/session policy, clipboard secure-context/permissions, filesystem TOCTOU races with non-cooperating local writers and the existing loopback-listener prerequisite remain limitations. No general shell/file-execution API is exposed; import/edit/delete engines still have no process execution.
+
+Verification: **69 focused tests passed, 0 failed/skipped** across gallery, folder actions and existing Development access/isolation regressions (including the rerun after fixing a test mock). These use mocked process execution and filesystem/DOM/access tests; no actual Explorer process is launched by tests. Real desktop opening, file selection and browser clipboard require manual verification. No SVG, registry, shared renderer or production UI changes are part of these actions.
+
 **Every change to icon APIs, registry entries, assets or import workflows must update the affected sections of this document in the same task**, including defaults, intended usage, RTL, security/licensing, compatibility, verification and changelog. Keep proposed work explicitly marked planned until implemented.
 
 `koochIconRegistry` in `frontend/components/KoochIcon.tsx` is the single executable source of truth for semantic names, paths, categories and default RTL mirroring. `KoochIconName` is derived from its keys. The inventory below describes that registry; it is not another mapping for application code. If code and documentation disagree, report and reconcile the discrepancy rather than introducing a second registry.

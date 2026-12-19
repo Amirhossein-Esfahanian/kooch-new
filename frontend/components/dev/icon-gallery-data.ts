@@ -5,6 +5,7 @@ import path from "node:path";
 export type IconGalleryPurposeData = {
   purposes: Record<string, string>;
   unavailable: boolean;
+  folderPaths?: Record<string, string>;
 };
 
 // Usage prose already lives in the managed documentation inventory, not a second registry.

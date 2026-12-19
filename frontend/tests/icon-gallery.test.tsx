@@ -9,6 +9,44 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 afterEach(() => vi.unstubAllGlobals());
 const show = () => render(<IconGallerySurface purposes={purposes} unavailable={false} />);
 
+it("keeps folder actions disabled without a verified path and copies an authoritative refreshed directory", async () => {
+  const folder = "C:\\fixture\\frontend\\public\\svgs";
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const fetch = vi.fn().mockResolvedValue(Response.json({ folderPath: folder }));
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+  vi.stubGlobal("fetch", fetch);
+  render(<IconGallerySurface purposes={purposes} unavailable={false} folderPaths={{ undo: folder }} />);
+  const calendar = screen.getByRole("article", { name: "آیکون calendar" });
+  fireEvent.click(within(calendar).getByText("⋮"));
+  for (const label of ["کپی آدرس پوشه", "باز کردن پوشه"]) expect((within(calendar).getByRole("button", { name: label }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(screen.getByRole("searchbox", { name: "جست‌وجوی آیکون" }), { target: { value: "undo" } });
+  const card = screen.getByRole("article", { name: "آیکون undo" });
+  fireEvent.click(within(card).getByText("⋮"));
+  fireEvent.click(within(card).getByRole("button", { name: "کپی آدرس پوشه" }));
+  await waitFor(() => expect(screen.getByText("آدرس پوشه کپی شد")).toBeTruthy());
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(folder);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ name: "undo", action: "copy" });
+});
+
+it("opens via the guarded endpoint, falls back to copying on failure and reports clipboard errors in Persian", async () => {
+  const folder = "C:\\fixture\\frontend\\public\\svgs";
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const fetch = vi.fn().mockResolvedValue(Response.json({ folderPath: folder, opened: true }));
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } })); vi.stubGlobal("fetch", fetch);
+  render(<IconGallerySurface purposes={purposes} unavailable={false} folderPaths={{ undo: folder }} />);
+  const card = screen.getByRole("article", { name: "آیکون undo" });
+  const open = () => { fireEvent.click(within(card).getByText("⋮")); fireEvent.click(within(card).getByRole("button", { name: "باز کردن پوشه" })); };
+  open();
+  await waitFor(() => expect(screen.getByText("درخواست باز کردن پوشه ارسال شد.")).toBeTruthy());
+  expect(writeText).not.toHaveBeenCalled();
+  fetch.mockImplementation(async () => Response.json({ folderPath: folder, opened: false }));
+  open();
+  await waitFor(() => expect(screen.getByText("باز کردن پوشه ممکن نشد؛ آدرس پوشه کپی شد.")).toBeTruthy());
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(folder);
+  writeText.mockRejectedValueOnce(new Error("denied")); open();
+  await waitFor(() => expect(screen.getByText("عملیات انجام نشد؛ دسترسی کلیپ‌بورد و محیط محلی را بررسی کنید.")).toBeTruthy());
+});
+
 it("lists actual registry metadata and renders the real KoochIcon mask without another registry", () => {
   show();
   expect(screen.getAllByRole("article")).toHaveLength(Object.keys(koochIconRegistry).length);
@@ -80,7 +118,7 @@ it("groups every filtered icon once in compact responsive grids and keeps all ma
 
 it("collapses verbose metadata by default and preserves examples and management state on disclosure", () => {
   show(); const article = screen.getByRole("article", { name: "آیکون undo" });
-  const details = article.querySelector("details")!;
+  const details = article.querySelector<HTMLDetailsElement>('details[dir="rtl"]')!;
   expect(details.open).toBe(false);
   expect(details.textContent).toContain("arrow-u-turn-up-left.svg");
   expect(details.textContent).toContain("Reverse the latest operation");

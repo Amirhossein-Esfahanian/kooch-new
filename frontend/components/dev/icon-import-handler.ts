@@ -33,7 +33,7 @@ async function loadService(): Promise<IconImportService> {
   return module.createIconImportService({ root: path.resolve(process.cwd(), "..") });
 }
 
-async function boundedJson(request: Request): Promise<unknown> {
+export async function boundedJson(request: Request): Promise<unknown> {
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) throw new Error("content-type");
   if (Number(request.headers.get("content-length")) > requestLimit) throw new Error("too-large");
   const reader = request.body?.getReader();
