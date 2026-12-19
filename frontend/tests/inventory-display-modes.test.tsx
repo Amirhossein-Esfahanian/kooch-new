@@ -74,6 +74,48 @@ async function openCombined(host: "inventory" | "pricing") {
   return screen.getByRole("button", { name: host === "inventory" ? /اتاق تست،.*موجودی باقی‌مانده ۱$/ : /اتاق تست،.*نرخ ۳۰۰٬۰۰۰ تومان$/ });
 }
 
+it.each(["inventory", "pricing"] as const)("right-aligns currency/rules and uses the final shared calendar title on %s", async host => {
+  await openCombined(host);
+  expect(screen.getByText("تقویم نرخ و موجودی")).toBeTruthy();
+  expect(screen.queryByText("تقویم آزمایشی نرخ و موجودی")).toBeNull();
+  const rules = screen.getByRole("button", { name: /قوانین قیمت مهمانان/ });
+  const section = rules.parentElement!;
+  expect(section.className).toContain("order-first");
+  expect(section.className).toContain("gap-3");
+  expect(section.textContent).toContain("واحد قیمت:");
+  expect(section.parentElement?.getAttribute("dir")).toBe("rtl");
+  fireEvent.click(rules);
+  expect(await screen.findByRole("dialog", { name: /قوانین قیمت/ })).toBeTruthy();
+});
+
+it("keeps the same inventory history trigger and header footprint while disabling it on the pricing tab", async () => {
+  const cell = await openCombined("inventory");
+  const trigger = screen.getByRole("button", { name: "تغییرات اخیر" }) as HTMLButtonElement;
+  const panelRoot = trigger.parentElement!;
+  const classes = trigger.className;
+  const panelId = trigger.getAttribute("aria-controls")!;
+  fireEvent.doubleClick(cell);
+  const modes = screen.getByRole("group", { name: "نوع ویرایش" });
+  fireEvent.click(within(modes).getByRole("button", { name: "قیمت" }));
+  expect(screen.getByRole("button", { name: "تغییرات اخیر" })).toBe(trigger);
+  expect(trigger.parentElement).toBe(panelRoot);
+  expect(trigger.className).toBe(classes);
+  expect(trigger.disabled).toBe(true);
+  expect(document.getElementById(panelId)?.hasAttribute("inert")).toBe(true);
+  fireEvent.click(trigger);
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button", { name: "بازگردانی" })).toBeNull();
+  fireEvent.click(within(modes).getByRole("button", { name: "ظرفیت" }));
+  expect(screen.getByRole("button", { name: "تغییرات اخیر" })).toBe(trigger);
+  expect(trigger.className).toBe(classes);
+  expect(trigger.disabled).toBe(false);
+  fireEvent.click(trigger);
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(cell.getAttribute("aria-pressed")).toBe("true");
+  expect(mocks.api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+});
+
 it.each(["inventory", "pricing"] as const)("reuses the combined editor with %s priority, host default and stable tab selection", async host => {
   const cell = await openCombined(host);
   expect(cell.querySelector(`[data-calendar-primary="${host}"]`)?.textContent).toBe(host === "inventory" ? "۱" : "۳۰۰");

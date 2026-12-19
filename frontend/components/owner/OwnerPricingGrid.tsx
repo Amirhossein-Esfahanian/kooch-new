@@ -1594,9 +1594,7 @@ export function OwnerPricingGrid({
           className="flex flex-wrap items-center gap-2 lg:col-start-1 lg:row-start-1 lg:justify-self-start"
           dir="rtl"
         >
-          {inventoryCalendar ? calendarEditMode === "inventory"
-            ? <InventoryRecentChangesPanel history={operations} propertyId={propertyId} />
-            : <CalendarRecentChanges history={operations} context={{ propertyId, calendarType: "pricing", guestType: pricingGuestType }} />
+          {inventoryCalendar ? <InventoryRecentChangesPanel history={operations} propertyId={propertyId} disabled={calendarEditMode === "pricing"} />
           : <><KoochButton
             className="w-full sm:w-auto"
             disabled={!hasRooms || operations.busy}
@@ -1698,7 +1696,7 @@ export function OwnerPricingGrid({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-muted-foreground">
+            <div className="order-first flex flex-wrap items-center gap-3 text-xs font-semibold text-muted-foreground">
               {currencyLabel && (
                 <span>
                   واحد قیمت:{" "}
@@ -1732,7 +1730,7 @@ export function OwnerPricingGrid({
                   dir="rtl"
                 >
                   <p className="text-sm font-semibold text-foreground">
-                    تقویم آزمایشی نرخ و موجودی
+                    تقویم نرخ و موجودی
                   </p>
                   <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
                     <span className="inline-flex items-center gap-1 text-[var(--theme-success)]">

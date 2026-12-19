@@ -238,7 +238,7 @@ describe("OwnerPricingGrid operational settings", () => {
     expect(await screen.findByRole("button", { name: "نمایش پیش‌فرض" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "نمایش تقویم" }));
     expect(screen.getByRole("button", { name: "نمایش تقویم" }).getAttribute("aria-pressed")).toBe("true");
-    expect(await screen.findByText("تقویم آزمایشی نرخ و موجودی")).toBeTruthy();
+    expect(await screen.findByText("تقویم نرخ و موجودی")).toBeTruthy();
     await waitFor(() => expect(mocks.apiRequest.mock.calls.some(([path]) => path.startsWith("/owner/properties/51/inventory?"))).toBe(true));
     expect(screen.getByText("شنبه")).toBeTruthy();
     expect(screen.getByText("جمعه")).toBeTruthy();
