@@ -12,6 +12,9 @@ import { IconImportDialog } from "./IconImportDialog";
 import { IconEditDialog } from "./IconEditDialog";
 import { IconReplacementDialog } from "./IconReplacementDialog";
 import { IconDeleteDialog } from "./IconDeleteDialog";
+import disclosureStyles from "@/components/KoochDisclosure.module.css";
+
+const actionClassName = "min-w-0 w-full !px-1.5 [@media(pointer:coarse)]:min-h-11";
 
 export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurposeData) {
   const router = useRouter();
@@ -44,13 +47,15 @@ export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurpose
   }
 
   return <main dir="rtl" className={`${theme === "dark" ? "dark " : ""}min-h-screen bg-background px-4 py-6 text-foreground sm:px-8`}>
-    <div className="mx-auto grid max-w-7xl gap-6">
-      <header className="grid gap-2">
+    <div className="mx-auto grid max-w-screen-2xl gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid gap-1">
         <h1 className="text-xl font-bold sm:text-2xl">گالری آیکون‌ها</h1>
         <p className="text-sm text-muted-foreground">پیش‌نمایش توسعه؛ انتخاب‌ها فقط ظاهر این صفحه را تغییر می‌دهند.</p>
-        <KoochButton type="button" className="w-fit" icon={<KoochIcon name="plus" size="sm" />} onClick={() => setImportOpen(true)}>افزودن آیکون</KoochButton>
+        </div>
+        <KoochButton type="button" size="sm" className="w-fit" icon={<KoochIcon name="plus" size="sm" />} onClick={() => setImportOpen(true)}>افزودن آیکون</KoochButton>
       </header>
-      <fieldset className="grid min-w-0 gap-4 rounded-lg border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
+      <fieldset className="grid min-w-0 gap-3 rounded-lg border border-border bg-card p-3 sm:grid-cols-3 xl:grid-cols-7">
         <legend className="px-2 text-sm font-medium">جست‌وجو و پیش‌نمایش</legend>
         <KoochField label="جست‌وجوی آیکون" className="sm:col-span-2">
           <KoochInput type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="نام، فایل یا کاربرد" />
@@ -75,26 +80,38 @@ export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurpose
       {unavailable && <p role="status" className="text-sm text-warning">توضیحات کاربرد در دسترس نیست؛ خود آیکون‌ها از رجیستری نمایش داده می‌شوند.</p>}
       <p role="status" className="text-sm text-muted-foreground">{visible.length.toLocaleString("fa-IR")} از {entries.length.toLocaleString("fa-IR")} آیکون</p>
       {feedback && <p role="status" className="text-sm">{feedback}</p>}
-      <section aria-label="پیش‌نمایش آیکون‌ها" dir={direction} className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {visible.map(([name, icon]) => <article key={name} aria-label={`آیکون ${name}`} className="grid min-w-0 content-start gap-3 rounded-lg border border-border bg-card p-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-muted">
-              <KoochIcon name={name} size={size} className={colors[color].className} />
+      <section aria-label="پیش‌نمایش آیکون‌ها" dir={direction} className="grid min-w-0 gap-5">
+        {categories.map(group => {
+          const members = visible.filter(([, icon]) => icon.category === group);
+          if (!members.length) return null;
+          return <section key={group} aria-label={`دستهٔ ${categoryLabels[group]}`} className="grid min-w-0 gap-2">
+            <h2 dir="rtl" className="flex items-center gap-2 text-sm font-medium">{categoryLabels[group]}<span className="text-xs font-normal text-muted-foreground">{members.length.toLocaleString("fa-IR")}</span></h2>
+            <div className="grid min-w-0 grid-cols-2 items-start gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-8">
+              {members.map(([name, icon]) => <article key={name} aria-label={`آیکون ${name}`} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3">
+                <div data-icon-preview className="grid h-16 w-full shrink-0 place-items-center rounded bg-muted">
+                  <KoochIcon name={name} size={size} style={{ width: sizes[size], height: sizes[size] }} className={colors[color].className} />
+                </div>
+                <h3 dir="ltr" title={name} className="line-clamp-2 h-10 break-all text-center text-sm font-medium leading-5">{name}</h3>
+                <div dir="rtl" className="grid grid-cols-2 gap-1">
+                  <KoochButton type="button" size="sm" variant="outline" className={actionClassName} aria-label={`کپی نمونهٔ ${name}`}
+                    loading={copying === name} disabled={copying !== null} onClick={() => void copy(name)}>کپی</KoochButton>
+                  <KoochButton type="button" size="sm" variant="outline" className={actionClassName} aria-label={`ویرایش ${name}`} onClick={() => setEditing(name)}>ویرایش</KoochButton>
+                  <KoochButton type="button" size="sm" variant="outline" className={actionClassName} aria-label={`فایل آیکون ${name}`} title="جایگزینی / بازگردانی" onClick={() => setReplacing(name)}>فایل</KoochButton>
+                  <KoochButton type="button" size="sm" variant="ghost" className={`${actionClassName} text-destructive`} aria-label={`حذف آیکون ${name}`} onClick={() => setDeleting(name)}>حذف</KoochButton>
+                </div>
+                <details dir="rtl" className={`${disclosureStyles.animated} min-w-0 border-t border-border`}>
+                  <summary aria-label={`جزئیات ${name}`} className="cursor-pointer rounded py-2 text-xs text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring [@media(pointer:coarse)]:min-h-11">جزئیات</summary>
+                  <div className="grid min-w-0 gap-2 pb-1">
+                    <p dir="ltr" className="break-all text-xs text-muted-foreground">{icon.src.split("/").at(-1)}</p>
+                    <p dir="rtl" className="text-xs text-muted-foreground">{categoryLabels[icon.category]} · {"mirrorInRtl" in icon && icon.mirrorInRtl ? "آینه‌سازی در RTL" : "جهت ثابت"}</p>
+                    <p dir="auto" className="break-words text-xs leading-5">{purposes[name] || "کاربرد این آیکون هنوز مستند نشده است."}</p>
+                    <code dir="ltr" className="select-text break-all text-xs leading-5 text-muted-foreground">{example(name)}</code>
+                  </div>
+                </details>
+              </article>)}
             </div>
-            <div className="min-w-0 flex-1">
-              <h2 dir="ltr" className="break-all text-sm font-semibold">{name}</h2>
-              <p dir="ltr" className="break-all text-xs text-muted-foreground">{icon.src.split("/").at(-1)}</p>
-            </div>
-          </div>
-          <p dir="rtl" className="text-xs text-muted-foreground">{categoryLabels[icon.category]} · {"mirrorInRtl" in icon && icon.mirrorInRtl ? "آینه‌سازی در RTL" : "جهت ثابت"}</p>
-          <p dir="auto" className="text-sm leading-6">{purposes[name] || "کاربرد این آیکون هنوز مستند نشده است."}</p>
-          <code dir="ltr" className="select-text break-all text-xs leading-5 text-muted-foreground">{example(name)}</code>
-          <KoochButton type="button" size="sm" variant="outline" className="w-fit" aria-label={`کپی نمونهٔ ${name}`}
-            icon={<KoochIcon name="copy" size="sm" />} loading={copying === name} disabled={copying !== null} onClick={() => void copy(name)}>کپی نمونه</KoochButton>
-          <KoochButton type="button" size="sm" variant="outline" className="w-fit" aria-label={`ویرایش ${name}`} icon={<KoochIcon name="edit" size="sm" />} onClick={() => setEditing(name)}>ویرایش</KoochButton>
-          <KoochButton type="button" size="sm" variant="outline" className="w-fit" aria-label={`فایل آیکون ${name}`} onClick={() => setReplacing(name)}>جایگزینی / بازگردانی</KoochButton>
-          <KoochButton type="button" size="sm" variant="ghost" className="w-fit text-destructive" aria-label={`حذف آیکون ${name}`} icon={<KoochIcon name="delete" size="sm" />} onClick={() => setDeleting(name)}>بررسی حذف</KoochButton>
-        </article>)}
+          </section>;
+        })}
         {!visible.length && <p className="py-6 text-sm text-muted-foreground">آیکونی مطابق جست‌وجو پیدا نشد.</p>}
       </section>
     </div>

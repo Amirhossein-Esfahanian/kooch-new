@@ -41,12 +41,53 @@ it("searches names, filenames and documented purpose, intersects categories and 
 
 it("supports every actual named size and updates the copyable component example", () => {
   show();
-  for (const [size, dimension] of [["xs", "0.75rem"], ["sm", "1rem"], ["md", "1.25rem"], ["lg", "1.5rem"], ["xl", "2rem"]]) {
+  expect((screen.getByRole("combobox", { name: "اندازه" }) as HTMLSelectElement).value).toBe("lg");
+  const articleClass = screen.getByRole("article", { name: "آیکون undo" }).className;
+  const previewClass = screen.getByRole("article", { name: "آیکون undo" }).querySelector("[data-icon-preview]")!.className;
+  for (const [size, dimension, pixels] of [["xs", "0.75rem", "12px"], ["sm", "1rem", "16px"], ["md", "1.25rem", "20px"], ["lg", "1.5rem", "24px"], ["xl", "2rem", "32px"]]) {
     fireEvent.change(screen.getByRole("combobox", { name: "اندازه" }), { target: { value: size } });
     const article = screen.getByRole("article", { name: "آیکون undo" });
     expect(article.querySelector<HTMLElement>('[style*="mask"]')?.style.getPropertyValue("--kooch-icon-size")).toBe(dimension);
+    const icon = article.querySelector<HTMLElement>('[style*="mask"]')!;
+    expect(getComputedStyle(icon).width).toBe(pixels); expect(getComputedStyle(icon).height).toBe(pixels);
+    expect(article.className).toBe(articleClass); expect(article.querySelector("[data-icon-preview]")!.className).toBe(previewClass);
+    expect(previewClass).toContain("h-16"); expect(previewClass).toContain("place-items-center");
     expect(article.querySelector("code")?.textContent).toContain(`size="${size}"`);
   }
+});
+
+it("groups every filtered icon once in compact responsive grids and keeps all management controls visible", () => {
+  show();
+  const names: string[] = [];
+  for (const category of new Set(Object.values(koochIconRegistry).map(icon => icon.category))) {
+    const labels = { actions: "عملیات", controls: "کنترل‌ها", navigation: "ناوبری", status: "وضعیت", files: "فایل‌ها" };
+    const group = screen.getByRole("region", { name: `دستهٔ ${labels[category]}` });
+    const articles = within(group).getAllByRole("article");
+    expect(articles).toHaveLength(Object.values(koochIconRegistry).filter(icon => icon.category === category).length);
+    const grid = articles[0].parentElement!;
+    expect(grid.className).toContain("xl:grid-cols-6"); expect(grid.className).toContain("2xl:grid-cols-8");
+    for (const article of articles) {
+      const name = article.getAttribute("aria-label")!.replace("آیکون ", ""); names.push(name);
+      expect(within(article).getByRole("heading", { level: 3, name }).className).toContain("h-10");
+      for (const label of [`کپی نمونهٔ ${name}`, `ویرایش ${name}`, `فایل آیکون ${name}`, `حذف آیکون ${name}`]) {
+        const button = within(article).getByRole("button", { name: label });
+        expect(button.closest("details")).toBeNull();
+      }
+    }
+  }
+  expect(new Set(names).size).toBe(Object.keys(koochIconRegistry).length);
+});
+
+it("collapses verbose metadata by default and preserves examples and management state on disclosure", () => {
+  show(); const article = screen.getByRole("article", { name: "آیکون undo" });
+  const details = article.querySelector("details")!;
+  expect(details.open).toBe(false);
+  expect(details.textContent).toContain("arrow-u-turn-up-left.svg");
+  expect(details.textContent).toContain("Reverse the latest operation");
+  fireEvent.click(within(article).getByText("جزئیات")); expect(details.open).toBe(true);
+  fireEvent.change(screen.getByRole("combobox", { name: "اندازه" }), { target: { value: "xl" } });
+  expect(details.open).toBe(true); expect(details.querySelector("code")!.textContent).toContain('size="xl"');
+  fireEvent.click(within(article).getByText("جزئیات")); expect(details.open).toBe(false);
 });
 
 it("scopes Light/Dark, semantic colors and RTL/LTR locally without persisting user preferences", () => {
