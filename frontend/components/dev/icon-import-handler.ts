@@ -13,11 +13,18 @@ export function iconImportAccess(request: Request): Response | null {
   if (process.env.NODE_ENV !== "development") return new Response(null, { status: 404 });
   const url = new URL(request.url);
   const host = request.headers.get("host");
-  if (!localHosts.has(url.hostname) || !["http:", "https:"].includes(url.protocol) || host?.toLowerCase() !== url.host.toLowerCase() ||
-    request.headers.get("origin") !== url.origin || request.headers.get("x-kooch-icon-import") !== "1" ||
+  let browserUrl: URL;
+  try { browserUrl = new URL(`${url.protocol}//${host}`); }
+  catch { return respond({ error: "مبدأ درخواست معتبر نیست." }, 403); }
+  // NextRequest normalizes 127.0.0.1 / [::1] to localhost in .url, but not in Host/Origin.
+  // Compare Origin to the exact browser Host; only allow this known internal alias change.
+  const sameHost = url.hostname === browserUrl.hostname || url.hostname === "localhost" && ["127.0.0.1", "[::1]"].includes(browserUrl.hostname);
+  if (!localHosts.has(url.hostname) || !localHosts.has(browserUrl.hostname) || !["http:", "https:"].includes(url.protocol) ||
+    !host || browserUrl.host.toLowerCase() !== host.toLowerCase() || !sameHost || url.port !== browserUrl.port ||
+    request.headers.get("origin") !== browserUrl.origin || request.headers.get("x-kooch-icon-import") !== "1" ||
     request.headers.has("forwarded") ||
     // Next fills these headers from the incoming socket when absent. Reject remote/chain values.
-    request.headers.has("x-forwarded-host") && request.headers.get("x-forwarded-host")?.toLowerCase() !== url.host.toLowerCase() ||
+    request.headers.has("x-forwarded-host") && request.headers.get("x-forwarded-host")?.toLowerCase() !== browserUrl.host.toLowerCase() ||
     request.headers.has("x-forwarded-for") && !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.headers.get("x-forwarded-for")!) ||
     request.headers.has("x-forwarded-proto") && request.headers.get("x-forwarded-proto") !== url.protocol.slice(0, -1) ||
     request.headers.get("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin") {

@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { handleIconImportRequest } from "@/components/dev/icon-import-handler";
 import { POST } from "@/app/dev/icons/import/route";
 import type { IconImportService } from "@/scripts/icon-import-server.mjs";
+import { NextRequest } from "next/server";
 
 const stage = vi.fn<IconImportService["stage"]>(), apply = vi.fn<IconImportService["apply"]>();
 const metadata = vi.fn<IconImportService["metadata"]>(), stageEdit = vi.fn<IconImportService["stageEdit"]>(), applyEdit = vi.fn<IconImportService["applyEdit"]>();
@@ -15,6 +16,20 @@ function req(payload: unknown = { action: "stage", files: [] }, headers: Record<
   }, body: JSON.stringify(payload) });
 }
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
+
+it.each(["127.0.0.1", "[::1]"])("accepts real NextRequest loopback normalization for %s without allowing cross-origin aliases", async hostname => {
+  vi.stubEnv("NODE_ENV", "development");
+  const host = `${hostname}:3000`, origin = `http://${host}`;
+  const headers = { host, origin, "content-type": "application/json", "x-kooch-icon-import": "1", "sec-fetch-site": "same-origin", "x-forwarded-host": host, "x-forwarded-proto": "http", "x-forwarded-for": "127.0.0.1" };
+  const actual = new NextRequest(`${origin}/dev/icons/import`, { method: "POST", headers, body: JSON.stringify({ action: "metadata", name: "undo" }) });
+  expect(new URL(actual.url).hostname).toBe("localhost");
+  metadata.mockReturnValue({ metadata: { name: "undo", src: "/svgs/fixture.svg", category: "actions", usage: "Fixture", mirrorInRtl: false, licenseReview: "" }, preview: "validated" });
+  expect((await handleIconImportRequest(actual, loader)).status).toBe(200);
+  expect(metadata).toHaveBeenCalledWith("undo");
+  for (const bad of ["http://localhost:3000", "http://127.0.0.1:3001", "https://127.0.0.1:3000", "null"]) {
+    expect((await handleIconImportRequest(new NextRequest(`${origin}/dev/icons/import`, { method: "POST", headers: { ...headers, origin: bad }, body: "{}" }), loader)).status).toBe(403);
+  }
+});
 
 it.each(["production", "test", ""])("returns 404 in %s before parsing or loading the engine", async env => {
   vi.stubEnv("NODE_ENV", env);

@@ -3,6 +3,7 @@ import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { resolveIconAsset, readIconFolderPaths } from "@/components/dev/icon-asset-location";
 import { handleIconFolderRequest } from "@/components/dev/icon-folder-handler";
 import * as route from "@/app/dev/icons/folder/route";
+import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({ lstat: vi.fn(), realpath: vi.fn(), stat: vi.fn(), spawn: vi.fn() }));
 vi.mock("node:fs/promises", () => ({ ...mocks, readFile: vi.fn(), default: { ...mocks, readFile: vi.fn() } }));
@@ -26,6 +27,27 @@ beforeEach(() => {
   mocks.stat.mockResolvedValue({ isFile: () => true });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.resetAllMocks(); });
+
+it("accepts actual NextRequest normalization for folder copy/open and preserves Explorer fallback", async () => {
+  const headers = { host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000", "content-type": "application/json", "x-kooch-icon-import": "1", "x-forwarded-host": "127.0.0.1:3000", "x-forwarded-for": "127.0.0.1", "x-forwarded-proto": "http", "sec-fetch-site": "same-origin" };
+  const actual = (action: string) => new NextRequest("http://127.0.0.1:3000/dev/icons/folder", { method: "POST", headers, body: JSON.stringify({ action, name: "valid" }) });
+  const launch = vi.fn().mockRejectedValue(new Error("Explorer unavailable"));
+  const copy = await handleIconFolderRequest(actual("copy"), launch);
+  expect(copy.status).toBe(200);
+  expect(await copy.json()).toEqual({ folderPath: path.win32.dirname(path.resolve("public/svgs/nested/icon.svg")) });
+  expect(launch).not.toHaveBeenCalled();
+  const open = await handleIconFolderRequest(actual("open"), launch);
+  expect(open.status).toBe(200); expect((await open.json()).opened).toBe(false);
+  expect(launch).toHaveBeenCalledOnce();
+  expect((await handleIconFolderRequest(new NextRequest("http://127.0.0.1:3000/dev/icons/folder", { method: "GET", headers }), launch)).status).toBe(405);
+});
+
+it("returns a copy fallback when Explorer emits a real process launch error", async () => {
+  mocks.spawn.mockImplementation(() => ({ once: (event: string, callback: (error: Error) => void) => { if (event === "error") queueMicrotask(() => callback(new Error("ENOENT"))); } }));
+  const response = await handleIconFolderRequest(request({ name: "valid", action: "open" }));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ opened: false, folderPath: path.win32.dirname(path.resolve("public/svgs/nested/icon.svg")), error: "باز کردن پوشه ممکن نشد." });
+});
 
 it("resolves the registered real SVG directory only and disables missing, linked and traversal assets", async () => {
   const file = path.resolve("public/svgs/nested/icon.svg");

@@ -9,6 +9,18 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 afterEach(() => vi.unstubAllGlobals());
 const show = () => render(<IconGallerySurface purposes={purposes} unavailable={false} />);
 
+it("reports endpoint errors without claiming a clipboard failure or copying an unverified path", async () => {
+  const writeText = vi.fn();
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: "این عملیات فقط از مبدأ محلی همین صفحهٔ توسعه مجاز است." }, { status: 403 })));
+  render(<IconGallerySurface purposes={purposes} unavailable={false} folderPaths={{ undo: "C:\\fixture\\svgs" }} />);
+  const card = screen.getByRole("article", { name: "آیکون undo" });
+  fireEvent.click(within(card).getByText("⋮"));
+  fireEvent.click(within(card).getByRole("button", { name: "کپی آدرس پوشه" }));
+  await waitFor(() => expect(screen.getByText("این عملیات فقط از مبدأ محلی همین صفحهٔ توسعه مجاز است.")).toBeTruthy());
+  expect(writeText).not.toHaveBeenCalled();
+});
+
 it("keeps folder actions disabled without a verified path and copies an authoritative refreshed directory", async () => {
   const folder = "C:\\fixture\\frontend\\public\\svgs";
   const writeText = vi.fn().mockResolvedValue(undefined);
