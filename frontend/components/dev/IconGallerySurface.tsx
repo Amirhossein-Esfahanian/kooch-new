@@ -16,7 +16,7 @@ import disclosureStyles from "@/components/KoochDisclosure.module.css";
 
 const actionClassName = "min-w-0 w-full !px-1.5 [@media(pointer:coarse)]:min-h-11";
 
-export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurposeData) {
+export function IconGallerySurface({ purposes, unavailable, folderPaths = {} }: IconGalleryPurposeData) {
   const router = useRouter();
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -43,6 +43,15 @@ export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurpose
     copyPending.current = true; setCopying(name); setFeedback("");
     try { await navigator.clipboard.writeText(example(name)); setFeedback(`نمونهٔ ${name} کپی شد.`); }
     catch { setFeedback("کپی ممکن نیست؛ نمونه را دستی انتخاب و کپی کنید."); }
+    finally { copyPending.current = false; setCopying(null); }
+  }
+
+  async function copyFolder(name: KoochIconName) {
+    const folder = folderPaths[name];
+    if (!folder || copyPending.current) return;
+    copyPending.current = true; setCopying(name); setFeedback("");
+    try { await navigator.clipboard.writeText(folder); setFeedback("آدرس پوشه کپی شد"); }
+    catch { setFeedback("کپی آدرس پوشه ممکن نیست؛ دسترسی کلیپ‌بورد را بررسی کنید."); }
     finally { copyPending.current = false; setCopying(null); }
   }
 
@@ -88,8 +97,25 @@ export function IconGallerySurface({ purposes, unavailable }: IconGalleryPurpose
             <h2 dir="rtl" className="flex items-center gap-2 text-sm font-medium">{categoryLabels[group]}<span className="text-xs font-normal text-muted-foreground">{members.length.toLocaleString("fa-IR")}</span></h2>
             <div className="grid min-w-0 grid-cols-2 items-start gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-8">
               {members.map(([name, icon]) => <article key={name} aria-label={`آیکون ${name}`} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3">
-                <div data-icon-preview className="grid h-16 w-full shrink-0 place-items-center rounded bg-muted">
+                <div data-icon-preview className="relative grid h-16 w-full shrink-0 place-items-center rounded bg-muted">
                   <KoochIcon name={name} size={size} style={{ width: sizes[size], height: sizes[size] }} className={colors[color].className} />
+                  <details className="absolute end-0 top-0 z-10" onKeyDown={event => {
+                    if (event.key === "Escape") {
+                      event.preventDefault(); event.stopPropagation();
+                      event.currentTarget.open = false;
+                      event.currentTarget.querySelector("summary")?.focus();
+                    }
+                  }}>
+                    <summary aria-label={`عملیات ${name}`} className="grid h-8 w-8 cursor-pointer list-none place-items-center rounded text-lg text-muted-foreground hover:bg-background focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">⋮</summary>
+                    <div dir="rtl" className="absolute end-0 top-full w-48 rounded-lg border border-border bg-card p-1 shadow-md">
+                      <KoochButton type="button" size="sm" variant="ghost" className="w-full" disabled={!folderPaths[name] || copying !== null}
+                        onClick={event => {
+                          const menu = event.currentTarget.closest("details");
+                          if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); }
+                          void copyFolder(name);
+                        }}>کپی آدرس پوشه</KoochButton>
+                    </div>
+                  </details>
                 </div>
                 <h3 dir="ltr" title={name} className="line-clamp-2 h-10 break-all text-center text-sm font-medium leading-5">{name}</h3>
                 <div dir="rtl" className="grid grid-cols-2 gap-1">
