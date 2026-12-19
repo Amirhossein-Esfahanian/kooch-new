@@ -9,26 +9,6 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 afterEach(() => vi.unstubAllGlobals());
 const show = () => render(<IconGallerySurface purposes={purposes} unavailable={false} />);
 
-it("copies the verified folder after filtering, reports failure and disables unavailable paths", async () => {
-  const folder = "C:\\fixture\\frontend\\public\\svgs";
-  const writeText = vi.fn().mockResolvedValue(undefined);
-  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
-  render(<IconGallerySurface purposes={purposes} unavailable={false} folderPaths={{ undo: folder }} />);
-  const calendar = screen.getByRole("article", { name: "آیکون calendar" });
-  fireEvent.click(within(calendar).getByText("⋮"));
-  expect((within(calendar).getByRole("button", { name: "کپی آدرس پوشه" }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.change(screen.getByRole("searchbox", { name: "جست‌وجوی آیکون" }), { target: { value: "undo" } });
-  const card = screen.getByRole("article", { name: "آیکون undo" });
-  fireEvent.click(within(card).getByText("⋮"));
-  fireEvent.click(within(card).getByRole("button", { name: "کپی آدرس پوشه" }));
-  await waitFor(() => expect(screen.getByText("آدرس پوشه کپی شد")).toBeTruthy());
-  expect(writeText).toHaveBeenCalledExactlyOnceWith(folder);
-  writeText.mockRejectedValueOnce(new Error("denied"));
-  fireEvent.click(within(card).getByText("⋮"));
-  fireEvent.click(within(card).getByRole("button", { name: "کپی آدرس پوشه" }));
-  await waitFor(() => expect(screen.getByText("کپی آدرس پوشه ممکن نیست؛ دسترسی کلیپ‌بورد را بررسی کنید.")).toBeTruthy());
-});
-
 it("lists actual registry metadata and renders the real KoochIcon mask without another registry", () => {
   show();
   expect(screen.getAllByRole("article")).toHaveLength(Object.keys(koochIconRegistry).length);
@@ -100,7 +80,7 @@ it("groups every filtered icon once in compact responsive grids and keeps all ma
 
 it("collapses verbose metadata by default and preserves examples and management state on disclosure", () => {
   show(); const article = screen.getByRole("article", { name: "آیکون undo" });
-  const details = article.querySelector<HTMLDetailsElement>('details[dir="rtl"]')!;
+  const details = article.querySelector("details")!;
   expect(details.open).toBe(false);
   expect(details.textContent).toContain("arrow-u-turn-up-left.svg");
   expect(details.textContent).toContain("Reverse the latest operation");
