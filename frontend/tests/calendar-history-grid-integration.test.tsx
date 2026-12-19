@@ -7,7 +7,7 @@ import { synchronizeCalendarHistoryUser, readCalendarOperationHistory } from "@/
 import type { CalendarRangeApplyPayload } from "@/components/CalendarRangeGridEditor";
 import type { PricingBulkEditDialogProps } from "@/components/pricing/PricingBulkEditDialog";
 
-const mocks = vi.hoisted(() => ({ api: vi.fn(), inventoryPreview: vi.fn(), pricingPreview: vi.fn(), success: vi.fn(), error: vi.fn() }));
+const mocks = vi.hoisted(() => ({ api: vi.fn(), inventoryPreview: vi.fn(), pricingPreview: vi.fn(), success: vi.fn(), error: vi.fn(), rangeHint: vi.fn() }));
 vi.mock("@/components/pricing/PricingBulkEditDialog", () => ({ default: ({ open, onSubmit }: PricingBulkEditDialogProps) => open ?
   <button onClick={() => onSubmit({ startDate: dayjs().format("YYYY-MM-DD"), endDate: dayjs().add(1, "day").format("YYYY-MM-DD"),
     weekdays: ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
@@ -19,7 +19,8 @@ vi.mock("@/lib/currency", async original => ({ ...await original<typeof import("
 vi.mock("@/lib/owner-api", async original => ({ ...await original<typeof import("@/lib/owner-api")>(),
   apiRequest: mocks.api, previewInventoryUndo: mocks.inventoryPreview, previewPricingUndo: mocks.pricingPreview }));
 vi.mock("@/components/CalendarRangeGridEditor", async original => ({ ...await original<typeof import("@/components/CalendarRangeGridEditor")>(),
-  CalendarRangeGridEditor: ({ onApplyRange, onCopyPricing, renderCellOverlay, toolbarEnd }: { toolbarEnd?: React.ReactNode; onApplyRange: (payload: CalendarRangeApplyPayload) => unknown; onCopyPricing?: (payload: CalendarRangeApplyPayload) => void; renderCellOverlay?: (row: { roomTypeId: number; label: string; days: { date: string }[] }, date: string) => React.ReactNode }) => {
+  CalendarRangeGridEditor: ({ onApplyRange, onCopyPricing, renderCellOverlay, toolbarEnd, rangeSelectionHint }: { rangeSelectionHint?: React.ReactNode; toolbarEnd?: React.ReactNode; onApplyRange: (payload: CalendarRangeApplyPayload) => unknown; onCopyPricing?: (payload: CalendarRangeApplyPayload) => void; renderCellOverlay?: (row: { roomTypeId: number; label: string; days: { date: string }[] }, date: string) => React.ReactNode }) => {
+    mocks.rangeHint(rangeSelectionHint);
     const date = dayjs().format("YYYY-MM-DD");
     const payload = { rowId: 20, startDate: date, endDate: date, value: 3, basePrice: 100, items: [{ rowId: 20, date }], selectionRangeCount: 1 };
     return <>{toolbarEnd}<button onClick={() => onApplyRange(payload)}>ثبت آزمایشی</button>
@@ -80,8 +81,7 @@ it("records committed inventory writes using preview cells rather than returned 
   expect(screen.getByRole("region", { name: "تغییرات اخیر تقویم" })).toBeTruthy();
   expect(screen.queryByText("تقویم ظرفیت اتاق‌ها")).toBeNull();
   expect(screen.getByRole("button", { name: "بازگردانی" })).toBeTruthy();
-  const help = screen.getByText("روی یک سلول کلیک کنید و بازه را با دستگیره‌ها تغییر دهید.");
-  expect(screen.getByRole("button", { name: "ثبت آزمایشی" }).compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(mocks.rangeHint).toHaveBeenCalledWith("روی یک سلول کلیک کنید و بازه را با دستگیره‌ها تغییر دهید.");
 });
 
 it("records pricing writes and price copy in the destination guest scope", async () => {

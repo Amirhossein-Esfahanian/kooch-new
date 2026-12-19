@@ -474,6 +474,7 @@ export function OwnerInventoryGrid({
                 minValueResolver={() => 0}
                 mode="inventory"
                 remainingInventory
+                rangeSelectionHint="روی یک سلول کلیک کنید و بازه را با دستگیره‌ها تغییر دهید."
                 onApplyRange={applyRange}
                 renderCell={(_row, _date, day, state) => (
                   <div
@@ -491,9 +492,6 @@ export function OwnerInventoryGrid({
                 valueLabel="موجودی باقی‌مانده"
               />}
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">
-              روی یک سلول کلیک کنید و بازه را با دستگیره‌ها تغییر دهید.
-            </p>
           </>
         )}
 

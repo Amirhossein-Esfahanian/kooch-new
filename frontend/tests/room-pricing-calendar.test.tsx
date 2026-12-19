@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import {
   RoomPricingCalendar,
   type RoomPricingCalendarRoom,
@@ -24,6 +25,47 @@ const days: RoomPricingCalendarRoom["days"] = [
 ];
 
 describe("shared RoomType pricing calendar presentation", () => {
+  it.each(["Available", "OnRequest", "Unavailable"] as const)("keeps editable zero inventory with %s status selectable, selected and subtly destructive", status => {
+    const select = vi.fn(), edit = vi.fn();
+    render(<RoomPricingCalendar valueKind="inventory" startOffset={0} renderDayOverlay={() => <button type="button">رزرو روز</button>}
+      rooms={[{ id: 7, name: "اتاق تست", onDaySelect: select, onDayEdit: edit,
+        days: [{ ...days[0], availableUnits: 0, status, priceLabel: "۰", priceAccessibleLabel: "۰" }] }]} />);
+    const cell = screen.getByRole("button", { name: /اتاق تست،.*موجودی باقی‌مانده ۰/ });
+    expect(cell.className).toContain("bg-[var(--theme-danger-soft)]");
+    expect(cell.className).toContain("text-destructive");
+    expect(within(cell).getByText("۰").className).toContain("text-destructive");
+    expect(cell.className).toContain("ring-primary");
+    expect(cell.className).toContain("hover:brightness-");
+    expect((cell as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "رزرو روز" }));
+    expect(select).not.toHaveBeenCalled();
+    fireEvent.click(cell); expect(select).toHaveBeenCalledExactlyOnceWith(days[0].date);
+    cell.focus(); expect(document.activeElement).toBe(cell);
+    fireEvent.doubleClick(cell); expect(edit).toHaveBeenCalledExactlyOnceWith(days[0].date);
+  });
+
+  it.each(["past", "disabled", "pricing", "read-only"])("does not apply editable-zero danger styling to %s dates", kind => {
+    const select = vi.fn();
+    render(<RoomPricingCalendar valueKind={kind === "pricing" ? "pricing" : "inventory"} startOffset={0}
+      rooms={[{ id: 7, name: "اتاق تست", onDaySelect: kind === "read-only" ? undefined : select,
+        days: [{ ...days[0], availableUnits: 0, isPast: kind === "past", isDisabled: kind === "disabled" }] }]} />);
+    const cell = screen.getByRole(kind === "read-only" ? "group" : "button", { name: /اتاق تست،/ });
+    expect(cell.className).toContain("bg-muted");
+    expect(cell.className).not.toContain("--theme-danger-soft");
+    if (kind === "past" || kind === "disabled") expect((cell as HTMLButtonElement).disabled).toBe(true);
+    if (kind === "past") expect(within(cell).getByText(days[0].priceLabel).className).toContain("text-muted-foreground");
+  });
+
+  it("reuses the existing Light/Dark danger surface and foreground tokens", () => {
+    const css = readFileSync("app/globals.css", "utf8");
+    const light = css.slice(css.indexOf(":root"), css.indexOf(".dark"));
+    const dark = css.slice(css.indexOf(".dark"));
+    for (const theme of [light, dark]) {
+      expect(theme).toContain("--theme-danger-soft:");
+      expect(theme).toContain("--destructive:");
+    }
+  });
+
   it("mutes past operator dates and prices without fading capacity or status indicators", () => {
     render(<RoomPricingCalendar rooms={[{
       id: 7, name: "Past room", days: [{ ...days[0], isPast: true, isHoliday: true }],

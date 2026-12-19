@@ -89,13 +89,17 @@ export function RoomPricingCalendar({
               const overlay = !isGuest ? renderDayOverlay?.(room, day.date) : null;
               const isAvailable = day.status === "Available" && day.availableUnits > 0;
               const isOnRequest = day.status === "OnRequest" && day.availableUnits > 0;
+              const editableZeroInventory = !isGuest && valueKind === "inventory" && day.availableUnits === 0 &&
+                !day.isPast && !day.isDisabled && Boolean(room.onDaySelect);
               const statusSurface = day.isPast
                 ? "bg-muted text-muted-foreground"
-                : isAvailable
-                  ? "bg-[var(--theme-success-soft)] text-foreground"
-                  : isOnRequest
-                    ? "bg-[var(--theme-warning-soft)] text-foreground"
-                    : "bg-muted text-muted-foreground";
+                : editableZeroInventory
+                  ? "bg-[var(--theme-danger-soft)] text-destructive"
+                  : isAvailable
+                    ? "bg-[var(--theme-success-soft)] text-foreground"
+                    : isOnRequest
+                      ? "bg-[var(--theme-warning-soft)] text-foreground"
+                      : "bg-muted text-muted-foreground";
               const bookingLabel = isAvailable ? "رزرو فوری" : isOnRequest ? "استعلامی" : "ناموجود";
               const bookingIconClass = isAvailable
                 ? "text-[var(--theme-success)]"
@@ -132,7 +136,7 @@ export function RoomPricingCalendar({
                     )}
                   </div>
                   <div className="text-center">
-                    <div className={`min-w-0 break-words text-[11px] leading-tight tabular-nums ${day.isPast ? "font-medium text-muted-foreground" : "font-bold text-foreground"}`}>{day.priceLabel}</div>
+                    <div className={`min-w-0 break-words text-[11px] leading-tight tabular-nums ${day.isPast ? "font-medium text-muted-foreground" : editableZeroInventory ? "font-bold text-destructive" : "font-bold text-foreground"}`}>{day.priceLabel}</div>
                   </div>
                   <div className={`text-left text-[9px] font-semibold leading-none tabular-nums text-muted-foreground ${overlay ? "pe-7" : ""}`}>
                     {day.availabilityLabel ?? <>{persianNumber(day.availableUnits)}{day.totalInventory == null ? null : `/${persianNumber(day.totalInventory)}`}</>}

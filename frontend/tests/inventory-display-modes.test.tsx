@@ -54,7 +54,7 @@ it.each(["پیش‌فرض", "جدول", "تقویم"] as const)("renders real %s
   await openView(mode);
   expect(screen.getByRole("button", { name: `نمایش ${mode}` }).getAttribute("aria-pressed")).toBe("true");
   if (mode === "جدول") expect(screen.getByRole("table")).toBeTruthy();
-  if (mode === "تقویم") expect(screen.getByRole("button", { name: "انتخاب همه روزها" })).toBeTruthy();
+  if (mode === "تقویم") expect(screen.getByRole("button", { name: "انتخاب همه" })).toBeTruthy();
   const toggle = screen.getByRole("switch", { name: "نمایش رزروها" });
   expect((toggle as HTMLInputElement).checked).toBe(true);
   expect(screen.getByRole("group", { name: "نوع نمایش موجودی" }).parentElement?.contains(toggle)).toBe(false);
@@ -63,6 +63,46 @@ it.each(["پیش‌فرض", "جدول", "تقویم"] as const)("renders real %s
   fireEvent.click(toggle); expect(screen.queryByRole("button", { name: "رزروهای روز" })).toBeNull();
   fireEvent.click(toggle); expect(screen.getAllByRole("button", { name: "رزروهای روز" }).length).toBeGreaterThan(0);
   expect(mocks.api.mock.calls).toHaveLength(requests);
+});
+
+it("shows the handle instruction only in the horizontal inventory range mode", async () => {
+  window.matchMedia = vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  await openView("پیش‌فرض");
+  const hint = "روی یک سلول کلیک کنید و بازه را با دستگیره‌ها تغییر دهید.";
+  expect(screen.getByText(hint)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب تکی" }));
+  expect(screen.queryByText(hint)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "انتخاب بازه‌ای" }));
+  expect(screen.getByText(hint)).toBeTruthy();
+  for (const mode of ["جدول", "تقویم"]) {
+    fireEvent.click(screen.getByRole("button", { name: `نمایش ${mode}` }));
+    expect(screen.queryByText(hint)).toBeNull();
+  }
+  fireEvent.click(screen.getByRole("button", { name: "نمایش پیش‌فرض" }));
+  expect(screen.getByText(hint)).toBeTruthy();
+  expect(writes()).toHaveLength(0);
+});
+
+it("hides range-handle help in the mobile single-selection view", async () => {
+  await openView("پیش‌فرض");
+  expect(screen.queryByText("روی یک سلول کلیک کنید و بازه را با دستگیره‌ها تغییر دهید.")).toBeNull();
+});
+
+it("keeps compact inventory select-all reversible, accessible and free of writes", async () => {
+  await openView("تقویم");
+  const selectAll = screen.getByRole("button", { name: "انتخاب همه" });
+  const editableDays = screen.getAllByRole("button", { name: /^اتاق تست،.*موجودی باقی‌مانده/ }).filter(button => !(button as HTMLButtonElement).disabled);
+  expect(editableDays.length).toBeGreaterThan(0);
+  expect(selectAll.className).toContain("text-primary");
+  expect(selectAll.className).toContain("!min-h-7");
+  expect(selectAll.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(selectAll);
+  expect(selectAll.getAttribute("aria-pressed")).toBe("true");
+  expect(editableDays.every(button => button.getAttribute("aria-pressed") === "true")).toBe(true);
+  fireEvent.click(selectAll);
+  expect(selectAll.getAttribute("aria-pressed")).toBe("false");
+  expect(editableDays.every(button => button.getAttribute("aria-pressed") === "false")).toBe(true);
+  expect(writes()).toHaveLength(0);
 });
 
 it.each(["پیش‌فرض", "جدول", "تقویم"] as const)("toggles pricing reservations in %s without refetching or changing selection", async mode => {

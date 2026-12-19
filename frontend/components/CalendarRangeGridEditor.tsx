@@ -129,6 +129,8 @@ export interface CalendarRangeGridEditorProps<
   /** When true, render a denser/smaller top selection-mode control suitable for compact headers. */
   compactSelectionModeControls?: boolean;
   toolbarEnd?: ReactNode;
+  /** Optional footer help, visible only while horizontal range selection is active. */
+  rangeSelectionHint?: ReactNode;
 }
 
 type RangeSelection = {
@@ -605,6 +607,7 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
   compactSelectionModeControls = false,
   valueLabel,
   toolbarEnd,
+  rangeSelectionHint,
   valueInputType = "number",
   minValueResolver,
   maxValueResolver,
@@ -1638,6 +1641,9 @@ export function CalendarRangeGridEditor<Row extends CalendarGridRow, Value>({
           </p>
         )}
       </div>
+      {selectionMode === "range" && rangeSelectionHint && (
+        <p className="mt-2 hidden text-xs text-muted-foreground md:block">{rangeSelectionHint}</p>
+      )}
     </div>
   );
 }
