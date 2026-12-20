@@ -35,6 +35,39 @@ it("uses bulk-pricing copy and hides visual date labels while preserving accessi
   expect(screen.getByRole("dialog", { name: "انتخاب بازه قیمت‌گذاری" })).toBeTruthy();
   expect(submit).not.toHaveBeenCalled();
 });
+it("keeps footer visual and focus order save/cancel/reset with the existing responsive sizing and actions", async () => {
+  const submit = vi.fn(), onOpenChange = vi.fn();
+  render(<PricingBulkEditDialog open rooms={[{ id: 1, label: "دبل", basePrice: 1000 }]} initialSelectedRoomIds={[1]}
+    initialStartDate="2030-08-24" initialEndDate="2030-08-24" onOpenChange={onOpenChange} onSubmit={submit} />);
+  const input = await screen.findByRole("textbox", { name: "اتاق دبل" });
+  const save = screen.getByRole("button", { name: "ذخیره" });
+  const cancel = screen.getByRole("button", { name: "انصراف" });
+  const reset = screen.getByRole("button", { name: "پاک کردن فرم" });
+  const footer = reset.parentElement!;
+  expect(within(footer).getAllByRole("button")).toEqual([save, cancel, reset]);
+  expect(save.parentElement).toBe(cancel.parentElement);
+  expect(save.parentElement?.parentElement).toBe(footer);
+  expect(footer.closest('[dir="rtl"]')).toBeTruthy();
+  expect(footer.className).toContain("flex-col gap-3");
+  expect(footer.className).toContain("sm:flex-row sm:items-center sm:justify-between");
+  expect(save.parentElement?.className).toContain("flex-col gap-2 sm:flex-row");
+  expect(save.parentElement?.className).not.toContain("reverse");
+  for (const button of [save, cancel, reset]) {
+    expect(button.className).toContain("w-full sm:w-auto");
+    expect(button.className).toContain("min-h-10 px-4 py-2 text-sm");
+    expect(button.getAttribute("type")).toBe("button");
+    expect(button.tabIndex).toBe(0);
+    button.focus(); expect(document.activeElement).toBe(button);
+  }
+  expect(save.className).toContain("bg-primary");
+  expect(cancel.className).toContain("border-border");
+  expect(reset.className).toContain("border-border");
+  fireEvent.change(input, { target: { value: "2000" } });
+  fireEvent.click(reset);
+  await waitFor(() => expect((screen.getByRole("textbox", { name: "اتاق دبل" }) as HTMLInputElement).value).toBe(""));
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(cancel); expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+});
 it.each([
   ["2030-08-24", "2030-08-24", "2030-08-25", ["2030-08-24"]],
   ["2030-08-24", "2030-08-26", "2030-08-27", ["2030-08-24", "2030-08-25", "2030-08-26"]],

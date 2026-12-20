@@ -732,24 +732,7 @@ export function PricingBulkEditDialog({
         </div>
 
         <div className="flex flex-col gap-3 border-t border-border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <KoochButton
-            className="w-full sm:w-auto"
-            onClick={resetForm}
-            type="button"
-            variant="outline"
-          >
-            پاک کردن فرم
-          </KoochButton>
-
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <KoochButton
-              className="w-full sm:w-auto"
-              onClick={() => onOpenChange(false)}
-              type="button"
-              variant="outline"
-            >
-              انصراف
-            </KoochButton>
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
             <KoochButton
               className="w-full sm:w-auto"
               disabled={saving}
@@ -760,7 +743,23 @@ export function PricingBulkEditDialog({
             >
               ذخیره
             </KoochButton>
+            <KoochButton
+              className="w-full sm:w-auto"
+              onClick={() => onOpenChange(false)}
+              type="button"
+              variant="outline"
+            >
+              انصراف
+            </KoochButton>
           </div>
+          <KoochButton
+            className="w-full sm:w-auto"
+            onClick={resetForm}
+            type="button"
+            variant="outline"
+          >
+            پاک کردن فرم
+          </KoochButton>
         </div>
       </KoochCard>
 
