@@ -9,7 +9,7 @@ export type KoochSvgIconProps = Omit<HTMLAttributes<HTMLSpanElement>, "children"
   mirrorInRtl?: boolean;
 };
 
-const dimensions: Record<KoochSvgIconSize, string> = {
+export const koochIconDimensions: Record<KoochSvgIconSize, string> = {
   xs: "0.75rem",
   sm: "1rem",
   md: "1.25rem",
@@ -32,7 +32,7 @@ export function KoochSvgIcon({
   const hasAccessibleName = Boolean(ariaLabel?.trim() || ariaLabelledBy?.trim());
   const hidden = ariaHidden ?? (hasAccessibleName ? undefined : true);
   const maskStyle: CSSProperties & { "--kooch-icon-size": string } = {
-    "--kooch-icon-size": dimensions[size],
+    "--kooch-icon-size": koochIconDimensions[size],
     WebkitMask: `url("${src}") center / contain no-repeat`,
     mask: `url("${src}") center / contain no-repeat`,
     ...style,

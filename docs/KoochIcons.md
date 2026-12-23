@@ -13,7 +13,7 @@ The destination already contained exact byte-for-byte copies of all 20 sources a
 
 All 20 files have `viewBox="0 0 640 640"`, pass the existing SVG/mask safety validation, and have distinct byte and normalized-geometry hashes within the batch. None contains embedded license evidence. The supplied README explicitly leaves SVG licensing for the project owner to verify; its bundled font license is not an SVG license. The managed inventory records this reviewed but **unverified** status, not legal clearance or an invented license. Licensing remains unresolved before publication/distribution.
 
-Only `assets/icons/light/*.svg` is registered. Preview HTML, backgrounds, fonts, Regular/Glass sets and `draw-icons.js` are not imported or connected; animation paths and all production navigation remain unchanged. The gallery reflects the new registry entries automatically; browser visual verification is separate from registry/DOM tests.
+Only `assets/icons/light/*.svg` is registered. Preview HTML, backgrounds, fonts and Regular/Glass sets are not imported. In 6F-18D2 the exact `draw-icons.js` definitions are reused separately for opt-in animation; the source file itself and all production navigation remain unchanged. The gallery reflects the new registry entries automatically; browser visual verification is separate from registry/DOM tests.
 
 Local publication limitation observed during this import: the existing publisher renames its receipt from repository staging, so a review plan on another Windows volume fails with `EXDEV`. The failed attempt rolled back without adding mappings. This batch was applied through the same engine using private CLI review files on the repository volume (under ignored `.kooch-dev-icons/6f-18d1/`); engine/access/stale-plan/locking code was not changed. The default cross-volume web-import limitation is not fixed by this asset-only task.
 
@@ -40,6 +40,59 @@ Verification: **69 focused tests passed, 0 failed/skipped** across gallery, fold
 Purpose and license-review prose live only in the managed inventory in this document. Its optional **License review** column is created by an approved import/edit when evidence is supplied; an absent column or empty cell means **not recorded**, not an inferred license. Existing rows are not backfilled. The registry continues to own executable metadata; private review plans are temporary proposals/receipts, not another live metadata source.
 
 SVG replacements preserve semantic metadata. Replacement-specific asset license evidence is recorded on the local replacement operation, separately from the semantic inventory's existing review note. Do not treat the previous asset's note as a license for new bytes. The local journal is rollback/provenance evidence, not a second registry; current executable mappings still come only from KoochIcon.
+
+## Optional draw animation — 6F-18D2 (2026-12-23)
+
+`KoochIcon` accepts `animation?: "none" | "draw"` (default **none**) and
+`animationDuration?: number` (milliseconds, default **640**). Non-finite,
+zero or negative durations fall back to 640ms. Existing sizes, direction
+overrides, labels, classes, styles and asset mappings are unchanged.
+
+```tsx
+<KoochIcon name="navLightDashboard" animation="draw" />
+<button type="button" data-kooch-icon-draw-trigger>
+  <KoochIcon name="navLightGuests" animation="draw" animationDuration={800} />
+  مهمانان
+</button>
+```
+
+Icon hover or focus-visible activates a single CSS sequence. To activate from
+a larger control, explicitly add `data-kooch-icon-draw-trigger` to that control;
+its hover and keyboard focus-visible activate descendant opt-in icons. Disabled
+or `aria-disabled="true"` designated controls do not activate that parent rule.
+Decorative icons remain hidden from assistive technology; the parent supplies
+the action name. Icons do not acquire a new tab stop. No consumer is migrated.
+
+`components/icon-draw-definitions.ts` stores the exact 20 supplied Light
+artworks and centerline traces from `_incoming/navigation-icons/draw-icons.js`,
+separate from the semantic registry. `KoochDrawIcon.tsx` is an internal opt-in
+renderer using the existing KoochSvgIcon static mask and shared dimensions.
+Static/default and unsupported semantic icons instantiate no SVG animation
+layers. Unknown definitions fall back to the original static mask.
+
+Each animated instance receives a React useId-based mask ID. White alpha-mask
+traces clip the original artwork, filled with `currentColor`; they do not
+replace or reshape it. Original reveal widths, normalized delays/durations,
+linear base/overlay fades and cubic-bezier(.36,.08,.28,.98) trace easing are
+preserved. Duration scales the complete sequence. CSS runs once per activation,
+without loops, timers or JS animation scheduling. Leaving the activating state
+restores the resting static icon; reentry can replay it.
+
+`KoochDrawIcon.module.css` enables animation only with supported stroke CSS and
+`prefers-reduced-motion: no-preference`. Otherwise the original mask stays
+fully visible and the overlay stays hidden. RTL mirroring applies to the whole
+instance under the existing policy; all navLight defaults remain unmirrored.
+No animation layers carry accessible names or keyboard focus. License status
+of the supplied artwork remains unverified as recorded in 6F-18D1.
+
+Verification: **80 focused tests passed, 0 failed/skipped** (draw behavior and
+existing registry/assets). A final checksum assertion rerun passed **1 test**,
+with 24 already-covered tests deliberately filtered out. TypeScript and
+`icons:validate` passed (77 registered, documentation consistent).
+Actual browser
+animation smoothness, CSS/SVG mask rendering across browsers, theme appearance
+and hover/focus replay require browser verification; DOM tests do not establish
+those visual properties.
 
 ## Architecture and responsibilities — implemented
 
@@ -214,6 +267,8 @@ This task did not perform recovery, remove locks/staging, change live files/perm
 | Prop | Type | Default / actual behavior |
 | --- | --- | --- |
 | `name` | `KoochIconName` | Required on KoochIcon; only registered keys are supported. |
+| `animation` | `"none" \| "draw"` | KoochIcon only; default `none`. Draw is supported for the 20 navLight assets, otherwise static fallback. |
+| `animationDuration` | `number` | KoochIcon only; milliseconds, default 640. Invalid/nonpositive values fall back to 640. |
 | `src` | `string` | Required on KoochSvgIcon; asset URL used in both `mask` and `WebkitMask`. Not accepted by the semantic facade. |
 | `size` | `KoochSvgIconSize` | KoochIcon: `lg`; KoochSvgIcon: `sm`. See sizes below. |
 | `mirrorInRtl` | `boolean` | Renderer: false. Facade: explicit prop, then registry metadata, then false. An explicit false disables a registry default. |
@@ -240,7 +295,7 @@ KoochIcon still defaults to 24px at the standard root size and KoochSvgIcon to 1
 
 ### Color, themes and assets
 
-Both components render `inline-block shrink-0 bg-current` with centered, contained, nonrepeating CSS/WebKit masks. CSS `color` determines `currentColor`; use existing semantic classes such as `text-primary`, `text-muted-foreground` or `text-destructive`. Existing inline `backgroundColor` overrides remain supported. There is no separate `color`, `stroke`, multicolor or theme prop.
+Static icons render `inline-block shrink-0 bg-current` with centered, contained, nonrepeating CSS/WebKit masks. Opt-in draw icons keep this static mask inside a sizing/accessibility wrapper and add the reviewed SVG reveal layer described above. CSS `color` determines `currentColor`; use existing semantic classes such as `text-primary`, `text-muted-foreground` or `text-destructive`. Existing inline `backgroundColor` overrides remain supported for static icons. There is no separate `color`, `stroke`, multicolor or theme prop.
 
 The SVG's alpha controls the mask, so existing opacity/duotone geometry is retained, but its original RGB colors are not rendered. This is intentionally a monochrome renderer, unsuitable for preserving multicolor logos. Browser loading of the URL is implicit in CSS; there is no JavaScript fetch, inline SVG insertion, sanitization, URL allowlist, fallback asset or automatic recoloring of external markup. Supply reviewed static URLs or authorized server-provided entity URLs, not arbitrary untrusted strings.
 
