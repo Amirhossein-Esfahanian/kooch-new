@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   pathname: "/admin",
   authLoading: false,
+  role: "SuperAdmin", permissions: [] as string[], userId: 7,
   push: vi.fn(), replace: vi.fn(), clearSession: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
@@ -13,9 +14,9 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/components/auth/AuthSessionProvider", () => ({
   useAuthSession: () => ({
-    authenticated: true, loading: mocks.authLoading, platformRole: "SuperAdmin", platformPermissions: [],
+    authenticated: true, loading: mocks.authLoading, platformRole: mocks.role, platformPermissions: mocks.permissions,
     workspaces: ["account", "admin", "owner"],
-    user: { fullName: "سارا رضایی", email: "sara@example.test" },
+    user: { userId: mocks.userId, fullName: "سارا رضایی", email: "sara@example.test" },
     clearSession: mocks.clearSession,
   }),
   resolveSessionDestination: (_session: unknown, workspace: string) => `/${workspace}`,
@@ -51,7 +52,82 @@ function renderPanel(panel: "admin" | "owner", pathname?: string) {
   return render(<Layout><div>محتوای صفحه</div></Layout>);
 }
 
-beforeEach(() => { vi.clearAllMocks(); mocks.authLoading = false; });
+beforeEach(() => { vi.clearAllMocks(); mocks.authLoading = false; mocks.role = "SuperAdmin"; mocks.permissions = []; mocks.userId = 7; sessionStorage.clear(); });
+
+describe("Admin sidebar grouping", () => {
+  it("keeps standalone entries first and assigns every authorized route exactly once", () => {
+    renderPanel("admin");
+    const nav = within(screen.getByRole("complementary")).getByRole("navigation");
+    const links = Array.from(nav.querySelectorAll("a"));
+    expect(links.slice(0, 2).map(link => link.textContent)).toEqual(["داشبورد", "کارهای من"]);
+    expect(links).toHaveLength(17);
+    expect(new Set(links.map(link => link.getAttribute("href"))).size).toBe(17);
+    expect(Array.from(nav.querySelectorAll("summary"), summary => summary.textContent)).toEqual([
+      "اقامتگاه‌ها", "کاربران", "رزرو و فروش", "مالی", "نظارت", "تنظیمات",
+    ]);
+    const properties = within(nav).getByText("اقامتگاه‌ها").closest("details")!;
+    expect(Array.from(properties.querySelectorAll("a"), link => link.textContent)).toEqual(["مدیریت اقامتگاه‌ها", "اعضای اقامتگاه‌ها", "مدیریت امکانات"]);
+  });
+
+  it("hides empty unauthorized groups without changing menu permission gates", () => {
+    mocks.role = "AdminAssistant";
+    renderPanel("admin");
+    const nav = within(screen.getByRole("complementary")).getByRole("navigation");
+    expect(within(nav).queryByText("مالی")).toBeNull();
+    expect(within(nav).queryByText("نظارت")).toBeNull();
+    expect(within(nav).queryByText("مدیریت نظرات")).toBeNull();
+    expect(within(nav).queryByText("کاربران مدیریتی سامانه")).toBeNull();
+    expect(within(nav).getByText("مدیریت مهمان‌ها")).toBeTruthy();
+  });
+
+  it("expands active nested routes, persists other choices through navigation and remount", () => {
+    const view = renderPanel("admin", "/admin/reservations/42");
+    const sales = screen.getByText("رزرو و فروش").closest("details")!;
+    expect(sales.open).toBe(true);
+    const propertySummary = screen.getByText("اقامتگاه‌ها");
+    fireEvent.click(propertySummary);
+    expect(propertySummary.closest("details")!.open).toBe(true);
+    mocks.pathname = "/admin/tasks";
+    view.rerender(<AdminLayout>محتوای صفحه</AdminLayout>);
+    expect(propertySummary.closest("details")!.open).toBe(true);
+    view.unmount();
+    renderPanel("admin", "/admin/reports");
+    expect(screen.getByText("اقامتگاه‌ها").closest("details")!.open).toBe(true);
+    expect(screen.getByText("نظارت").closest("details")!.open).toBe(true);
+    expect(screen.getByRole("link", { name: "گزارش‌ها" }).getAttribute("aria-current")).toBe("page");
+    const summary = screen.getByText("نظارت");
+    expect(document.getElementById(summary.getAttribute("aria-controls")!)).toBeTruthy();
+  });
+
+  it("keeps all icons directly accessible when collapsed and restores groups for mobile", () => {
+    renderPanel("admin");
+    fireEvent.click(screen.getByRole("button", { name: "جمع کردن منو" }));
+    const nav = within(screen.getByRole("complementary")).getByRole("navigation");
+    expect(nav.querySelector("details")).toBeNull();
+    expect(within(nav).getAllByRole("link")).toHaveLength(17);
+    const link = within(nav).getByRole("link", { name: "تسویه‌ها" });
+    expect(link.getAttribute("title")).toBe("تسویه‌ها");
+    expect(link.querySelector('[aria-hidden="true"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "نمایش منو" }));
+    expect(nav.querySelectorAll("details")).toHaveLength(6);
+  });
+
+  it("isolates preferences by account and tolerates corrupted or unavailable storage", () => {
+    sessionStorage.setItem("kooch:admin-navigation:7", "broken");
+    const view = renderPanel("admin");
+    fireEvent.click(screen.getByText("مالی"));
+    expect(screen.getByText("مالی").closest("details")!.open).toBe(true);
+    view.unmount();
+    mocks.userId = 8;
+    const second = renderPanel("admin");
+    expect(screen.getByText("مالی").closest("details")!.open).toBe(false);
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Unavailable"); });
+    fireEvent.click(screen.getByText("مالی"));
+    expect(screen.getByText("مالی").closest("details")!.open).toBe(true);
+    spy.mockRestore();
+    second.unmount();
+  });
+});
 
 it.each([
   ["admin", "admin"], ["owner", "owner"], ["admin", "owner"], ["owner", "admin"],

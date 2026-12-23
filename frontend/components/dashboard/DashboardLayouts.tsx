@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   resolveSessionDestination,
@@ -29,6 +29,8 @@ import {
   type AccountNotification,
 } from "@/lib/account-notifications";
 import { KoochIcon } from "../KoochIcon";
+import disclosureStyles from "@/components/KoochDisclosure.module.css";
+import { KoochDropdownChevron } from "@/components/KoochFormControls";
 
 type DashboardMenuItem = {
   href: string;
@@ -138,6 +140,67 @@ const adminMenuItems: DashboardMenuItem[] = [
   },
   { label: "تنظیمات", icon: "/svgs/cogs.svg", href: "/admin/settings" },
 ];
+
+const adminNavigationGroups = [
+  { id: "properties", label: "اقامتگاه‌ها", paths: ["/admin/properties", "/admin/property-members", "/admin/amenities"] },
+  { id: "users", label: "کاربران", paths: ["/admin/users", "/admin/guests"] },
+  { id: "sales", label: "رزرو و فروش", paths: ["/admin/reservations", "/admin/reviews", "/admin/promotions"] },
+  { id: "finance", label: "مالی", paths: ["/admin/settlements", "/admin/wallet/withdrawals"] },
+  { id: "monitoring", label: "نظارت", paths: ["/admin/reports", "/admin/activity-history"] },
+  { id: "settings", label: "تنظیمات", paths: ["/admin/site-settings", "/admin/reservation-settings", "/admin/settings"] },
+];
+
+function isMenuItemActive(item: DashboardMenuItem, pathname: string) {
+  const path = item.href.split("#")[0];
+  return !item.href.includes("#") && (item.exact ? pathname === path : pathname === path || pathname.startsWith(`${path}/`));
+}
+
+function AdminNavigationGroups({ items, pathname, collapsed, renderItem }: {
+  items: DashboardMenuItem[]; pathname: string; collapsed: boolean;
+  renderItem: (item: DashboardMenuItem) => ReactNode;
+}) {
+  const { user } = useAuthSession();
+  const key = user?.userId ? `kooch:admin-navigation:${user.userId}` : null;
+  const prefix = useId();
+  const activeGroup = adminNavigationGroups.find(group => items.some(item =>
+    group.paths.includes(item.href) && isMenuItemActive(item, pathname)))?.id;
+  const [preferences, setPreferences] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    let saved: Record<string, boolean> = {};
+    try {
+      const value: unknown = key ? JSON.parse(sessionStorage.getItem(key) ?? "{}") : {};
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        saved = Object.fromEntries(Object.entries(value).filter(([id, open]) =>
+          adminNavigationGroups.some(group => group.id === id) && typeof open === "boolean"));
+      }
+    } catch { /* Storage is optional; navigation remains usable. */ }
+    if (activeGroup) saved[activeGroup] = true;
+    setPreferences(saved);
+  }, [key, pathname, activeGroup]);
+
+  const toggle = (id: string, open: boolean) => {
+    const next = { ...preferences, [id]: open };
+    setPreferences(next);
+    try { if (key) sessionStorage.setItem(key, JSON.stringify(next)); } catch { /* Nonessential preference. */ }
+  };
+  return <>
+    {["/admin", "/admin/tasks"].map(path => items.find(item => item.href === path)).filter((item): item is DashboardMenuItem => Boolean(item)).map(renderItem)}
+    {adminNavigationGroups.map(group => {
+      const children = group.paths.flatMap(path => items.filter(item => item.href === path));
+      if (!children.length) return null;
+      if (collapsed) return <div key={group.id} className="grid gap-1">{children.map(renderItem)}</div>;
+      const open = preferences[group.id] ?? children.some(item => isMenuItemActive(item, pathname));
+      return <details key={group.id} open={open} className={`group/nav ${disclosureStyles.animated}`}>
+        <summary aria-expanded={open} aria-controls={`${prefix}-${group.id}`}
+          onClick={event => { event.preventDefault(); toggle(group.id, !open); }}
+          className="flex cursor-pointer list-none items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
+          {group.label}<KoochDropdownChevron open={open} />
+        </summary>
+        <div id={`${prefix}-${group.id}`} className="grid gap-1">{children.map(renderItem)}</div>
+      </details>;
+    })}
+  </>;
+}
 
 function canViewAdminMenuItem(
   item: DashboardMenuItem,
@@ -468,7 +531,7 @@ export function AdminLayout({
   const logoUrl = settingValue(siteSettings, "site.logoUrl").trim();
 
   return (
-    <DashboardShell integratedHeader menuItems={visibleAdminMenuItems} enableAdminReservationLinks canManageAnnouncements={platformRole === "SuperAdmin" || platformPermissions.includes("ManageNotifications")} siteBranding={{ name: siteName, logoUrl }}>
+    <DashboardShell groupedAdminNavigation integratedHeader menuItems={visibleAdminMenuItems} enableAdminReservationLinks canManageAnnouncements={platformRole === "SuperAdmin" || platformPermissions.includes("ManageNotifications")} siteBranding={{ name: siteName, logoUrl }}>
       {children}
     </DashboardShell>
   );
@@ -621,6 +684,7 @@ export function DashboardHomeContent({
 
 function DashboardShell({
   children,
+  groupedAdminNavigation = false,
   canManageAnnouncements = false,
   currentWorkspaceId,
   enableAdminReservationLinks = false,
@@ -632,6 +696,7 @@ function DashboardShell({
   workspaceOptions = [],
 }: {
   children: ReactNode | ((darkMode: boolean) => ReactNode);
+  groupedAdminNavigation?: boolean;
   canManageAnnouncements?: boolean;
   currentWorkspaceId?: string;
   enableAdminReservationLinks?: boolean;
@@ -788,6 +853,7 @@ function DashboardShell({
       )}
       <div className="flex h-full">
         <DashboardSidebar
+          groupedAdminNavigation={groupedAdminNavigation}
           collapsed={collapsed}
           currentWorkspaceId={currentWorkspaceId}
           darkMode={darkMode}
@@ -848,6 +914,7 @@ function DashboardShell({
 
 function DashboardSidebar({
   collapsed,
+  groupedAdminNavigation = false,
   currentWorkspaceId,
   darkMode,
   menuItems,
@@ -862,6 +929,7 @@ function DashboardSidebar({
   workspaceOptions,
 }: {
   collapsed: boolean;
+  groupedAdminNavigation?: boolean;
   currentWorkspaceId?: string;
   darkMode: boolean;
   menuItems: DashboardMenuItem[];
@@ -951,7 +1019,8 @@ function DashboardSidebar({
         )}
 
         <nav className="mt-6 grid min-h-0 flex-1 content-start gap-1 overflow-y-auto">
-          {menuItems.map((item) => {
+          {(() => {
+            const renderItem = (item: DashboardMenuItem) => {
             const hrefPath = item.href.split("#")[0];
             const isHashLink = item.href.includes("#");
             const active = isHashLink
@@ -971,6 +1040,9 @@ function DashboardSidebar({
                 } ${collapsed ? "md:justify-center" : "justify-start"}`}
                 href={item.href}
                 key={item.label}
+                aria-label={groupedAdminNavigation ? item.label : undefined}
+                aria-current={groupedAdminNavigation && active ? "page" : undefined}
+                title={groupedAdminNavigation && collapsed ? item.label : undefined}
               >
                 {/* <span
                   className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-xs ${
@@ -987,7 +1059,11 @@ function DashboardSidebar({
                 </span>
               </Link>
             );
-          })}
+            };
+            return groupedAdminNavigation
+              ? <AdminNavigationGroups items={menuItems} pathname={pathname} collapsed={collapsed && !mobileOpen} renderItem={renderItem} />
+              : menuItems.map(renderItem);
+          })()}
         </nav>
 
         <footer className="mt-3 shrink-0 border-t border-border pt-3" data-slot="sidebar-profile">
