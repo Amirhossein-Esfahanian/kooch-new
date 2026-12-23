@@ -55,6 +55,65 @@ function renderPanel(panel: "admin" | "owner", pathname?: string) {
 beforeEach(() => { vi.clearAllMocks(); mocks.authLoading = false; mocks.role = "SuperAdmin"; mocks.permissions = []; mocks.userId = 7; sessionStorage.clear(); });
 
 describe("Admin sidebar grouping", () => {
+  const expectedLightAssets: Record<string, string> = {
+    "/admin": "gauge-high", "/admin/tasks": "tasks",
+    "/admin/properties": "hotel", "/admin/property-members": "building-user", "/admin/amenities": "concierge-bell",
+    "/admin/users": "user-gear", "/admin/guests": "user-group-simple",
+    "/admin/reservations": "calendar-circle-user", "/admin/reviews": "comments-alt", "/admin/promotions": "gift-card",
+    "/admin/settlements": "receipt", "/admin/wallet/withdrawals": "money-bill-transfer",
+    "/admin/reports": "pie-chart", "/admin/activity-history": "history",
+    "/admin/site-settings": "gear-complex-code", "/admin/reservation-settings": "folder-gear", "/admin/settings": "screwdriver-wrench",
+  };
+
+  it("uses all 17 approved Light mappings and scopes draw activation to individual links", () => {
+    renderPanel("admin");
+    const nav = within(screen.getByRole("complementary")).getByRole("navigation");
+    const links = Array.from(nav.querySelectorAll("a"));
+    const ids: string[] = [];
+    for (const link of links) {
+      const expected = expectedLightAssets[link.getAttribute("href")!];
+      expect(expected).toBeTruthy();
+      expect(link.hasAttribute("data-kooch-icon-draw-trigger")).toBe(true);
+      const icon = link.firstElementChild as HTMLElement;
+      expect(icon.style.getPropertyValue("--kooch-icon-size")).toBe("1.5rem");
+      expect(icon.style.getPropertyValue("--draw-time")).toBe("640ms");
+      expect(icon.getAttribute("aria-hidden")).toBe("true");
+      expect(icon.className).not.toContain("mirrorInRtl");
+      expect((icon.firstElementChild as HTMLElement).style.mask).toContain(`/svgs/navigation/light/${expected}.svg`);
+      expect(icon.querySelector('svg[aria-hidden="true"][focusable="false"]')).toBeTruthy();
+      ids.push(icon.querySelector("mask")!.id);
+    }
+    expect(links).toHaveLength(17);
+    expect(new Set(ids).size).toBe(17);
+    expect(nav.querySelector("details[data-kooch-icon-draw-trigger], summary[data-kooch-icon-draw-trigger]")).toBeNull();
+    expect(nav.hasAttribute("data-kooch-icon-draw-trigger")).toBe(false);
+    const dashboard = within(nav).getByRole("link", { name: "داشبورد" });
+    dashboard.focus();
+    expect(document.activeElement).toBe(dashboard);
+    expect(dashboard.getAttribute("aria-current")).toBe("page");
+    expect(dashboard.className).toContain("text-white");
+  });
+
+  it("preserves per-link animations and dimensions in collapsed and mobile navigation", () => {
+    renderPanel("admin");
+    fireEvent.click(screen.getByRole("button", { name: "جمع کردن منو" }));
+    const nav = within(screen.getByRole("complementary")).getByRole("navigation");
+    expect(nav.querySelectorAll("a[data-kooch-icon-draw-trigger] mask")).toHaveLength(17);
+    expect(nav.querySelector("details")).toBeNull();
+    expect(within(nav).getByRole("link", { name: "کارهای من" }).getAttribute("title")).toBe("کارهای من");
+    fireEvent.click(screen.getByRole("button", { name: "نمایش منو" }));
+    expect(nav.querySelectorAll("a[data-kooch-icon-draw-trigger] mask")).toHaveLength(17);
+    expect(nav.querySelectorAll("details")).toHaveLength(6);
+  });
+
+  it("leaves Owner navigation icons and activation unchanged", () => {
+    renderPanel("owner");
+    const nav = within(screen.getByRole("complementary")).getByRole("navigation");
+    expect(nav.querySelector("[data-kooch-icon-draw-trigger], mask")).toBeNull();
+    expect((within(nav).getByRole("link", { name: "داشبورد" }).firstElementChild as HTMLElement).style.mask)
+      .toContain("/svgs/tachometer-alt.svg");
+  });
+
   it("keeps standalone entries first and assigns every authorized route exactly once", () => {
     renderPanel("admin");
     const nav = within(screen.getByRole("complementary")).getByRole("navigation");

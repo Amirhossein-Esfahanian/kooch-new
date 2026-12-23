@@ -28,7 +28,7 @@ import {
   markNotificationRead,
   type AccountNotification,
 } from "@/lib/account-notifications";
-import { KoochIcon } from "../KoochIcon";
+import { KoochIcon, type KoochIconName } from "../KoochIcon";
 import disclosureStyles from "@/components/KoochDisclosure.module.css";
 import { KoochDropdownChevron } from "@/components/KoochFormControls";
 
@@ -59,86 +59,86 @@ const menuIcons = {
 } as const;
 
 type MenuIconName = keyof typeof menuIcons;
-const adminMenuItems: DashboardMenuItem[] = [
+const adminMenuItems: (Omit<DashboardMenuItem, "icon"> & { icon: KoochIconName })[] = [
   {
     label: "داشبورد",
-    icon: "/svgs/tachometer-alt.svg",
+    icon: "navLightDashboard",
     href: "/admin",
     exact: true,
   },
   {
     label: "مدیریت اقامتگاه‌ها",
-    icon: "/svgs/hotel.svg",
+    icon: "navLightProperties",
     href: "/admin/properties",
   },
   {
     label: "کاربران مدیریتی سامانه",
-    icon: "/svgs/user-beard-bolt.svg",
+    icon: "navLightAdministrators",
     href: "/admin/users",
     platformPermission: "ManageUsers",
   },
   {
     label: "اعضای اقامتگاه‌ها",
-    icon: "/svgs/building-user.svg",
+    icon: "navLightPropertyMembers",
     href: "/admin/property-members",
     platformPermission: "ManageUsers",
   },
-  { label: "مدیریت مهمان‌ها", icon: "/svgs/users.svg", href: "/admin/guests" },
-  { label: "مدیریت نظرات", icon: "/svgs/list.svg", href: "/admin/reviews", platformPermission: "ManageReviews", superAdminOnly: true },
+  { label: "مدیریت مهمان‌ها", icon: "navLightGuests", href: "/admin/guests" },
+  { label: "مدیریت نظرات", icon: "navLightReviews", href: "/admin/reviews", platformPermission: "ManageReviews", superAdminOnly: true },
   {
     label: "مدیریت امکانات",
-    icon: "/svgs/folder-gear.svg",
+    icon: "navLightAmenities",
     href: "/admin/amenities",
     platformPermission: "ManageAmenities",
   },
   {
     label: "تنظیمات سایت",
-    icon: "/svgs/gear-complex-code.svg",
+    icon: "navLightSiteSettings",
     href: "/admin/site-settings",
     platformPermission: "ManageSettings",
   },
   {
     label: "تنظیمات رزرو",
-    icon: "/svgs/square-sliders.svg",
+    icon: "navLightBookingSettings",
     href: "/admin/reservation-settings",
   },
   {
     label: "مدیریت رزروها",
-    icon: "/svgs/address-card.svg",
+    icon: "navLightReservations",
     href: "/admin/reservations",
   },
   {
     label: "کارهای من",
-    icon: "/svgs/list.svg",
+    icon: "navLightTasks",
     href: "/admin/tasks",
     platformPermission: "ManageReservations",
   },
-  { label: "پروموشن‌ها", icon: "/svgs/tags.svg", href: "/admin/promotions" },
+  { label: "پروموشن‌ها", icon: "navLightPromotions", href: "/admin/promotions" },
   {
     label: "گزارش‌ها",
-    icon: "/svgs/list.svg",
+    icon: "navLightReports",
     href: "/admin/reports",
     platformPermission: "ViewReports",
   },
   {
     label: "تاریخچه فعالیت‌ها",
-    icon: "/svgs/list.svg",
+    icon: "navLightActivity",
     href: "/admin/activity-history",
     platformPermission: "ViewReports",
   },
   {
     label: "تسویه‌ها",
-    icon: "/svgs/receipt.svg",
+    icon: "navLightSettlements",
     href: "/admin/settlements",
     platformPermission: "ManagePayments",
   },
   {
     label: "درخواست‌های برداشت",
-    icon: "/svgs/receipt.svg",
+    icon: "navLightWithdrawals",
     href: "/admin/wallet/withdrawals",
     platformPermission: "ManagePayments",
   },
-  { label: "تنظیمات", icon: "/svgs/cogs.svg", href: "/admin/settings" },
+  { label: "تنظیمات", icon: "navLightSettings", href: "/admin/settings" },
 ];
 
 const adminNavigationGroups = [
@@ -1043,6 +1043,7 @@ function DashboardSidebar({
                 aria-label={groupedAdminNavigation ? item.label : undefined}
                 aria-current={groupedAdminNavigation && active ? "page" : undefined}
                 title={groupedAdminNavigation && collapsed ? item.label : undefined}
+                data-kooch-icon-draw-trigger={groupedAdminNavigation ? "" : undefined}
               >
                 {/* <span
                   className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-xs ${
@@ -1053,7 +1054,9 @@ function DashboardSidebar({
                         : "bg-white/70"
                   }`}
                 ></span> */}
-                <MenuIcon icon={item.icon} />
+                {groupedAdminNavigation
+                  ? <KoochIcon name={item.icon as KoochIconName} size="lg" animation="draw" />
+                  : <MenuIcon icon={item.icon} />}
                 <span className={collapsed ? "md:hidden" : ""}>
                   {item.label}
                 </span>
