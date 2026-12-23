@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { KoochButton } from "@/components/KoochButton";
+import { KoochSwitch } from "@/components/KoochSwitch";
 import { KoochField, KoochInput, KoochSelect } from "@/components/KoochFormControls";
 import { KoochIcon, koochIconRegistry, type KoochIconName } from "@/components/KoochIcon";
 import type { KoochSvgIconSize } from "@/components/KoochSvgIcon";
@@ -28,6 +29,8 @@ export function IconGallerySurface({ purposes, unavailable, folderPaths = {} }: 
   const [color, setColor] = useState<keyof typeof colors>("primary");
   const [theme, setTheme] = useState("light");
   const [direction, setDirection] = useState("rtl");
+  const [drawPreview, setDrawPreview] = useState(false);
+  const [animationDuration, setAnimationDuration] = useState(640);
   const [copying, setCopying] = useState<KoochIconName | null>(null);
   const [feedback, setFeedback] = useState("");
   const copyPending = useRef(false);
@@ -38,7 +41,7 @@ export function IconGallerySurface({ purposes, unavailable, folderPaths = {} }: 
   const search = query.trim().toLocaleLowerCase();
   const visible = entries.filter(([name, icon]) => (category === "all" || category === icon.category) &&
     [name, icon.src, icon.category, categoryLabels[icon.category], purposes[name] ?? ""].some(value => value.toLocaleLowerCase().includes(search)));
-  const example = (name: KoochIconName) => `<KoochIcon name="${name}" size="${size}" className="${colors[color].className}" />`;
+  const example = (name: KoochIconName) => `<KoochIcon name="${name}" size="${size}"${drawPreview ? ` animation="draw" animationDuration={${animationDuration}}` : ""} className="${colors[color].className}" />`;
 
   async function copy(name: KoochIconName) {
     if (copyPending.current) return;
@@ -97,6 +100,11 @@ export function IconGallerySurface({ purposes, unavailable, folderPaths = {} }: 
         <KoochField label="جهت پیش‌نمایش"><KoochSelect value={direction} onChange={event => setDirection(event.target.value)}>
           <option value="rtl">راست به چپ (RTL)</option><option value="ltr">چپ به راست (LTR)</option>
         </KoochSelect></KoochField>
+        <KoochSwitch label="پیش‌نمایش رسم آیکون" checked={drawPreview} onChange={event => setDrawPreview(event.target.checked)} />
+        <KoochField label={`مدت انیمیشن: ${animationDuration.toLocaleString("fa-IR")} میلی‌ثانیه`}>
+          <KoochInput type="range" min={200} max={1500} step={10} value={animationDuration} disabled={!drawPreview}
+            onChange={event => setAnimationDuration(Number(event.target.value))} />
+        </KoochField>
       </fieldset>
       {unavailable && <p role="status" className="text-sm text-warning">توضیحات کاربرد در دسترس نیست؛ خود آیکون‌ها از رجیستری نمایش داده می‌شوند.</p>}
       <p role="status" className="text-sm text-muted-foreground">{visible.length.toLocaleString("fa-IR")} از {entries.length.toLocaleString("fa-IR")} آیکون</p>
@@ -109,8 +117,11 @@ export function IconGallerySurface({ purposes, unavailable, folderPaths = {} }: 
             <h2 dir="rtl" className="flex items-center gap-2 text-sm font-medium">{categoryLabels[group]}<span className="text-xs font-normal text-muted-foreground">{members.length.toLocaleString("fa-IR")}</span></h2>
             <div className="grid min-w-0 grid-cols-2 items-start gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-8">
               {members.map(([name, icon]) => <article key={name} aria-label={`آیکون ${name}`} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3">
-                <div data-icon-preview className="relative grid h-16 w-full shrink-0 place-items-center rounded bg-muted">
-                  <KoochIcon name={name} size={size} style={{ width: sizes[size], height: sizes[size] }} className={colors[color].className} />
+                <div data-icon-preview data-kooch-icon-draw-trigger={drawPreview ? "" : undefined}
+                  tabIndex={drawPreview ? 0 : undefined} role="group" aria-label={`پیش‌نمایش ${name}`}
+                  className="relative grid h-16 w-full shrink-0 place-items-center rounded bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+                  <KoochIcon name={name} size={size} animation={drawPreview ? "draw" : "none"} animationDuration={animationDuration}
+                    style={{ width: sizes[size], height: sizes[size] }} className={colors[color].className} />
                   <details className="absolute end-0 top-0 z-10" onKeyDown={event => {
                     if (event.key === "Escape") {
                       event.preventDefault(); event.stopPropagation(); event.currentTarget.open = false;

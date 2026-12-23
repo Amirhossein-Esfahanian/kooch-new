@@ -160,6 +160,42 @@ Prefer KoochIcon for a registered UI meaning; use KoochSvgIcon for an existing d
 
 Open **`/dev/icons` on the currently running frontend development origin**. Do not assume port 3000; use the existing server's URL. No service restart or additional endpoint is required to use the route once the development server has picked up the files.
 
+### Draw preview — 6F-18D5
+
+The **پیش‌نمایش رسم آیکون** switch is off by default. When enabled, preview
+regions request the existing `animation="draw"` API, using a local duration
+slider from **200 to 1500ms**, initially **640ms** (10ms steps). Duration is
+retained while the switch is off but resets on gallery remount. These settings
+are neither persisted nor written to the registry or production defaults.
+Copyable examples reflect the current animation request and duration.
+
+Hover the fixed-size preview area or Tab to it to activate drawing. The explicit
+`data-kooch-icon-draw-trigger` is on that preview region, not the card/category;
+its focus-visible outline uses the existing semantic focus token. Unsupported
+icons remain static through KoochIcon's own fallback, without a gallery-specific
+support registry or SVG renderer. Original card/grid classes and preview sizes
+are preserved. Size, semantic color, theme and RTL/LTR controls remain local.
+Async loading/error fallback and reduced-motion behavior come from the shared
+icon implementation. All management controls and development access guards
+remain unchanged.
+
+Replacement review: `scripts/icon-replacement.mjs` reuses a matching asset or
+creates `/svgs/icon-<hash>.svg`, never overwriting the old SVG. The current draw
+renderer resolves definitions by the mapped Light asset filename, not semantic
+name. A replacement at a new hashed path therefore becomes static, rather than
+replaying obsolete artwork; reusing another supported Light asset uses that
+asset's definition. No stale-definition mismatch was confirmed in this managed
+flow. Automatic generation/migration of drawing definitions for replacement
+artwork is **not implemented**. Direct out-of-band overwrites of original files
+are outside this immutable replacement workflow and are not runtime hash-checked.
+
+Verification: **15 focused gallery tests passed, 0 failed/skipped**. TypeScript
+and `git diff --check` passed. Tests cover defaults/bounds, supported and static
+fallback previews, focusable activation, unchanged card/grid classes and sizes,
+management controls and folder operations. Browser animation
+appearance and actual rendered card stability remain browser-unverified;
+simulated DOM checks are not visual verification.
+
 - The standalone page lists all current `koochIconRegistry` entries directly: semantic name, SVG filename, category, documented purpose and default RTL behavior. It renders actual KoochIcon components, not recreated inline SVGs, an alternate renderer or a manually copied asset list. Newly registered names appear with development recompilation/HMR; reload the page to refresh server-read purpose prose when needed.
 - Search matches name, filename/path, category and purpose; category filtering intersects the search. Size selection uses the real `xs`, `sm`, `md`, `lg`, `xl` API (12/16/20/24/32px at the standard root). Semantic foreground/primary/muted/success/warning/danger colors reuse project tokens. Light/Dark and RTL/LTR controls affect only the preview scope; they do not change document direction, persisted theme preferences or other screens.
 - Each entry shows a selectable component example reflecting current size/color settings, plus a labeled copy button. Clipboard copying uses the existing browser API; unavailable/denied clipboard access reports a manual-copy alternative instead of introducing an insecure fallback. Copying does not modify any file.

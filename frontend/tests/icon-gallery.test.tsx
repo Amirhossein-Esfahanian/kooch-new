@@ -9,6 +9,67 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 afterEach(() => vi.unstubAllGlobals());
 const show = () => render(<IconGallerySurface purposes={purposes} unavailable={false} />);
 
+it("keeps animation opt-in and previews only supported icons with local bounded duration controls", async () => {
+  const storageWrite = vi.spyOn(Storage.prototype, "setItem");
+  const view = show();
+  const toggle = screen.getByRole("switch", { name: "پیش‌نمایش رسم آیکون" }) as HTMLInputElement;
+  const duration = screen.getByRole("slider", { name: /مدت انیمیشن/ }) as HTMLInputElement;
+  expect(toggle.checked).toBe(false);
+  expect(duration.value).toBe("640");
+  expect(duration.disabled).toBe(true);
+  expect(duration.min).toBe("200"); expect(duration.max).toBe("1500");
+  expect(document.querySelector("[data-icon-preview] svg")).toBeNull();
+  const supported = screen.getByRole("article", { name: "آیکون navLightDashboard" });
+  const cardClass = supported.className;
+  const preview = within(supported).getByRole("group", { name: "پیش‌نمایش navLightDashboard" });
+  const previewClass = preview.className;
+  fireEvent.click(toggle);
+  await waitFor(() => expect(document.querySelectorAll("[data-icon-preview] mask")).toHaveLength(20));
+  expect(duration.disabled).toBe(false);
+  expect((preview.firstElementChild as HTMLElement).style.getPropertyValue("--draw-time")).toBe("640ms");
+  expect(preview.getAttribute("tabindex")).toBe("0");
+  expect(preview.hasAttribute("data-kooch-icon-draw-trigger")).toBe(true);
+  preview.focus(); expect(document.activeElement).toBe(preview);
+  for (const milliseconds of [200, 1500]) {
+    fireEvent.change(duration, { target: { value: String(milliseconds) } });
+    expect((preview.firstElementChild as HTMLElement).style.getPropertyValue("--draw-time")).toBe(`${milliseconds}ms`);
+    expect(supported.querySelector("code")?.textContent).toContain(`animationDuration={${milliseconds}}`);
+  }
+  fireEvent.change(screen.getByRole("combobox", { name: "اندازه" }), { target: { value: "xl" } });
+  expect((preview.firstElementChild as HTMLElement).style.width).toBe("32px");
+  expect((preview.firstElementChild as HTMLElement).style.height).toBe("32px");
+  expect(supported.className).toBe(cardClass); expect(preview.className).toBe(previewClass);
+  const unsupported = screen.getByRole("article", { name: "آیکون undo" });
+  expect(unsupported.querySelector("svg")).toBeNull();
+  expect(unsupported.querySelector<HTMLElement>('[style*="mask"]')!.style.mask).toContain(koochIconRegistry.undo.src);
+  for (const label of ["ویرایش undo", "فایل آیکون undo", "حذف آیکون undo", "کپی نمونهٔ undo"]) {
+    expect(within(unsupported).getByRole("button", { name: label })).toBeTruthy();
+  }
+  expect(screen.getByRole("button", { name: "افزودن آیکون" })).toBeTruthy();
+  fireEvent.click(toggle);
+  expect(document.querySelector("[data-icon-preview] svg")).toBeNull();
+  expect(preview.hasAttribute("data-kooch-icon-draw-trigger")).toBe(false);
+  expect(preview.hasAttribute("tabindex")).toBe(false);
+  expect(storageWrite).not.toHaveBeenCalled(); storageWrite.mockRestore();
+  view.unmount(); show();
+  expect((screen.getByRole("slider", { name: /مدت انیمیشن/ }) as HTMLInputElement).value).toBe("640");
+  expect((screen.getByRole("switch", { name: "پیش‌نمایش رسم آیکون" }) as HTMLInputElement).checked).toBe(false);
+});
+
+it("keeps replacement assets static instead of replaying obsolete artwork for the semantic name", async () => {
+  const original = Object.getOwnPropertyDescriptor(koochIconRegistry, "navLightDashboard")!;
+  try {
+    Object.defineProperty(koochIconRegistry, "navLightDashboard", { ...original,
+      value: { ...original.value, src: "/svgs/icon-replacement-fixture.svg" } });
+    show();
+    fireEvent.click(screen.getByRole("switch", { name: "پیش‌نمایش رسم آیکون" }));
+    await waitFor(() => expect(document.querySelectorAll("[data-icon-preview] mask")).toHaveLength(19));
+    const replaced = screen.getByRole("article", { name: "آیکون navLightDashboard" });
+    expect(replaced.querySelector("svg")).toBeNull();
+    expect(replaced.querySelector<HTMLElement>('[style*="mask"]')!.style.mask).toContain("icon-replacement-fixture.svg");
+  } finally { Object.defineProperty(koochIconRegistry, "navLightDashboard", original); }
+});
+
 it("shows all 20 Light navigation registrations through the existing gallery search and category", () => {
   show();
   fireEvent.change(screen.getByRole("searchbox", { name: "جست‌وجوی آیکون" }), { target: { value: "navLight" } });
@@ -38,6 +99,7 @@ it("keeps folder actions disabled without a verified path and copies an authorit
   vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
   vi.stubGlobal("fetch", fetch);
   render(<IconGallerySurface purposes={purposes} unavailable={false} folderPaths={{ undo: folder }} />);
+  fireEvent.click(screen.getByRole("switch", { name: "پیش‌نمایش رسم آیکون" }));
   const calendar = screen.getByRole("article", { name: "آیکون calendar" });
   fireEvent.click(within(calendar).getByText("⋮"));
   for (const label of ["کپی آدرس پوشه", "باز کردن پوشه"]) expect((within(calendar).getByRole("button", { name: label }) as HTMLButtonElement).disabled).toBe(true);
