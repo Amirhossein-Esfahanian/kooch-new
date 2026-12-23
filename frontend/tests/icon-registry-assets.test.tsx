@@ -90,12 +90,12 @@ describe("6F-18B canonical icon registry and assets", () => {
 
   it("resolves every semantic name through the same renderer with a valid category and existing asset", () => {
     const names = Object.keys(koochIconRegistry) as KoochIconName[];
-    expect(names).toHaveLength(57);
+    expect(names).toHaveLength(77);
     const { container } = render(<>{names.map((name) => <KoochIcon key={name} name={name} />)}</>);
     names.forEach((name, index) => {
       const definition = koochIconRegistry[name];
       expect(["actions", "controls", "navigation", "status", "files"]).toContain(definition.category);
-      expect(definition.src).toMatch(/^\/svgs\/[a-z0-9-]+\.svg$/);
+      expect(definition.src).toMatch(/^\/svgs\/(?:navigation\/light\/)?[a-z0-9-]+\.svg$/);
       expect(parse(readFileSync(`public${definition.src}`, "utf8")).querySelector("parsererror")).toBeNull();
       expect((container.children[index] as HTMLElement).style.mask).toContain(definition.src);
     });
@@ -129,5 +129,39 @@ describe("6F-18B canonical icon registry and assets", () => {
     const icons = container.querySelectorAll("span");
     names.forEach((name, index) => expect(icons[index].className.includes("mirrorInRtl")).toBe(["undo", "redo", "previous", "next"].includes(name)));
     expect(icons[names.length].className).not.toContain("mirrorInRtl");
+  });
+});
+
+describe("6F-18D1 independently registered Light navigation icons", () => {
+  const lightIcons = [
+    ["navLightDashboard", "gauge-high"], ["navLightProperties", "hotel"],
+    ["navLightAdministrators", "user-gear"], ["navLightPropertyMembers", "building-user"],
+    ["navLightGuests", "user-group-simple"], ["navLightReviews", "comments-alt"],
+    ["navLightAmenities", "concierge-bell"], ["navLightSiteSettings", "gear-complex-code"],
+    ["navLightBookingSettings", "folder-gear"], ["navLightReservations", "calendar-circle-user"],
+    ["navLightTasks", "tasks"], ["navLightPromotions", "gift-card"],
+    ["navLightReports", "pie-chart"], ["navLightActivity", "history"],
+    ["navLightSettlements", "receipt"], ["navLightWithdrawals", "money-bill-transfer"],
+    ["navLightSettings", "screwdriver-wrench"], ["navLightGifts", "gifts"],
+    ["navLightHouseBuilding", "house-building"], ["navLightUserBeardBolt", "user-beard-bolt"],
+  ] as const;
+
+  it("keeps exactly 20 new independent navigation meanings and 57 legacy mappings", () => {
+    expect(Object.keys(koochIconRegistry).filter(name => name.startsWith("navLight")).sort()).toEqual(lightIcons.map(([name]) => name).sort());
+    expect(Object.keys(koochIconRegistry).filter(name => !name.startsWith("navLight"))).toHaveLength(57);
+    expect(koochIconRegistry.history.src).toBe("/svgs/history.svg");
+  });
+
+  it.each(lightIcons)("validates and renders %s using the original nested %s.svg", (name, filename) => {
+    const definition = koochIconRegistry[name];
+    expect(definition).toEqual({ src: `/svgs/navigation/light/${filename}.svg`, category: "navigation", mirrorInRtl: false });
+    const svg = parse(readFileSync(`public${definition.src}`, "utf8"));
+    expect(svg.querySelector("parsererror")).toBeNull();
+    expect(svg.documentElement.getAttribute("viewBox")).toBe("0 0 640 640");
+    expect(svg.querySelector("script,foreignObject,image,style,use,animate,set,linearGradient,radialGradient")).toBeNull();
+    const { container } = render(<div dir="rtl"><KoochIcon name={name} size="sm" /></div>);
+    const icon = container.querySelector<HTMLElement>('[style*="mask"]')!;
+    expect(icon.style.mask).toContain(definition.src);
+    expect(icon.className).not.toContain("mirrorInRtl");
   });
 });

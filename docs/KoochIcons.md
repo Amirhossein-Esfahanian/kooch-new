@@ -1,9 +1,23 @@
 # KoochIcons
 
-Status: maintained documentation of the current implementation. Updated: 2026-12-19 (local Icon Manager action fix).
+Status: maintained documentation of the current implementation. Updated: 2026-12-22 (6F-18D1 Light navigation registration).
 Paths below are relative to the repository root. This document consolidates the 6F-18 contracts and supersedes duplicated icon API notes in [UI_GUIDELINES.md](UI_GUIDELINES.md).
 
 ## Maintenance and source of truth
+
+### Light navigation assets — 6F-18D1 (2026-12-22)
+
+Twenty validated monochrome Light SVGs are registered independently under `navLight…` names and `/svgs/navigation/light/`. The 17 menu meanings follow `_incoming/navigation-icons/config.js` (`KOOCH_PREVIEW_NAV`); `navLightGifts`, `navLightHouseBuilding` and `navLightUserBeardBolt` are the three remaining alternatives listed in `KOOCH_PREVIEW_ICONS.light`, not new menu destinations. All belong to `navigation`, retain their original direction (`mirrorInRtl: false`) and render through the existing registry/gallery without changing production consumers.
+
+The destination already contained exact byte-for-byte copies of all 20 sources at inspection. The existing private staging/import engine reuses those validated assets and adds only new semantic mappings and managed documentation entries: no SVG overwrite, deletion or geometry normalization. Independent staging filenames distinguish this approved batch from legacy same-basename assets; the engine still resolves the exact existing nested asset, checks the complete baseline, requires explicit approval/license acknowledgment and uses its normal write lock. Existing names/mappings remain unchanged, including the separate `/svgs/history.svg` icon. No importer, renderer, gallery or backend behavior is extended.
+
+All 20 files have `viewBox="0 0 640 640"`, pass the existing SVG/mask safety validation, and have distinct byte and normalized-geometry hashes within the batch. None contains embedded license evidence. The supplied README explicitly leaves SVG licensing for the project owner to verify; its bundled font license is not an SVG license. The managed inventory records this reviewed but **unverified** status, not legal clearance or an invented license. Licensing remains unresolved before publication/distribution.
+
+Only `assets/icons/light/*.svg` is registered. Preview HTML, backgrounds, fonts, Regular/Glass sets and `draw-icons.js` are not imported or connected; animation paths and all production navigation remain unchanged. The gallery reflects the new registry entries automatically; browser visual verification is separate from registry/DOM tests.
+
+Local publication limitation observed during this import: the existing publisher renames its receipt from repository staging, so a review plan on another Windows volume fails with `EXDEV`. The failed attempt rolled back without adding mappings. This batch was applied through the same engine using private CLI review files on the repository volume (under ignored `.kooch-dev-icons/6f-18d1/`); engine/access/stale-plan/locking code was not changed. The default cross-volume web-import limitation is not fixed by this asset-only task.
+
+Verification: **68 distinct focused registry/asset/gallery tests passed, no remaining failures**. After correcting the new test fixture to the existing `size="sm"` API, its 20 Light cases passed again; 35 already-covered cases were intentionally excluded from that rerun. `icons:validate` reports **77 registered icons** and a consistent managed inventory. Direct comparisons confirmed preservation of all 57 legacy mappings and exact source/destination bytes for all 20 Light assets. These are SVG/parser/registry and simulated-DOM checks, not real-browser visual or licensing approval.
 
 ### Development gallery folder actions (2026-12-19)
 
@@ -268,65 +282,85 @@ This consumer deliberately retains the original left-facing `arrow-u-turn-up-lef
 This managed table is generated from `koochIconRegistry`; do not edit its paths, categories or RTL metadata by hand. Intended-usage prose is preserved when the tool updates it. Static asset registration does not implement a product action or authorize replacing approved screen icons.
 
 <!-- icons:inventory:start -->
-| Name | File under /svgs/ | Category | Mirror in RTL | Intended usage |
-| --- | --- | --- | --- | --- |
-| `calendar` | calendar-2.svg | controls | false | Open calendar. |
-| `edit` | edit.svg | actions | false | Edit action. |
-| `reset` | repeat-3.svg | actions | false | Restore initial/default value; not Undo or Refresh. |
-| `delete` | trash-alt.svg | actions | false | Delete action. |
-| `listl` | list-l.svg | controls | false | Existing list-view control. |
-| `editl` | edit-l.svg | actions | false | Existing light edit variant; preserve incumbent usage. |
-| `deletel` | trash-alt-l.svg | actions | false | Existing light delete variant. |
-| `capacity` | bed-bunk.svg | status | false | Capacity/accommodation information. |
-| `price` | tags.svg | status | false | Pricing information. |
-| `audit` | list.svg | navigation | false | Existing audit/activity destination. |
-| `suspend` | ban.svg | actions | false | Suspend/block action. |
-| `view` | eye.svg | actions | false | View/show action. |
-| `plus` | plus-circle.svg | controls | false | Add/increment. |
-| `minus` | minus-circle.svg | controls | false | Remove/decrement. |
-| `notification` | bell-l.svg | navigation | false | Notifications. |
-| `logout` | left-from-bracket-l.svg | navigation | false | Existing logout geometry; no automatic mirroring. |
-| `account` | user-circle-l.svg | navigation | false | Account/profile. |
-| `menu` | sidebar-flip-l.svg | navigation | false | Existing menu/sidebar control. |
-| `close` | x-l.svg | controls | false | Dismiss control. |
-| `home` | house-l.svg | navigation | false | Home destination. |
-| `messages` | message-l.svg | navigation | false | Messages. |
-| `dark` | moon-cloud-l.svg | controls | false | Existing dark-theme control. |
-| `light` | sun-alt-l.svg | controls | false | Existing light-theme control. |
-| `search` | search-l.svg | controls | false | Search control. |
-| `warning` | alert.svg | status | false | Warning. |
-| `info` | info.svg | status | false | Information. |
-| `success` | success.svg | status | false | Existing success indicator. |
-| `error` | error.svg | status | false | Error indicator. |
-| `undo` | arrow-u-turn-up-left.svg | actions | true | Reverse a committed operation; RTL default true, with the CalendarRecentChanges exception above. |
-| `redo` | arrow-u-turn-up-right.svg | actions | true | Reapply a reverted operation only where supported; no Redo feature is added. RTL default true. |
-| `rotateLeft` | arrow-rotate-left.svg | actions | false | Physical counterclockwise rotation, not Undo. |
-| `rotateRight` | arrow-rotate-forward.svg | actions | false | Physical clockwise rotation, not Redo/Refresh. |
-| `previous` | arrow-square-left.svg | navigation | true | Logical previous item/page; RTL default true. |
-| `next` | arrow-square-right.svg | navigation | true | Logical next item/page; RTL default true. |
-| `arrowLeft` | long-arrow-left.svg | navigation | false | Literal left direction. |
-| `arrowRight` | long-arrow-right.svg | navigation | false | Literal right direction. |
-| `quickAction` | bolt.svg | actions | false | Quick action, not success. |
-| `selectChecked` | check-square.svg | controls | false | Checked selection indicator; does not replace checkbox semantics. |
-| `check` | check.svg | status | false | Checked/accepted indicator. |
-| `complete` | circle-check.svg | status | false | Completed-state indicator; does not replace existing success usage. |
-| `collapse` | compress.svg | controls | false | Collapse/exit expanded view. |
-| `expand` | expand-alt.svg | controls | false | Expand/full-size view. |
-| `copy` | copy.svg | actions | false | Copy content. |
-| `download` | download.svg | files | false | Download/export file. |
-| `erase` | eraser.svg | actions | false | Erase content, distinct from Delete/Reset. |
-| `externalLink` | external-link.svg | navigation | false | External destination; fixed geometry. |
-| `hide` | eye-slash.svg | actions | false | Hide visibility; pairs with view. |
-| `clearFilters` | filter-slash.svg | controls | false | Clear filter controls. |
-| `history` | history.svg | navigation | false | Read history independently of Undo eligibility; existing approved two-path/duotone asset. |
-| `link` | link.svg | actions | false | Link/copy-link action. |
-| `lock` | lock-keyhole.svg | actions | false | Lock action. |
-| `unlock` | lock-open-alt.svg | actions | false | Unlock action. |
-| `print` | print.svg | files | false | Print document. |
-| `refresh` | refresh.svg | actions | false | Reload authoritative data, not Undo/Reset. |
-| `save` | save.svg | files | false | Save/persist content. |
-| `sort` | sort-up-down.svg | controls | false | Sorting control. |
-| `upload` | upload.svg | files | false | Upload file. |
+| Name | File under /svgs/ | Category | Mirror in RTL | Intended usage | License review |
+| --- | --- | --- | --- | --- | --- |
+| `calendar` | calendar-2.svg | controls | false | Open calendar. |  |
+| `edit` | edit.svg | actions | false | Edit action. |  |
+| `reset` | repeat-3.svg | actions | false | Restore initial/default value; not Undo or Refresh. |  |
+| `delete` | trash-alt.svg | actions | false | Delete action. |  |
+| `listl` | list-l.svg | controls | false | Existing list-view control. |  |
+| `editl` | edit-l.svg | actions | false | Existing light edit variant; preserve incumbent usage. |  |
+| `deletel` | trash-alt-l.svg | actions | false | Existing light delete variant. |  |
+| `capacity` | bed-bunk.svg | status | false | Capacity/accommodation information. |  |
+| `price` | tags.svg | status | false | Pricing information. |  |
+| `audit` | list.svg | navigation | false | Existing audit/activity destination. |  |
+| `suspend` | ban.svg | actions | false | Suspend/block action. |  |
+| `view` | eye.svg | actions | false | View/show action. |  |
+| `plus` | plus-circle.svg | controls | false | Add/increment. |  |
+| `minus` | minus-circle.svg | controls | false | Remove/decrement. |  |
+| `notification` | bell-l.svg | navigation | false | Notifications. |  |
+| `logout` | left-from-bracket-l.svg | navigation | false | Existing logout geometry; no automatic mirroring. |  |
+| `account` | user-circle-l.svg | navigation | false | Account/profile. |  |
+| `menu` | sidebar-flip-l.svg | navigation | false | Existing menu/sidebar control. |  |
+| `close` | x-l.svg | controls | false | Dismiss control. |  |
+| `home` | house-l.svg | navigation | false | Home destination. |  |
+| `messages` | message-l.svg | navigation | false | Messages. |  |
+| `dark` | moon-cloud-l.svg | controls | false | Existing dark-theme control. |  |
+| `light` | sun-alt-l.svg | controls | false | Existing light-theme control. |  |
+| `search` | search-l.svg | controls | false | Search control. |  |
+| `warning` | alert.svg | status | false | Warning. |  |
+| `info` | info.svg | status | false | Information. |  |
+| `success` | success.svg | status | false | Existing success indicator. |  |
+| `error` | error.svg | status | false | Error indicator. |  |
+| `undo` | arrow-u-turn-up-left.svg | actions | true | Reverse a committed operation; RTL default true, with the CalendarRecentChanges exception above. |  |
+| `redo` | arrow-u-turn-up-right.svg | actions | true | Reapply a reverted operation only where supported; no Redo feature is added. RTL default true. |  |
+| `rotateLeft` | arrow-rotate-left.svg | actions | false | Physical counterclockwise rotation, not Undo. |  |
+| `rotateRight` | arrow-rotate-forward.svg | actions | false | Physical clockwise rotation, not Redo/Refresh. |  |
+| `previous` | arrow-square-left.svg | navigation | true | Logical previous item/page; RTL default true. |  |
+| `next` | arrow-square-right.svg | navigation | true | Logical next item/page; RTL default true. |  |
+| `arrowLeft` | long-arrow-left.svg | navigation | false | Literal left direction. |  |
+| `arrowRight` | long-arrow-right.svg | navigation | false | Literal right direction. |  |
+| `quickAction` | bolt.svg | actions | false | Quick action, not success. |  |
+| `selectChecked` | check-square.svg | controls | false | Checked selection indicator; does not replace checkbox semantics. |  |
+| `check` | check.svg | status | false | Checked/accepted indicator. |  |
+| `complete` | circle-check.svg | status | false | Completed-state indicator; does not replace existing success usage. |  |
+| `collapse` | compress.svg | controls | false | Collapse/exit expanded view. |  |
+| `expand` | expand-alt.svg | controls | false | Expand/full-size view. |  |
+| `copy` | copy.svg | actions | false | Copy content. |  |
+| `download` | download.svg | files | false | Download/export file. |  |
+| `erase` | eraser.svg | actions | false | Erase content, distinct from Delete/Reset. |  |
+| `externalLink` | external-link.svg | navigation | false | External destination; fixed geometry. |  |
+| `hide` | eye-slash.svg | actions | false | Hide visibility; pairs with view. |  |
+| `clearFilters` | filter-slash.svg | controls | false | Clear filter controls. |  |
+| `history` | history.svg | navigation | false | Read history independently of Undo eligibility; existing approved two-path/duotone asset. |  |
+| `link` | link.svg | actions | false | Link/copy-link action. |  |
+| `lock` | lock-keyhole.svg | actions | false | Lock action. |  |
+| `unlock` | lock-open-alt.svg | actions | false | Unlock action. |  |
+| `print` | print.svg | files | false | Print document. |  |
+| `refresh` | refresh.svg | actions | false | Reload authoritative data, not Undo/Reset. |  |
+| `save` | save.svg | files | false | Save/persist content. |  |
+| `sort` | sort-up-down.svg | controls | false | Sorting control. |  |
+| `upload` | upload.svg | files | false | Upload file. |  |
+| `navLightAdministrators` | navigation/light/user-gear.svg | navigation | false | Light navigation: کاربران مدیریتی سامانه (config.js: administrators); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightAmenities` | navigation/light/concierge-bell.svg | navigation | false | Light navigation: مدیریت امکانات (config.js: amenities); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightDashboard` | navigation/light/gauge-high.svg | navigation | false | Light navigation: داشبورد (config.js: dashboard); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightGuests` | navigation/light/user-group-simple.svg | navigation | false | Light navigation: مدیریت مهمان‌ها (config.js: guests); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightProperties` | navigation/light/hotel.svg | navigation | false | Light navigation: مدیریت اقامتگاه‌ها (config.js: properties); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightPropertyMembers` | navigation/light/building-user.svg | navigation | false | Light navigation: اعضای اقامتگاه‌ها (config.js: property-members); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightReviews` | navigation/light/comments-alt.svg | navigation | false | Light navigation: مدیریت نظرات (config.js: reviews); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightSiteSettings` | navigation/light/gear-complex-code.svg | navigation | false | Light navigation: تنظیمات سایت (config.js: site-settings); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightActivity` | navigation/light/history.svg | navigation | false | Light navigation: تاریخچه فعالیت‌ها (config.js: activity); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightBookingSettings` | navigation/light/folder-gear.svg | navigation | false | Light navigation: تنظیمات رزرو (config.js: booking-settings); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightPromotions` | navigation/light/gift-card.svg | navigation | false | Light navigation: پروموشن‌ها (config.js: promotions); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightReports` | navigation/light/pie-chart.svg | navigation | false | Light navigation: گزارش‌ها (config.js: reports); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightReservations` | navigation/light/calendar-circle-user.svg | navigation | false | Light navigation: مدیریت رزروها (config.js: reservations); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightSettlements` | navigation/light/receipt.svg | navigation | false | Light navigation: تسویه‌ها (config.js: settlements); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightTasks` | navigation/light/tasks.svg | navigation | false | Light navigation: کارهای من (config.js: tasks); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightWithdrawals` | navigation/light/money-bill-transfer.svg | navigation | false | Light navigation: درخواست‌های برداشت (config.js: withdrawals); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightGifts` | navigation/light/gifts.svg | navigation | false | Light navigation: gifts alternative from config.js KOOCH_PREVIEW_ICONS.light; no menu destination assigned. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightHouseBuilding` | navigation/light/house-building.svg | navigation | false | Light navigation: property/building alternative from config.js KOOCH_PREVIEW_ICONS.light; no menu destination assigned. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightSettings` | navigation/light/screwdriver-wrench.svg | navigation | false | Light navigation: تنظیمات (config.js: settings); independent alternative, not activated in production. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
+| `navLightUserBeardBolt` | navigation/light/user-beard-bolt.svg | navigation | false | Light navigation: user alternative from config.js KOOCH_PREVIEW_ICONS.light; no menu destination assigned. | Reviewed supplied SVG and README: no embedded SVG license or redistribution evidence; licensing UNVERIFIED, not cleared for publication/distribution; font license does not apply. |
 <!-- icons:inventory:end -->
 
 Undo, Redo, Refresh, Reset and History intentionally use five distinct assets and meanings. Rotation, clearing and deletion are also separate meanings, not substitutes for those operations.

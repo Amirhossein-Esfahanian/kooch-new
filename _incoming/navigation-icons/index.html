@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>کوچ | پیش‌نمایش ناوبار</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="config.js"></script>
+  <script defer src="draw-icons.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar" aria-label="منوی مدیریت">
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">ک</div>
+        <div class="brand-copy"><strong>کوچ</strong><span>پنل مدیریت</span></div>
+      </div>
+      <div class="artwork" aria-hidden="true"></div>
+      <nav class="navigation" id="navigation" aria-label="ناوبری اصلی"></nav>
+      <div class="account">
+        <img src="assets/icons/user.svg" class="avatar" alt="">
+        <div class="account-copy"><strong dir="ltr">Kooch Admin</strong><span dir="ltr">admin@kooch.local</span></div>
+        <span class="account-chevron" aria-hidden="true">⌄</span>
+      </div>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <button id="sidebar-toggle" class="icon-button" title="باز و بسته کردن منو" aria-label="باز و بسته کردن منو" aria-expanded="true" aria-controls="sidebar">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16M11 9l-3 3 3 3"/></svg>
+        </button>
+        <label class="search">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+          <input id="menu-search" type="search" placeholder="جستجو در اقامتگاه، رزرو، کاربر..." aria-label="جستجو در گزینه‌های منو">
+        </label>
+        <div class="topbar-actions">
+          <select class="quick-style" id="quick-icon-style" aria-label="سبک آیکون ناوبار" title="مقایسه سبک آیکون‌ها"><option value="regular">Regular</option><option value="light" selected>Light</option><option value="glass">Glass</option></select>
+          <button class="icon-button" id="preview-toggle" aria-label="تنظیمات نمونه آزمایشی" title="تنظیمات پیش‌نمایش" aria-controls="preview-settings" aria-expanded="true"><img src="assets/icons/circle-wrench.svg" alt=""></button>
+          <button class="icon-button" id="theme-toggle" aria-label="تغییر تم به تیره" title="تغییر تم">
+            <svg class="moon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M20.2 15.1A8.8 8.8 0 0 1 8.9 3.8 8.9 8.9 0 1 0 20.2 15.1Z"/><path d="M17 3v4m-2-2h4"/></svg>
+            <svg class="sun" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="content" id="main-content">
+        <div class="page-heading" id="page-heading">
+          <div>
+            <div class="breadcrumb" id="breadcrumb">پنل مدیریت / اقامتگاه‌ها / <span dir="ltr">Fin Garden Boutique Stay</span> / قیمت‌گذاری</div>
+            <h1 id="page-title">قیمت‌گذاری اتاق‌ها</h1>
+            <p id="page-description">مدیریت قیمت روزانه اتاق‌ها در بستر مدیریت</p>
+          </div>
+          <button class="button" id="back-btn">بازگشت به ویرایش اقامتگاه</button>
+        </div>
+
+        <section class="calendar-panel panel" id="calendar-panel" aria-label="نمونه تقویم نرخ و موجودی">
+          <div class="calendar-toolbar">
+            <div class="view-switch" role="group" aria-label="نحوه نمایش">
+              <button type="button" class="view-button" data-view="horizontal" aria-label="نمای افقی" title="نمای افقی" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M9 9h12M9 14h12"/></svg></button>
+              <button type="button" class="view-button" data-view="matrix" aria-label="نمای جدولی" title="نمای جدولی" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M9 9v11M15 9v11"/></svg></button>
+              <button type="button" class="view-button is-active" data-view="calendar" aria-label="نمای تقویمی" title="نمای تقویمی" aria-pressed="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11M15 9v11M3 14h18"/></svg></button>
+            </div>
+            <div class="month-nav"><button class="button" id="prev-month">ماه قبل</button><span class="month-label" id="month-label">آذر ۱۴۰۵</span><button class="button" id="next-month">ماه بعد</button></div>
+            <div class="calendar-actions"><button class="button primary" id="bulk-btn">قیمت‌گذاری گروهی</button><button class="button" id="history-btn">مشاهده سوابق تغییر قیمت</button></div>
+          </div>
+          <div class="pricing-rules"><span>واحد قیمت: <strong>تومان</strong></span><button class="text-btn" id="rules-btn"><span class="info-dot">i</span> قوانین قیمت مهمانان</button></div>
+          <div class="calendar-subheader">
+            <strong>تقویم نرخ و موجودی</strong>
+            <div class="legend"><span class="instant">ϟ فوری</span><span class="inquiry">ϟ استعلامی</span><span>قیمت‌ها با حذف سه صفر</span></div>
+            <label class="switch-control"><input type="checkbox" id="show-reservations" checked><span class="switch-track"></span>نمایش رزروها</label>
+          </div>
+          <div class="calendar-content" id="calendar-content"></div>
+          <div class="selection-footer" id="selection-footer" hidden><span id="selection-count"></span><button class="text-btn" id="clear-selection">لغو انتخاب</button></div>
+        </section>
+
+        <section class="panel other-page" id="other-page" hidden><img id="empty-icon" src="assets/icons/gauge.svg" alt=""><h2 id="other-heading"></h2><p>این بخش فقط برای بررسی وضعیت انتخاب‌شدهٔ ناوبار در نمونه آزمایشی است.</p><button id="return-calendar" class="button primary">بازگشت به تقویم</button></section>
+
+        <section class="panel preview-settings" id="preview-settings" aria-labelledby="preview-title">
+          <div class="preview-heading"><div><h2 id="preview-title">تنظیمات پیش‌نمایش ناوبار</h2><p>این نمونه مستقل است و به اطلاعات واقعی پروژه متصل نیست.</p></div><button id="reset-preview" class="button">بازنشانی ظاهر</button></div>
+          <div class="settings-grid">
+            <label class="control"><span>تصویر پشت‌بام</span><div class="range-control"><input type="range" id="art-opacity" min="0" max="70" value="28" step="1"><output id="art-value" for="art-opacity">۲۸٪</output></div></label>
+            <label class="control"><span>اندازه آیکون‌ها</span><select id="icon-size"><option value="20">۲۰ پیکسل</option><option value="24" selected>۲۴ پیکسل</option><option value="28">۲۸ پیکسل</option><option value="32">۳۲ پیکسل</option></select></label>
+            <label class="control"><span>شیوه نمایش آیکون</span><select id="icon-style"><option value="regular">Regular</option><option value="light" selected>Light</option><option value="glass">Glass</option></select></label>
+            <label class="control"><span>عرض ناوبار</span><select id="sidebar-width"><option value="220">۲۲۰ پیکسل</option><option value="250">۲۵۰ پیکسل</option><option value="280" selected>۲۸۰ پیکسل</option><option value="300">۳۰۰ پیکسل</option></select></label>
+          </div>
+          <div class="draw-settings"><label class="switch-control"><input type="checkbox" id="draw-animation" checked><span class="switch-track"></span>انیمیشن رسم خطوط (سبک Light)</label><span class="draw-hint">برای همهٔ آیکون‌های Light</span></div>
+          <div class="mapping-controls">
+            <label class="control"><span>گزینه منو</span><select id="mapping-menu"></select></label>
+            <label class="control"><span>آیکون پیشنهادی در سبک فعال</span><select id="mapping-icon"></select></label>
+            <button class="button" id="apply-icon">جایگزینی در نمونه</button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <dialog id="demo-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-header"><h2 id="dialog-title"></h2><button class="icon-button" id="dialog-close" aria-label="بستن">×</button></div>
+    <div class="dialog-body" id="dialog-body"></div>
+    <div class="dialog-footer"><button class="button primary" id="dialog-ok">متوجه شدم</button></div>
+  </dialog>
+</body>
+</html>

@@ -9,6 +9,16 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 afterEach(() => vi.unstubAllGlobals());
 const show = () => render(<IconGallerySurface purposes={purposes} unavailable={false} />);
 
+it("shows all 20 Light navigation registrations through the existing gallery search and category", () => {
+  show();
+  fireEvent.change(screen.getByRole("searchbox", { name: "جست‌وجوی آیکون" }), { target: { value: "navLight" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "دسته‌بندی" }), { target: { value: "navigation" } });
+  expect(screen.getAllByRole("article")).toHaveLength(20);
+  for (const [name, definition] of Object.entries(koochIconRegistry).filter(([name]) => name.startsWith("navLight"))) {
+    expect(screen.getByRole("article", { name: `آیکون ${name}` }).querySelector<HTMLElement>('[style*="mask"]')?.style.mask).toContain(definition.src);
+  }
+});
+
 it("reports endpoint errors without claiming a clipboard failure or copying an unverified path", async () => {
   const writeText = vi.fn();
   vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
