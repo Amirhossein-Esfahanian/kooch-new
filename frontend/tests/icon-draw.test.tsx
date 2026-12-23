@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { KoochIcon, koochIconRegistry, type KoochIconName } from "@/components/KoochIcon";
 import { KoochDrawIcon } from "@/components/KoochDrawIcon";
@@ -17,13 +17,14 @@ describe("optional icon draw animation", () => {
     expect((container.firstElementChild as HTMLElement).style.mask).toContain("gauge-high.svg");
   });
 
-  it.each(names)("preserves original artwork and approved traces for %s", name => {
+  it.each(names)("preserves original artwork and approved traces for %s", async name => {
     const src = koochIconRegistry[name].src;
     const key = src.split("/").pop()!.replace(".svg", "");
     const definition = iconDrawDefinitions[key];
     const original = new DOMParser().parseFromString(readFileSync(`public${src}`, "utf8"), "image/svg+xml");
     expect(definition.paths).toEqual(Array.from(original.querySelectorAll("path"), path => path.getAttribute("d")));
     const { container } = render(<KoochIcon name={name} animation="draw" />);
+    await waitFor(() => expect(container.querySelector("svg")).not.toBeNull());
     expect(container.querySelector("svg")?.getAttribute("viewBox")).toBe(definition.viewBox);
     const traces = container.querySelectorAll("mask path");
     expect(traces).toHaveLength(definition.traces.length);
@@ -36,22 +37,24 @@ describe("optional icon draw animation", () => {
     expect(container.querySelector("g")?.getAttribute("fill")).toBe("currentColor");
   });
 
-  it("contains exactly twenty definitions and never creates conflicting mask IDs", () => {
+  it("contains exactly twenty definitions and never creates conflicting mask IDs", async () => {
     expect(Object.keys(iconDrawDefinitions)).toHaveLength(20);
     // Frozen digest of the supplied draw-icons.js object: includes every path,
     // reveal width, delay, duration and ordering, without a runtime source dependency.
     expect(createHash("sha256").update(JSON.stringify(iconDrawDefinitions)).digest("hex"))
       .toBe("f99fae0c3916019fe763c22a3ffc62cef1fb2be337183f4f7975327929b0d535");
     const { container } = render(<><KoochIcon name="navLightGuests" animation="draw" /><KoochIcon name="navLightGuests" animation="draw" /></>);
+    await waitFor(() => expect(container.querySelectorAll("mask")).toHaveLength(2));
     const ids = Array.from(container.querySelectorAll("mask"), mask => mask.id);
     expect(new Set(ids).size).toBe(2);
     container.querySelectorAll("g").forEach((group, index) => expect(group.getAttribute("mask")).toBe(`url(#${ids[index]})`));
   });
 
-  it("preserves dimensions, direction overrides, duration, labels and decorative semantics", () => {
+  it("preserves dimensions, direction overrides, duration, labels and decorative semantics", async () => {
     const { container } = render(<><KoochIcon name="navLightGuests" animation="draw" size="sm" animationDuration={900}
       mirrorInRtl aria-label="مهمانان" style={{ color: "var(--theme-primary)" }} />
       <KoochIcon name="navLightDashboard" animation="draw" animationDuration={-1} /></>);
+    await waitFor(() => expect(container.querySelectorAll("mask")).toHaveLength(2));
     const named = screen.getByRole("img", { name: "مهمانان" });
     expect(named.style.getPropertyValue("--draw-time")).toBe("900ms");
     expect(named.style.getPropertyValue("--kooch-icon-size")).toBe("1rem");

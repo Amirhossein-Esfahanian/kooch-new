@@ -94,11 +94,41 @@ animation smoothness, CSS/SVG mask rendering across browsers, theme appearance
 and hover/focus replay require browser verification; DOM tests do not establish
 those visual properties.
 
+### Asynchronous isolation — 6F-18D3A
+
+`KoochIcon` statically imports only the lightweight client gate
+`components/KoochAsyncDrawIcon.tsx`, not the draw renderer or SVG definitions.
+Only its supported explicit `animation="draw"` branch mounts that gate. After
+client mount, a dynamic import loads KoochDrawIcon and its definitions. A shared
+module-level promise deduplicates concurrent and later requests; hover/focus
+never fetches a module. Rejections are also cached for the page lifetime, with
+no automatic retries. A page reload can retry an unavailable chunk.
+
+SSR and initial hydration render the original KoochSvgIcon mask. Loading and
+error fallbacks retain its size, consumer dimensions/styles, RTL policy and
+ARIA naming; vertical alignment matches the animated renderer. Unmounted
+instances ignore late resolutions. After loading, all original 640ms timing,
+CSS-only activation, unique masks and reduced-motion behavior remain unchanged.
+The grouped Admin sidebar uses this path; no consumer configuration changes
+are needed for asynchronous loading.
+
+Verification: 57 distinct focused tests passed across loading/error isolation,
+SSR/hydration, all draw definitions and sidebar integration. The initial run
+passed 56 and exposed a synchronous assumption in the mobile-remount test;
+after changing that assertion to await the asynchronous renderer, its targeted
+rerun passed (27 other sidebar tests intentionally filtered out). TypeScript
+and `git diff --check` passed. Source-import
+AST checks and mocked module-evaluation counters verify the import boundary;
+these are **not production bundle measurements**. No full build or production
+network/size measurement was performed. Browser visual/layout verification is
+still separate.
+
 ## Architecture and responsibilities — implemented
 
 | File / directory | Responsibility |
 | --- | --- |
 | `frontend/components/KoochIcon.tsx` | Typed semantic registry and facade; resolves a name, default size and direction policy, then delegates to KoochSvgIcon. |
+| `frontend/components/KoochAsyncDrawIcon.tsx` | Lightweight client-only loading gate with static SSR/loading/error fallback and a shared dynamic-import promise. |
 | `frontend/components/KoochSvgIcon.tsx` | One empty span rendered as a CSS/WebKit mask; shared sizing and accessibility behavior for a known SVG URL. Does not upload, sanitize or inject SVG markup. |
 | `frontend/components/KoochSvgIcon.module.css` | Zero-specificity default dimensions and opt-in inherited-direction mirroring. |
 | `frontend/components/KoochSvgUploader.tsx` | Controlled staging UI for entity icons; file validation, staged token callback, local preview and remove/restore intent. Not an importer into the static registry. |

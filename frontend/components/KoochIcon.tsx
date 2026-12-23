@@ -1,5 +1,5 @@
 import { KoochSvgIcon, type KoochSvgIconProps } from "./KoochSvgIcon";
-import { KoochDrawIcon } from "./KoochDrawIcon";
+import { KoochAsyncDrawIcon } from "./KoochAsyncDrawIcon";
 
 export type KoochIconCategory = "actions" | "controls" | "navigation" | "status" | "files";
 
@@ -109,7 +109,7 @@ export function KoochIcon({
 }: KoochIconProps) {
   const definition: KoochIconDefinition = koochIconRegistry[name];
   if (animation === "draw" && definition.src.startsWith("/svgs/navigation/light/")) {
-    return <KoochDrawIcon {...props} src={definition.src} size={size}
+    return <KoochAsyncDrawIcon {...props} src={definition.src} size={size}
       mirrorInRtl={mirrorInRtl ?? definition.mirrorInRtl ?? false} animationDuration={animationDuration} />;
   }
   return (

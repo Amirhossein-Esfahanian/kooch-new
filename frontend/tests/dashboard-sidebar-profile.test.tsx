@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -65,9 +65,10 @@ describe("Admin sidebar grouping", () => {
     "/admin/site-settings": "gear-complex-code", "/admin/reservation-settings": "folder-gear", "/admin/settings": "screwdriver-wrench",
   };
 
-  it("uses all 17 approved Light mappings and scopes draw activation to individual links", () => {
+  it("uses all 17 approved Light mappings and scopes draw activation to individual links", async () => {
     renderPanel("admin");
     const nav = within(screen.getByRole("complementary")).getByRole("navigation");
+    await waitFor(() => expect(nav.querySelectorAll("mask")).toHaveLength(17));
     const links = Array.from(nav.querySelectorAll("a"));
     const ids: string[] = [];
     for (const link of links) {
@@ -94,15 +95,16 @@ describe("Admin sidebar grouping", () => {
     expect(dashboard.className).toContain("text-white");
   });
 
-  it("preserves per-link animations and dimensions in collapsed and mobile navigation", () => {
+  it("preserves per-link animations and dimensions in collapsed and mobile navigation", async () => {
     renderPanel("admin");
     fireEvent.click(screen.getByRole("button", { name: "جمع کردن منو" }));
     const nav = within(screen.getByRole("complementary")).getByRole("navigation");
+    await waitFor(() => expect(nav.querySelectorAll("mask")).toHaveLength(17));
     expect(nav.querySelectorAll("a[data-kooch-icon-draw-trigger] mask")).toHaveLength(17);
     expect(nav.querySelector("details")).toBeNull();
     expect(within(nav).getByRole("link", { name: "کارهای من" }).getAttribute("title")).toBe("کارهای من");
     fireEvent.click(screen.getByRole("button", { name: "نمایش منو" }));
-    expect(nav.querySelectorAll("a[data-kooch-icon-draw-trigger] mask")).toHaveLength(17);
+    await waitFor(() => expect(nav.querySelectorAll("a[data-kooch-icon-draw-trigger] mask")).toHaveLength(17));
     expect(nav.querySelectorAll("details")).toHaveLength(6);
   });
 
