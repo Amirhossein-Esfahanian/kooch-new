@@ -1,8 +1,9 @@
 import type { AuthSessionContextValue } from "@/components/auth/AuthSessionProvider";
 import type { OwnerPropertyContextValue } from "@/components/owner/OwnerPropertyProvider";
 import type { KoochIconName } from "@/components/KoochIcon";
-import type { PermissionGroup } from "@/lib/owner-api";
-import { canViewOwnerMenuItem } from "@/lib/property-menu-permissions";
+import type { PermissionGroup, PropertyResponse } from "@/lib/owner-api";
+import { canAccessPropertyAction, canViewOwnerMenuItem, getActivePropertyMemberships } from "@/lib/property-menu-permissions";
+import { dashboardSettingsCatalog } from "@/lib/dashboard-settings-catalog";
 
 export type DashboardMenuItem = {
   href: string;
@@ -26,7 +27,15 @@ type OwnerMenuDefinition = Omit<DashboardMenuItem, "href"> & {
 export type OwnerNavigationContext = Pick<OwnerPropertyContextValue,
   "propertyId" | "effectivePermissions" | "activeMemberships" | "routePropertyIsValid">;
 export type NavigationSession = Pick<AuthSessionContextValue,
-  "authenticated" | "loading" | "workspaces" | "platformRole" | "platformPermissions">;
+  "authenticated" | "loading" | "workspaces" | "platformRole" | "platformPermissions"> &
+  Partial<Pick<AuthSessionContextValue, "propertyMemberships">>;
+
+export type DashboardNavigationContext = {
+  session: NavigationSession;
+  ownerProperty?: OwnerNavigationContext;
+  /** Selected ID must occur in the results of an existing authorized Admin property read. */
+  adminProperty?: { propertyId: number; properties: readonly Pick<PropertyResponse, "id">[] };
+};
 
 const adminMenuDefinitions: AdminMenuDefinition[] = [
   {
@@ -225,6 +234,7 @@ export const ownerNavigationTargets = ownerMenuDefinitions.map(item => ({
 export const dashboardNavigationRegistry = {
   admin: adminNavigationTargets,
   owner: ownerNavigationTargets,
+  settings: dashboardSettingsCatalog,
 };
 
 export function canViewAdminMenuItem(
@@ -271,15 +281,16 @@ export type DashboardNavigationDestination = DashboardMenuItem & {
   requiredPermissions: {
     platform?: string;
     superAdminOnly?: boolean;
-    property?: { group: PermissionGroup; action: "view" };
+    property?: { group: PermissionGroup; action: "view" | "edit" };
   };
+  canEdit?: boolean;
 };
 
 /** Navigation eligibility only; destination APIs remain authoritative for authorization. */
-export function resolveDashboardNavigationDestination(
+function resolveNavigationParentDestination(
   workspace: "admin" | "owner",
   id: string,
-  context: { session: NavigationSession; ownerProperty?: OwnerNavigationContext },
+  context: DashboardNavigationContext,
 ): DashboardNavigationDestination | null {
   const { session } = context;
   if (session.loading || !session.authenticated || !session.workspaces.includes(workspace)) return null;
@@ -303,5 +314,37 @@ export function resolveDashboardNavigationDestination(
     requiredPermissions: {
       property: target.permission === "Dashboard" ? undefined : { group: target.permission, action: "view" },
     },
+  };
+}
+
+export function resolveDashboardNavigationDestination(
+  workspace: "admin" | "owner",
+  id: string,
+  context: DashboardNavigationContext,
+  propertyRequirement?: { group: PermissionGroup; platformPermission: string; action?: "view" | "edit" },
+): DashboardNavigationDestination | null {
+  const parent = resolveNavigationParentDestination(workspace, id, context);
+  if (!parent || !propertyRequirement) return parent;
+  const { session } = context;
+  const owner = workspace === "owner" && context.ownerProperty
+    ? authorizedOwnerProperty(context.ownerProperty) : null;
+  const admin = workspace === "admin" ? context.adminProperty : undefined;
+  const propertyId = owner?.propertyId ?? admin?.propertyId;
+  if (typeof propertyId !== "number" || !Number.isSafeInteger(propertyId) || propertyId <= 0) return null;
+  const isSuperAdmin = workspace === "admin" && session.platformRole === "SuperAdmin";
+  const member = owner || getActivePropertyMemberships(session.propertyMemberships ?? [])
+    .find(item => item.propertyId === propertyId);
+  if (workspace === "admin" && (!admin || !admin.properties.some(item => item.id === propertyId) ||
+      !canViewAdminMenuItem({ ...parent, platformPermission: propertyRequirement.platformPermission }, session.platformPermissions, session.platformRole))) return null;
+  const action = propertyRequirement.action ?? "view";
+  if (!isSuperAdmin && !canAccessPropertyAction(member?.effectivePermissions, propertyRequirement.group, action)) return null;
+  return {
+    ...parent, scope: "property", propertyId,
+    requiredPermissions: {
+      ...parent.requiredPermissions,
+      platform: workspace === "admin" ? propertyRequirement.platformPermission : undefined,
+      property: { group: propertyRequirement.group, action },
+    },
+    canEdit: isSuperAdmin || canAccessPropertyAction(member?.effectivePermissions, propertyRequirement.group, "edit"),
   };
 }

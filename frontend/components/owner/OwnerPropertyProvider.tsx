@@ -15,6 +15,7 @@ import type {
   PropertyPermissionMatrix,
 } from "@/components/auth/AuthSessionProvider";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
+import { getActivePropertyMemberships } from "@/lib/property-menu-permissions";
 import {
   getStoredOwnerPropertyId,
   setStoredOwnerPropertyId,
@@ -59,10 +60,7 @@ export function OwnerPropertyProvider({ children }: { children: ReactNode }) {
   );
   const activeMemberships = useMemo(
     () =>
-      propertyMemberships.filter(
-        (membership) =>
-          membership.isActive && membership.membershipStatus === "Active",
-      ),
+      getActivePropertyMemberships(propertyMemberships),
     [propertyMemberships],
   );
   const routePathId = pathname.match(/^\/owner\/properties\/([^/]+)/)?.[1];
