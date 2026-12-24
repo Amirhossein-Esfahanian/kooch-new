@@ -201,6 +201,54 @@
   --text: var(--foreground);
 }
 
+/* Admin-only palette, including body portals and nested dark dialog surfaces.
+   Keep the shared/public palettes and all non-primary semantic tokens intact. */
+:root[data-dashboard-workspace="admin"],
+:root[data-dashboard-workspace="admin"] :is(.dark, [data-dashboard-loading]) {
+  --primary: #1565C0;
+  --primary-hover: #0D55A6;
+  --primary-active: #0D4791;
+  --primary-foreground: #ffffff;
+  --admin-button-accent: var(--primary);
+  --theme-primary: var(--primary);
+  --theme-primary-hover: var(--primary-hover);
+  --theme-primary-text: var(--primary);
+  --theme-primary-light: color-mix(in srgb, var(--primary) 14%, var(--card));
+  --theme-primary-soft: color-mix(in srgb, var(--primary) 8%, var(--card));
+  --theme-primary-border: color-mix(in srgb, var(--primary) 35%, var(--card));
+  --ring: var(--primary);
+}
+
+:root[data-dashboard-workspace="admin"][data-dashboard-mode="dark"],
+:root[data-dashboard-workspace="admin"][data-dashboard-mode="dark"] [data-dashboard-loading],
+:root[data-dashboard-workspace="admin"] .dark {
+  /* Filled controls retain the approved palette; small text and focus rings
+     need a lighter derivative to remain readable against dark surfaces. */
+  --theme-primary-text: color-mix(in srgb, var(--primary) 45%, white);
+  --theme-primary-light: color-mix(in srgb, var(--primary) 20%, var(--dashboard-dark-background));
+  --theme-primary-soft: color-mix(in srgb, var(--primary) 12%, var(--dashboard-dark-background));
+  --theme-primary-border: color-mix(in srgb, var(--primary) 45%, var(--dashboard-dark-background));
+  --ring: var(--theme-primary-text);
+}
+
+:root[data-dashboard-workspace="admin"] :is(.text-primary, [class~="text-[var(--theme-primary)]"]) {
+  color: var(--theme-primary-text);
+}
+
+:root[data-dashboard-workspace="admin"] :is(.hover\:text-primary, [class~="hover:text-[var(--theme-primary)]"]):hover {
+  color: var(--theme-primary-text);
+}
+
+:root[data-dashboard-workspace="admin"] :is(button.bg-primary, .ds-button-primary):enabled:active,
+:root[data-dashboard-workspace="admin"] aside nav a[aria-current="page"],
+:root[data-dashboard-workspace="admin"] aside nav a[aria-current="page"]:active {
+  background-color: var(--primary-active);
+}
+
+:root[data-dashboard-workspace="admin"] aside nav a[aria-current="page"]:hover:not(:active) {
+  background-color: var(--primary-hover);
+}
+
 :root.dark[data-theme="ocean"] {
   --property-search-background: #53608a;
 }
@@ -418,6 +466,12 @@ a {
     --admin-button-fill: var(--admin-button-primary-fill);
     --admin-button-hover: var(--admin-button-primary-hover);
     --admin-button-active: var(--admin-button-primary-active);
+  }
+
+  :root[data-dashboard-workspace="admin"] .kooch-admin-button-primary {
+    --admin-button-primary-fill: var(--primary);
+    --admin-button-primary-hover: var(--primary-hover);
+    --admin-button-primary-active: var(--primary-active);
   }
 
   .kooch-admin-button-utility {

@@ -20,6 +20,7 @@ function Probe() {
 
 afterEach(() => {
   document.documentElement.removeAttribute("data-dashboard-mode");
+  document.documentElement.removeAttribute("data-dashboard-workspace");
   window.history.replaceState(null, "", "/");
 });
 
@@ -33,6 +34,7 @@ describe("dashboard first-paint bootstrap", () => {
     const storage = bootstrap(pathname, mode);
     expect(storage.getItem).toHaveBeenCalledWith(dashboardThemeStorageKey);
     expect(document.documentElement.getAttribute("data-dashboard-mode")).toBe(mode);
+    expect(document.documentElement.getAttribute("data-dashboard-workspace")).toBe(pathname.split("/")[1]);
     expect(document.documentElement.className).toBe(classes);
     expect(document.documentElement.getAttribute("data-theme")).toBe(palette);
   });
@@ -41,6 +43,7 @@ describe("dashboard first-paint bootstrap", () => {
     const storage = bootstrap(pathname, "dark");
     expect(storage.getItem).not.toHaveBeenCalled();
     expect(document.documentElement.hasAttribute("data-dashboard-mode")).toBe(false);
+    expect(document.documentElement.hasAttribute("data-dashboard-workspace")).toBe(false);
   });
 
   it.each([null, "invalid", "system"])("defaults to light for %s without writing preferences", (value) => {
@@ -83,6 +86,7 @@ describe("dashboard first-paint bootstrap", () => {
       errors.mockRestore();
     }
     expect(document.documentElement.hasAttribute("data-dashboard-mode")).toBe(false);
+    expect(document.documentElement.hasAttribute("data-dashboard-workspace")).toBe(false);
   });
 
   it("clears the dashboard canvas when navigating to public/auth content", () => {

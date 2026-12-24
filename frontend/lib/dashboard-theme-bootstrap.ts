@@ -7,6 +7,6 @@ export function isDashboardPath(pathname: string) {
   return new RegExp(dashboardPath).test(pathname) && !new RegExp(dashboardLoginPath).test(pathname);
 }
 
-// Static, parser-blocking head script: only paints the dashboard canvas/loading
-// surface. React still owns the shell's .dark class and the persistent store.
-export const dashboardThemeBootstrap = `(function(){if(!new RegExp(${JSON.stringify(dashboardPath)}).test(location.pathname)||new RegExp(${JSON.stringify(dashboardLoginPath)}).test(location.pathname))return;var mode='light';try{if(localStorage.getItem(${JSON.stringify(dashboardThemeStorageKey)})==='dark')mode='dark'}catch(e){}document.documentElement.setAttribute('data-dashboard-mode',mode)})();`;
+// Static, parser-blocking head script establishes dashboard canvas/workspace
+// scope before paint. React owns the shell's .dark class and persistent store.
+export const dashboardThemeBootstrap = `(function(){if(!new RegExp(${JSON.stringify(dashboardPath)}).test(location.pathname)||new RegExp(${JSON.stringify(dashboardLoginPath)}).test(location.pathname))return;var mode='light';try{if(localStorage.getItem(${JSON.stringify(dashboardThemeStorageKey)})==='dark')mode='dark'}catch(e){}document.documentElement.setAttribute('data-dashboard-mode',mode);document.documentElement.setAttribute('data-dashboard-workspace',location.pathname.split('/')[1])})();`;

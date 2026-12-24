@@ -53,9 +53,13 @@ export function useDashboardTheme() {
     if (theme === null || !isDashboardPath(window.location.pathname)) return;
     mountedSurfaces += 1;
     document.documentElement.setAttribute("data-dashboard-mode", theme);
+    document.documentElement.setAttribute("data-dashboard-workspace", window.location.pathname.split("/")[1]);
     return () => {
       mountedSurfaces -= 1;
-      if (mountedSurfaces === 0) document.documentElement.removeAttribute("data-dashboard-mode");
+      if (mountedSurfaces === 0) {
+        document.documentElement.removeAttribute("data-dashboard-mode");
+        document.documentElement.removeAttribute("data-dashboard-workspace");
+      }
     };
   }, [theme]);
   return { darkMode: theme === "dark", ready: theme !== null, toggleTheme };

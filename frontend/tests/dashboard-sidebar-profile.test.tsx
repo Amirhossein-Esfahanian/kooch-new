@@ -105,7 +105,7 @@ describe("Admin sidebar grouping", () => {
     expect(within(nav).getByRole("link", { name: "کارهای من" }).getAttribute("title")).toBe("کارهای من");
     fireEvent.click(screen.getByRole("button", { name: "نمایش منو" }));
     await waitFor(() => expect(nav.querySelectorAll("a[data-kooch-icon-draw-trigger] mask")).toHaveLength(17));
-    expect(nav.querySelectorAll("details")).toHaveLength(6);
+    expect(nav.querySelectorAll("details")).toHaveLength(2);
   });
 
   it("leaves Owner navigation icons and activation unchanged", () => {
@@ -116,48 +116,100 @@ describe("Admin sidebar grouping", () => {
       .toContain("/svgs/tachometer-alt.svg");
   });
 
-  it("keeps standalone entries first and assigns every authorized route exactly once", () => {
+  it("keeps eleven primary links direct and assigns every authorized route exactly once", () => {
     renderPanel("admin");
     const nav = within(screen.getByRole("complementary")).getByRole("navigation");
     const links = Array.from(nav.querySelectorAll("a"));
-    expect(links.slice(0, 2).map(link => link.textContent)).toEqual(["داشبورد", "کارهای من"]);
+    expect(links.slice(0, 6).map(link => link.textContent)).toEqual([
+      "داشبورد", "مدیریت رزروها", "مدیریت اقامتگاه‌ها", "کارهای من", "مدیریت مهمان‌ها", "مدیریت نظرات",
+    ]);
     expect(links).toHaveLength(17);
     expect(new Set(links.map(link => link.getAttribute("href"))).size).toBe(17);
-    expect(Array.from(nav.querySelectorAll("summary"), summary => summary.textContent)).toEqual([
-      "اقامتگاه‌ها", "کاربران", "رزرو و فروش", "مالی", "نظارت", "تنظیمات",
-    ]);
-    const properties = within(nav).getByText("اقامتگاه‌ها").closest("details")!;
-    expect(Array.from(properties.querySelectorAll("a"), link => link.textContent)).toEqual(["مدیریت اقامتگاه‌ها", "اعضای اقامتگاه‌ها", "مدیریت امکانات"]);
+    const direct = links.filter(link => !link.closest("details"));
+    expect(direct).toHaveLength(11);
+    for (const details of nav.querySelectorAll("details")) {
+      expect(details.open).toBe(false);
+      expect(details.querySelector("summary")!.getAttribute("aria-expanded")).toBe("false");
+    }
+    for (const link of direct) expect(within(nav).getByRole("link", { name: link.textContent! })).toBe(link);
+    expect(direct.slice(6).map(link => link.textContent)).toEqual(["پروموشن‌ها", "تسویه‌ها", "درخواست‌های برداشت", "گزارش‌ها", "تاریخچه فعالیت‌ها"]);
+    expect(Array.from(nav.querySelectorAll("summary"), summary => summary.textContent)).toEqual(["کاربران و دسترسی‌ها", "تنظیمات سامانه"]);
+    for (const [title, subtitle] of [
+      ["عملیات روزانه", "مدیریت رزروها و فعالیت‌های جاری"],
+      ["فروش و مالی", "پروموشن‌ها و امور مالی"],
+      ["مدیریت سامانه", "نظارت، دسترسی‌ها و پیکربندی"],
+    ]) {
+      const heading = within(nav).getByRole("heading", { name: title, level: 2 });
+      expect(heading.closest("summary,button,a")).toBeNull();
+      expect(heading.classList.contains("text-primary")).toBe(true);
+      expect(within(nav).getByText(subtitle).classList.contains("text-muted-foreground")).toBe(true);
+    }
+    const users = within(nav).getByText("کاربران و دسترسی‌ها").closest("details")!;
+    const settings = within(nav).getByText("تنظیمات سامانه").closest("details")!;
+    expect(Array.from(users.querySelectorAll("a"), link => link.textContent)).toEqual(["کاربران مدیریتی سامانه", "اعضای اقامتگاه‌ها"]);
+    expect(Array.from(settings.querySelectorAll("a"), link => link.textContent)).toEqual(["مدیریت امکانات", "تنظیمات سایت", "تنظیمات رزرو", "تنظیمات"]);
+    for (const details of [users, settings]) {
+      const summary = details.querySelector("summary")!;
+      expect((summary.firstElementChild as HTMLElement).style.getPropertyValue("--kooch-icon-size")).toBe("1.5rem");
+      expect(summary.querySelector("svg")).toBeTruthy();
+      expect(summary.className).toContain("py-1.5 text-sm font-bold");
+      expect(details.querySelector("div[id]")!.className).toContain("ps-3");
+    }
   });
 
   it("hides empty unauthorized groups without changing menu permission gates", () => {
     mocks.role = "AdminAssistant";
     renderPanel("admin");
     const nav = within(screen.getByRole("complementary")).getByRole("navigation");
-    expect(within(nav).queryByText("مالی")).toBeNull();
-    expect(within(nav).queryByText("نظارت")).toBeNull();
+    expect(within(nav).queryByText("کاربران و دسترسی‌ها")).toBeNull();
+    for (const label of ["تسویه‌ها", "درخواست‌های برداشت", "گزارش‌ها", "تاریخچه فعالیت‌ها", "اعضای اقامتگاه‌ها", "مدیریت امکانات"]) {
+      expect(within(nav).queryByText(label)).toBeNull();
+    }
     expect(within(nav).queryByText("مدیریت نظرات")).toBeNull();
     expect(within(nav).queryByText("کاربران مدیریتی سامانه")).toBeNull();
     expect(within(nav).getByText("مدیریت مهمان‌ها")).toBeTruthy();
+    expect(within(nav).getByRole("link", { name: "پروموشن‌ها" })).toBeTruthy();
+    expect(within(nav).getByRole("heading", { name: "فروش و مالی" })).toBeTruthy();
   });
 
   it("expands active nested routes, persists other choices through navigation and remount", () => {
-    const view = renderPanel("admin", "/admin/reservations/42");
-    const sales = screen.getByText("رزرو و فروش").closest("details")!;
-    expect(sales.open).toBe(true);
-    const propertySummary = screen.getByText("اقامتگاه‌ها");
-    fireEvent.click(propertySummary);
-    expect(propertySummary.closest("details")!.open).toBe(true);
+    sessionStorage.setItem("kooch:admin-navigation:7", JSON.stringify({ users: false, properties: true }));
+    const view = renderPanel("admin", "/admin/users/42");
+    const users = screen.getByText("کاربران و دسترسی‌ها").closest("details")!;
+    expect(users.open).toBe(true);
+    const settingsSummary = screen.getByText("تنظیمات سامانه");
+    fireEvent.click(settingsSummary);
+    expect(settingsSummary.closest("details")!.open).toBe(true);
     mocks.pathname = "/admin/tasks";
     view.rerender(<AdminLayout>محتوای صفحه</AdminLayout>);
-    expect(propertySummary.closest("details")!.open).toBe(true);
+    expect(settingsSummary.closest("details")!.open).toBe(true);
     view.unmount();
-    renderPanel("admin", "/admin/reports");
-    expect(screen.getByText("اقامتگاه‌ها").closest("details")!.open).toBe(true);
-    expect(screen.getByText("نظارت").closest("details")!.open).toBe(true);
-    expect(screen.getByRole("link", { name: "گزارش‌ها" }).getAttribute("aria-current")).toBe("page");
-    const summary = screen.getByText("نظارت");
+    renderPanel("admin", "/admin/amenities");
+    expect(screen.getByText("تنظیمات سامانه").closest("details")!.open).toBe(true);
+    expect(screen.getByRole("link", { name: "مدیریت امکانات" }).getAttribute("aria-current")).toBe("page");
+    const summary = screen.getByText("تنظیمات سامانه").closest("summary")!;
     expect(document.getElementById(summary.getAttribute("aria-controls")!)).toBeTruthy();
+    expect(JSON.parse(sessionStorage.getItem("kooch:admin-navigation:7")!)).not.toHaveProperty("properties");
+  });
+
+  it("keeps authorized access submenus independent while daily links stay directly accessible", () => {
+    mocks.role = "AdminAssistant";
+    mocks.permissions = ["ManageUsers", "ManageReservations"];
+    renderPanel("admin", "/admin/reservations/42");
+    const nav = within(screen.getByRole("complementary")).getByRole("navigation");
+    const users = within(nav).getByText("کاربران و دسترسی‌ها").closest("details")!;
+    const settings = within(nav).getByText("تنظیمات سامانه").closest("details")!;
+    expect(users.open).toBe(false); expect(settings.open).toBe(false);
+    expect(users.querySelectorAll("a")).toHaveLength(2);
+    const active = within(nav).getByRole("link", { name: "مدیریت رزروها" });
+    expect(active.closest("details")).toBeNull();
+    expect(active.getAttribute("aria-current")).toBe("page");
+    fireEvent.click(users.querySelector("summary")!);
+    expect(users.open).toBe(true); expect(settings.open).toBe(false);
+    fireEvent.click(settings.querySelector("summary")!);
+    expect(users.open).toBe(true); expect(settings.open).toBe(true);
+    fireEvent.click(users.querySelector("summary")!);
+    expect(users.open).toBe(false); expect(settings.open).toBe(true);
   });
 
   it("keeps all icons directly accessible when collapsed and restores groups for mobile", () => {
@@ -165,26 +217,27 @@ describe("Admin sidebar grouping", () => {
     fireEvent.click(screen.getByRole("button", { name: "جمع کردن منو" }));
     const nav = within(screen.getByRole("complementary")).getByRole("navigation");
     expect(nav.querySelector("details")).toBeNull();
+    expect(within(nav).queryAllByRole("heading")).toHaveLength(0);
     expect(within(nav).getAllByRole("link")).toHaveLength(17);
     const link = within(nav).getByRole("link", { name: "تسویه‌ها" });
     expect(link.getAttribute("title")).toBe("تسویه‌ها");
     expect(link.querySelector('[aria-hidden="true"]')).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "نمایش منو" }));
-    expect(nav.querySelectorAll("details")).toHaveLength(6);
+    expect(nav.querySelectorAll("details")).toHaveLength(2);
   });
 
   it("isolates preferences by account and tolerates corrupted or unavailable storage", () => {
     sessionStorage.setItem("kooch:admin-navigation:7", "broken");
     const view = renderPanel("admin");
-    fireEvent.click(screen.getByText("مالی"));
-    expect(screen.getByText("مالی").closest("details")!.open).toBe(true);
+    fireEvent.click(screen.getByText("تنظیمات سامانه"));
+    expect(screen.getByText("تنظیمات سامانه").closest("details")!.open).toBe(true);
     view.unmount();
     mocks.userId = 8;
     const second = renderPanel("admin");
-    expect(screen.getByText("مالی").closest("details")!.open).toBe(false);
+    expect(screen.getByText("تنظیمات سامانه").closest("details")!.open).toBe(false);
     const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Unavailable"); });
-    fireEvent.click(screen.getByText("مالی"));
-    expect(screen.getByText("مالی").closest("details")!.open).toBe(true);
+    fireEvent.click(screen.getByText("تنظیمات سامانه"));
+    expect(screen.getByText("تنظیمات سامانه").closest("details")!.open).toBe(true);
     spy.mockRestore();
     second.unmount();
   });
