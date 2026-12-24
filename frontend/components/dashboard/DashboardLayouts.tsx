@@ -13,10 +13,14 @@ import { KoochCard } from "@/components/KoochCard";
 import { KoochButton, KoochButtonAppearanceProvider } from "@/components/KoochButton";
 import { KoochPageHeader, KoochBreadcrumbAppearanceProvider } from "@/components/KoochPageHeader";
 import { KoochUserMenu } from "@/components/KoochUserMenu";
-import type { PropertyPermissionMatrix } from "@/components/auth/AuthSessionProvider";
 import { useOwnerProperty } from "@/components/owner/OwnerPropertyProvider";
-import type { PermissionGroup } from "@/lib/owner-api";
-import { canViewOwnerMenuItem } from "@/lib/property-menu-permissions";
+import {
+  adminNavigationGroups,
+  adminNavigationSections,
+  getAdminMenuItems,
+  getOwnerMenuItems,
+  type DashboardMenuItem,
+} from "@/lib/dashboard-navigation";
 import { formatDateTime } from "@/lib/account-reservations";
 import { shouldBypassImageOptimization } from "@/lib/image-delivery";
 import { useDashboardTheme } from "@/lib/dashboard-theme";
@@ -32,18 +36,6 @@ import { KoochIcon, type KoochIconName } from "../KoochIcon";
 import disclosureStyles from "@/components/KoochDisclosure.module.css";
 import { KoochDropdownChevron } from "@/components/KoochFormControls";
 
-type DashboardMenuItem = {
-  href: string;
-  icon: string;
-  label: string;
-  exact?: boolean;
-  platformPermission?: string;
-  superAdminOnly?: boolean;
-};
-
-type OwnerDashboardMenuItem = DashboardMenuItem & {
-  permission: PermissionGroup;
-};
 const menuIcons = {
   settings: "/svgs/cog-l.svg",
   notification: "/svgs/bell-l.svg",
@@ -59,101 +51,6 @@ const menuIcons = {
 } as const;
 
 type MenuIconName = keyof typeof menuIcons;
-const adminMenuItems: (Omit<DashboardMenuItem, "icon"> & { icon: KoochIconName })[] = [
-  {
-    label: "داشبورد",
-    icon: "navLightDashboard",
-    href: "/admin",
-    exact: true,
-  },
-  {
-    label: "مدیریت اقامتگاه‌ها",
-    icon: "navLightProperties",
-    href: "/admin/properties",
-  },
-  {
-    label: "کاربران مدیریتی سامانه",
-    icon: "navLightAdministrators",
-    href: "/admin/users",
-    platformPermission: "ManageUsers",
-  },
-  {
-    label: "اعضای اقامتگاه‌ها",
-    icon: "navLightPropertyMembers",
-    href: "/admin/property-members",
-    platformPermission: "ManageUsers",
-  },
-  { label: "مدیریت مهمان‌ها", icon: "navLightGuests", href: "/admin/guests" },
-  { label: "مدیریت نظرات", icon: "navLightReviews", href: "/admin/reviews", platformPermission: "ManageReviews", superAdminOnly: true },
-  {
-    label: "مدیریت امکانات",
-    icon: "navLightAmenities",
-    href: "/admin/amenities",
-    platformPermission: "ManageAmenities",
-  },
-  {
-    label: "تنظیمات سایت",
-    icon: "navLightSiteSettings",
-    href: "/admin/site-settings",
-    platformPermission: "ManageSettings",
-  },
-  {
-    label: "تنظیمات رزرو",
-    icon: "navLightBookingSettings",
-    href: "/admin/reservation-settings",
-  },
-  {
-    label: "مدیریت رزروها",
-    icon: "navLightReservations",
-    href: "/admin/reservations",
-  },
-  {
-    label: "کارهای من",
-    icon: "navLightTasks",
-    href: "/admin/tasks",
-    platformPermission: "ManageReservations",
-  },
-  { label: "پروموشن‌ها", icon: "navLightPromotions", href: "/admin/promotions" },
-  {
-    label: "گزارش‌ها",
-    icon: "navLightReports",
-    href: "/admin/reports",
-    platformPermission: "ViewReports",
-  },
-  {
-    label: "تاریخچه فعالیت‌ها",
-    icon: "navLightActivity",
-    href: "/admin/activity-history",
-    platformPermission: "ViewReports",
-  },
-  {
-    label: "تسویه‌ها",
-    icon: "navLightSettlements",
-    href: "/admin/settlements",
-    platformPermission: "ManagePayments",
-  },
-  {
-    label: "درخواست‌های برداشت",
-    icon: "navLightWithdrawals",
-    href: "/admin/wallet/withdrawals",
-    platformPermission: "ManagePayments",
-  },
-  { label: "تنظیمات", icon: "navLightSettings", href: "/admin/settings" },
-];
-
-const adminNavigationGroups = [
-  { id: "users", label: "کاربران و دسترسی‌ها", icon: "navLightAdministrators", paths: ["/admin/users", "/admin/property-members"] },
-  { id: "settings", label: "تنظیمات سامانه", icon: "navLightSettings", paths: ["/admin/amenities", "/admin/site-settings", "/admin/reservation-settings", "/admin/settings"] },
-] satisfies { id: string; label: string; icon: KoochIconName; paths: string[] }[];
-
-const adminNavigationSections = [
-  { id: "daily", label: "عملیات روزانه", subtitle: "مدیریت رزروها و فعالیت‌های جاری",
-    paths: ["/admin", "/admin/reservations", "/admin/properties", "/admin/tasks", "/admin/guests", "/admin/reviews"], groups: [] },
-  { id: "finance", label: "فروش و مالی", subtitle: "پروموشن‌ها و امور مالی",
-    paths: ["/admin/promotions", "/admin/settlements", "/admin/wallet/withdrawals"], groups: [] },
-  { id: "system", label: "مدیریت سامانه", subtitle: "نظارت، دسترسی‌ها و پیکربندی",
-    paths: ["/admin/reports", "/admin/activity-history"], groups: ["users", "settings"] },
-];
 
 function isMenuItemActive(item: DashboardMenuItem, pathname: string) {
   const path = item.href.split("#")[0];
@@ -220,18 +117,6 @@ function AdminNavigationGroups({ items, pathname, collapsed, darkMode, renderIte
   })}</>;
 }
 
-function canViewAdminMenuItem(
-  item: DashboardMenuItem,
-  platformPermissions: string[],
-  platformRole?: string | null,
-) {
-  return (
-    (!item.superAdminOnly || platformRole === "SuperAdmin") && (
-    !item.platformPermission ||
-    platformRole === "SuperAdmin" ||
-    platformPermissions.includes(item.platformPermission))
-  );
-}
 function MenuIcon({ icon }: { icon: string }) {
   const isSvgPath = icon.startsWith("/");
 
@@ -251,93 +136,6 @@ function MenuIcon({ icon }: { icon: string }) {
   );
 }
 
-function getOwnerMenuItems(
-  propertyId: string | undefined,
-  permissions: PropertyPermissionMatrix | null | undefined,
-): DashboardMenuItem[] {
-  const fallbackHref = "/owner/select-property";
-  const base = propertyId ? `/owner/properties/${propertyId}` : fallbackHref;
-
-  const items: OwnerDashboardMenuItem[] = [
-    {
-      label: "داشبورد",
-      icon: "/svgs/tachometer-alt.svg",
-      href: propertyId ? `${base}/dashboard` : fallbackHref,
-      permission: "Dashboard",
-    },
-    {
-      label: "اقامتگاه من",
-      icon: "/svgs/hotel.svg",
-      href: propertyId ? base : "/owner/properties",
-      exact: true,
-      permission: "Properties",
-    },
-    {
-      label: "اتاق‌ها",
-      icon: "/svgs/bed-alt.svg",
-      href: propertyId ? `${base}/rooms` : fallbackHref,
-      permission: "Rooms",
-    },
-    {
-      label: "ظرفیت اتاق‌ها",
-      icon: "/svgs/table.svg",
-      href: propertyId ? `${base}/inventory` : fallbackHref,
-      permission: "Inventory",
-    },
-    {
-      label: "قیمت‌گذاری اتاق‌ها",
-      icon: "/svgs/money-bill.svg",
-      href: propertyId ? `${base}/pricing` : fallbackHref,
-      permission: "Pricing",
-    },
-    {
-      label: "پروموشن‌ها",
-      icon: "/svgs/tags.svg",
-      href: propertyId ? `${base}/promotions` : fallbackHref,
-      permission: "Pricing",
-    },
-    {
-      label: "رزروها",
-      icon: "/svgs/address-card.svg",
-      href: propertyId ? `${base}/reservations` : fallbackHref,
-      permission: "Bookings",
-    },
-    {
-      label: "تسویه‌ها",
-      icon: "/svgs/receipt.svg",
-      href: propertyId ? `${base}/settlements` : fallbackHref,
-      permission: "Financial",
-    },
-    {
-      label: "نظرات",
-      icon: "/svgs/comment.svg",
-      href: propertyId ? `${base}/reviews` : fallbackHref,
-      permission: "Reviews",
-    },
-    {
-      label: "کاربران",
-      icon: "/svgs/users.svg",
-      href: propertyId ? `${base}/users` : fallbackHref,
-      permission: "Users",
-    },
-    {
-      label: "سوابق عملیات",
-      icon: "/svgs/history.svg",
-      href: propertyId ? `${base}/change-logs` : fallbackHref,
-      permission: "Reports",
-    },
-    {
-      label: "تنظیمات",
-      icon: "/svgs/cog.svg",
-      href: propertyId ? `${base}/settings` : fallbackHref,
-      permission: "Settings",
-    },
-  ];
-
-  return items.filter((item) =>
-    canViewOwnerMenuItem(permissions, item.permission),
-  );
-}
 
 function DashboardAuthorizationLoading() {
   const { darkMode } = useDashboardTheme();
@@ -494,9 +292,7 @@ export function AdminLayout({
     !requiredPlatformPermission ||
     platformRole === "SuperAdmin" ||
     platformPermissions.includes(requiredPlatformPermission);
-  const visibleAdminMenuItems = adminMenuItems.filter((item) =>
-    canViewAdminMenuItem(item, platformPermissions, platformRole),
-  );
+  const visibleAdminMenuItems = getAdminMenuItems(platformPermissions, platformRole);
 
   useEffect(() => {
     let active = true;
@@ -568,14 +364,14 @@ export function OwnerLayout({
   const refreshAttemptedRef = useRef(false);
   const session = useAuthSession();
   const { authenticated, loading, refreshSession, workspaces } = session;
+  const ownerProperty = useOwnerProperty();
   const {
     activeMemberships,
-    effectivePermissions,
     propertyId,
     propertyName,
     routePropertyIsValid,
     switchProperty: switchOwnerProperty,
-  } = useOwnerProperty();
+  } = ownerProperty;
   const hasOwnerWorkspace = workspaces.includes("owner");
 
   useEffect(() => {
@@ -628,10 +424,7 @@ export function OwnerLayout({
   return (
     <DashboardShell
       currentWorkspaceId={propertyId?.toString()}
-      menuItems={getOwnerMenuItems(
-        propertyId?.toString(),
-        effectivePermissions,
-      )}
+      menuItems={getOwnerMenuItems(ownerProperty)}
       onWorkspaceChange={handlePropertySwitch}
       workspaceLabel={propertyName ?? "انتخاب اقامتگاه"}
       workspaceOptions={activeMemberships.map((membership) => ({

@@ -261,8 +261,8 @@ describe("platform workspace authorization", () => {
 
     expect(await screen.findByTestId("super-admin-users")).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: "مدیریت کاربران" }),
-    ).toBeTruthy();
+      screen.getByRole("link", { name: "کاربران مدیریتی سامانه" }).getAttribute("href"),
+    ).toBe("/admin/users");
   });
 
   it("allows an AdminAssistant with ManageUsers into Admin Users", async () => {
@@ -281,8 +281,8 @@ describe("platform workspace authorization", () => {
 
     expect(await screen.findByTestId("assistant-admin-users")).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: "مدیریت کاربران" }),
-    ).toBeTruthy();
+      screen.getByRole("link", { name: "کاربران مدیریتی سامانه" }).getAttribute("href"),
+    ).toBe("/admin/users");
   });
 
   it("redirects an AdminAssistant without ManageUsers away from Admin Users", async () => {
