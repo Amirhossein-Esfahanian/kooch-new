@@ -11,7 +11,7 @@ import {
 } from "@/components/auth/AuthSessionProvider";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochButton, KoochButtonAppearanceProvider } from "@/components/KoochButton";
-import { KoochPageHeader } from "@/components/KoochPageHeader";
+import { KoochPageHeader, KoochBreadcrumbAppearanceProvider } from "@/components/KoochPageHeader";
 import { KoochUserMenu } from "@/components/KoochUserMenu";
 import type { PropertyPermissionMatrix } from "@/components/auth/AuthSessionProvider";
 import { useOwnerProperty } from "@/components/owner/OwnerPropertyProvider";
@@ -549,9 +549,11 @@ export function AdminLayout({
   const logoUrl = settingValue(siteSettings, "site.logoUrl").trim();
 
   return (
-    <DashboardShell groupedAdminNavigation integratedHeader menuItems={visibleAdminMenuItems} enableAdminReservationLinks canManageAnnouncements={platformRole === "SuperAdmin" || platformPermissions.includes("ManageNotifications")} siteBranding={{ name: siteName, logoUrl }}>
-      {children}
-    </DashboardShell>
+    <KoochBreadcrumbAppearanceProvider value="admin">
+      <DashboardShell groupedAdminNavigation integratedHeader menuItems={visibleAdminMenuItems} enableAdminReservationLinks canManageAnnouncements={platformRole === "SuperAdmin" || platformPermissions.includes("ManageNotifications")} siteBranding={{ name: siteName, logoUrl }}>
+        {children}
+      </DashboardShell>
+    </KoochBreadcrumbAppearanceProvider>
   );
 }
 

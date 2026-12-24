@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminLayout } from "@/components/dashboard/DashboardLayouts";
 import { KoochPageHeader } from "@/components/KoochPageHeader";
 import { KoochButton } from "@/components/KoochButton";
+import headerStyles from "@/components/KoochPageHeader.module.css";
 
 const auth = vi.hoisted(() => ({
   current: {
@@ -110,6 +111,7 @@ describe("Admin header layout", () => {
       "جستجو در اقامتگاه، رزرو، کاربر...",
     );
     expect(globalSearch.getAttribute("type")).toBe("search");
+    expect(document.querySelector('[data-slot="page-breadcrumb"]')?.classList.contains(headerStyles.breadcrumb)).toBe(true);
     const navbar = globalSearch.closest("header");
     expect(navbar?.className).toContain("bg-transparent");
     expect(navbar?.className).not.toContain("bg-white");

@@ -1,4 +1,34 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { Children, Fragment, cloneElement, createContext, isValidElement, useContext, type ReactNode } from "react";
+import { KoochDropdownChevron } from "./KoochFormControls";
+import styles from "./KoochPageHeader.module.css";
+
+const BreadcrumbAppearance = createContext<"default" | "admin">("default");
+export const KoochBreadcrumbAppearanceProvider = BreadcrumbAppearance.Provider;
+
+function adminBreadcrumbItems(children: ReactNode): ReactNode {
+  const items: ReactNode[] = [];
+  function collect(nodes: ReactNode) {
+    Children.forEach(nodes, node => {
+      if (isValidElement<{ children?: ReactNode; "aria-hidden"?: boolean | "true" | "false" }>(node)) {
+        if (node.type === Fragment) collect(node.props.children);
+        else if (node.props["aria-hidden"] !== true && node.props["aria-hidden"] !== "true") items.push(node);
+      } else if (node !== null && node !== undefined && typeof node !== "boolean") items.push(node);
+    });
+  }
+  collect(children);
+  return items.map((item, index) => {
+    const separator = index > 0 ? <span aria-hidden="true" className={styles.chevron}><KoochDropdownChevron open={false} /></span> : null;
+    if (isValidElement<{ children?: ReactNode; className?: string }>(item) && item.type === "li") {
+      return cloneElement(item, {
+        key: index,
+        className: [styles.item, item.props.className].filter(Boolean).join(" "),
+      }, separator, item.props.children);
+    }
+    return <li className={styles.item} key={index}>{separator}{item}</li>;
+  });
+}
 
 export type KoochPageHeaderProps = {
   actions?: ReactNode;
@@ -20,6 +50,7 @@ export function KoochPageHeader({
   title,
 }: KoochPageHeaderProps) {
   const isPlain = appearance === "plain";
+  const adminBreadcrumb = useContext(BreadcrumbAppearance) === "admin" && isPlain;
 
   return (
     <header
@@ -33,16 +64,16 @@ export function KoochPageHeader({
         .filter(Boolean)
         .join(" ")}
     >
-      <div className="min-w-0">
+      <div className={adminBreadcrumb ? `min-w-0 max-w-full ${styles.content}` : "min-w-0"}>
         {isPlain && breadcrumb ? (
-          <nav aria-label="مسیر صفحه">
+          <nav aria-label="مسیر صفحه" className={adminBreadcrumb ? styles.breadcrumb : undefined}>
             <ol className="flex flex-wrap items-center gap-1.5 text-xs font-normal text-muted-foreground">
-              {breadcrumb}
+              {adminBreadcrumb ? adminBreadcrumbItems(breadcrumb) : breadcrumb}
             </ol>
           </nav>
         ) : isPlain ? (
           <p
-            className="text-xs font-normal text-muted-foreground"
+            className={adminBreadcrumb && eyebrow ? `text-xs font-normal text-muted-foreground ${styles.breadcrumb}` : "text-xs font-normal text-muted-foreground"}
             data-slot="page-breadcrumb"
           >
             {eyebrow}
