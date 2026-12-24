@@ -123,6 +123,21 @@ these are **not production bundle measurements**. No full build or production
 network/size measurement was performed. Browser visual/layout verification is
 still separate.
 
+### Production verification — 6F-18D6: PENDING
+
+Production bundle measurements are deferred until the development server has
+been stopped by an authorized operator and a normal production build can run
+safely. No build was attempted for 6F-18D6. Next.js configuration, tsconfig.json,
+next-env.d.ts and the running development server must remain unchanged for this
+deferral; no implementation changes are required.
+
+Pending checks: identify animation chunks and their raw/compressed sizes,
+inspect public/Admin entry and dynamic-load manifests, and confirm the
+production `/dev/icons` rejection. Real-browser network loading remains
+unverified and must be reported separately from build-manifest evidence.
+The import-isolation tests from 6F-18D3A do not establish production bundle sizes
+or actual network requests.
+
 ## Architecture and responsibilities — implemented
 
 | File / directory | Responsibility |
