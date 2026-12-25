@@ -59,6 +59,16 @@ public class AdminPropertiesController(
         return Ok(await propertyService.GetAllForAdminAsync(user.UserId, user.Role, cancellationToken));
     }
 
+    [HttpGet("lookup")]
+    [ProducesResponseType<IReadOnlyList<AdminPropertyLookupItemResponse>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<AdminPropertyLookupItemResponse>>> Lookup(
+        [FromQuery] AdminPropertyLookupQuery query,
+        CancellationToken cancellationToken)
+    {
+        var user = GetCurrentUser();
+        return Ok(await propertyService.LookupForAdminAsync(user.UserId, user.Role, query, cancellationToken));
+    }
+
     [HttpGet("search")]
     [ProducesResponseType<PagedResult<AdminPropertySearchItemResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResult<AdminPropertySearchItemResponse>>> Search(

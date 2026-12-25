@@ -2,6 +2,21 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Kooch.Api.Dtos.Admin;
 
+public sealed class AdminPropertyLookupQuery : IValidatableObject
+{
+    [Required]
+    [StringLength(200, MinimumLength = 3)]
+    public string Search { get; set; } = string.Empty;
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Search?.Trim().Length is not (>= 3 and <= 200))
+            yield return new ValidationResult("عبارت جست‌وجو باید بین ۳ تا ۲۰۰ کاراکتر باشد.", [nameof(Search)]);
+    }
+}
+
+public sealed record AdminPropertyLookupItemResponse(int Id, string Name, string City);
+
 public sealed class AdminPropertySearchQuery
 {
     [MaxLength(200)]

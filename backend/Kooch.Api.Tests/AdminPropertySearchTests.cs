@@ -9,6 +9,7 @@ using Kooch.Api.Dtos.PropertyUsers;
 using Kooch.Api.Dtos.Reservations;
 using Kooch.Api.Entities;
 using Kooch.Api.Services;
+using Microsoft.Data.Sqlite;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,143 @@ namespace Kooch.Api.Tests;
 
 public class AdminPropertySearchTests
 {
+    [Theory]
+    [InlineData("Alpha")]
+    [InlineData("Historic")]
+    [InlineData("Kashan")]
+    public async Task Lookup_SearchesOnlyPropertyNamesAndCity(string search)
+    {
+        await using var db = CreateLookupContext();
+        await SeedBaseAsync(db);
+        var result = await CreateService(db).LookupForAdminAsync(1, UserRole.SuperAdmin,
+            new AdminPropertyLookupQuery { Search = search });
+        Assert.Equal(101, Assert.Single(result).Id);
+    }
+
+    [Theory]
+    [InlineData("Sara Ahmadi")]
+    [InlineData("sara@example.test")]
+    [InlineData("Deleted")]
+    public async Task Lookup_DoesNotMatchOwnerDataOrDeletedProperties(string search)
+    {
+        await using var db = CreateLookupContext();
+        await SeedBaseAsync(db);
+        Assert.Empty(await CreateService(db).LookupForAdminAsync(1, UserRole.SuperAdmin,
+            new AdminPropertyLookupQuery { Search = search }));
+    }
+
+    [Theory]
+    [InlineData("خانه يكپارچه ۱۲۳", "  خانه یکپارچه ١٢٣  ")]
+    [InlineData("خانه یکپارچه 123", "خانه يكپارچه ۱۲۳")]
+    public async Task Lookup_ReusesPersianArabicAndDigitNormalization(string name, string search)
+    {
+        await using var db = CreateLookupContext();
+        await SeedBaseAsync(db);
+        db.Properties.Add(CreateProperty(110, 2, name, "كرمان"));
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+        Assert.Equal(110, Assert.Single(await service.LookupForAdminAsync(1, UserRole.SuperAdmin,
+            new AdminPropertyLookupQuery { Search = search })).Id);
+        Assert.Equal(110, Assert.Single(await service.LookupForAdminAsync(1, UserRole.SuperAdmin,
+            new AdminPropertyLookupQuery { Search = "کرمان" })).Id);
+    }
+
+    [Fact]
+    public async Task Lookup_ReturnsFiveDeterministicMinimalItemsThroughController()
+    {
+        await using var db = CreateLookupContext();
+        await SeedBaseAsync(db);
+        for (var index = 0; index < 8; index++)
+            db.Properties.Add(CreateProperty(200 + index, 2, $"Match {index:D2}", "Kashan"));
+        await db.SaveChangesAsync();
+        var controller = new AdminPropertiesController(CreateService(db), null!, null!);
+        SetCurrentUser(controller, 1, UserRole.SuperAdmin);
+        var response = await controller.Lookup(new AdminPropertyLookupQuery { Search = "Match" }, CancellationToken.None);
+        var items = Assert.IsAssignableFrom<IReadOnlyList<AdminPropertyLookupItemResponse>>(
+            Assert.IsType<OkObjectResult>(response.Result).Value);
+        Assert.Equal(Enumerable.Range(200, 5), items.Select(item => item.Id));
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(items, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Assert.Equal(new[] { "city", "id", "name" },
+            json.RootElement[0].EnumerateObject().Select(field => field.Name).OrderBy(name => name));
+        Assert.All(items, item => Assert.Equal("Kashan", item.City));
+        Assert.False(db.ChangeTracker.HasChanges());
+    }
+
+    [Fact]
+    public async Task Lookup_AssistantIsScopedAndMembershipMustRemainActive()
+    {
+        await using var db = CreateLookupContext();
+        await SeedBaseAsync(db);
+        var service = CreateService(db);
+        Assert.Single(await service.LookupForAdminAsync(10, UserRole.AdminAssistant,
+            new AdminPropertyLookupQuery { Search = "Alpha" }));
+        Assert.Empty(await service.LookupForAdminAsync(10, UserRole.AdminAssistant,
+            new AdminPropertyLookupQuery { Search = "Beta" }));
+        db.UserPropertyAccesses.Single().IsActive = false;
+        await db.SaveChangesAsync();
+        Assert.Empty(await service.LookupForAdminAsync(10, UserRole.AdminAssistant,
+            new AdminPropertyLookupQuery { Search = "Alpha" }));
+    }
+
+    [Theory]
+    [InlineData(UserRole.AdminAssistant, 10)]
+    [InlineData(UserRole.Client, 2)]
+    public async Task Lookup_DeniesMissingPlatformPermissionAndNonAdminRoles(UserRole role, int userId)
+    {
+        await using var db = CreateLookupContext();
+        await SeedBaseAsync(db, grantAssistantPermission: false);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => CreateService(db).LookupForAdminAsync(userId, role,
+            new AdminPropertyLookupQuery { Search = "Alpha" }));
+        Assert.NotEmpty(typeof(AdminPropertiesController).GetCustomAttributes(
+            typeof(Kooch.Api.Authentication.AdminAuthorizeAttribute), true));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("ab")]
+    [InlineData(" ab ")]
+    public async Task Lookup_RejectsShortOrMissingQueries(string? search)
+    {
+        await using var db = CreateContext();
+        var request = new AdminPropertyLookupQuery { Search = search! };
+        Assert.False(Validator.TryValidateObject(request, new ValidationContext(request), [], true));
+        await Assert.ThrowsAsync<ArgumentException>(() => CreateService(db).LookupForAdminAsync(1, UserRole.SuperAdmin, request));
+    }
+
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(200, true)]
+    [InlineData(201, false)]
+    public async Task Lookup_EnforcesQueryLengthBounds(int length, bool valid)
+    {
+        await using var db = CreateLookupContext();
+        var request = new AdminPropertyLookupQuery { Search = new string('a', length) };
+        Assert.Equal(valid, Validator.TryValidateObject(request, new ValidationContext(request), [], true));
+        if (valid)
+            Assert.Empty(await CreateService(db).LookupForAdminAsync(1, UserRole.SuperAdmin, request));
+        else
+            await Assert.ThrowsAsync<ArgumentException>(() => CreateService(db).LookupForAdminAsync(1, UserRole.SuperAdmin, request));
+    }
+
+    [Fact]
+    public void Lookup_SqlIsBoundedWithoutOwnerJoinsCountsOrEnrichment()
+    {
+        using var db = new KoochDbContext(new DbContextOptionsBuilder<KoochDbContext>()
+            .UseSqlServer("Server=(localdb)\\mssqllocaldb;Database=LookupTranslationOnly;Trusted_Connection=True;TrustServerCertificate=True")
+            .Options);
+        var sql = PropertyService.BuildAdminPropertyLookupQuery(db.Properties.AsNoTracking(), "كاشان ۱۲٣").ToQueryString();
+        Assert.Contains("REPLACE(", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("TOP(", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("= 5", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("JOIN", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("COUNT(", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Email", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Owner", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Reservation", sql, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task SuperAdmin_SearchesEveryAutocompleteField()
     {
@@ -273,6 +411,27 @@ public class AdminPropertySearchTests
 
         Assert.False(valid);
         Assert.NotEmpty(validationResults);
+    }
+
+    private static KoochDbContext CreateLookupContext()
+    {
+        var db = new LookupSqliteContext(new DbContextOptionsBuilder<KoochDbContext>()
+            .UseSqlite("Data Source=:memory:").Options);
+        db.Database.OpenConnection();
+        SqliteTestFunctions.RegisterLen((SqliteConnection)db.Database.GetDbConnection());
+        db.Database.EnsureCreated();
+        return db;
+    }
+
+    private sealed class LookupSqliteContext(DbContextOptions<KoochDbContext> options) : KoochDbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder builder)
+        {
+            base.OnModelCreating(builder);
+            foreach (var property in builder.Model.GetEntityTypes().SelectMany(type => type.GetProperties())
+                         .Where(property => property.GetColumnType() == "nvarchar(max)"))
+                property.SetColumnType("TEXT");
+        }
     }
 
     private static PropertyService CreateService(KoochDbContext dbContext)

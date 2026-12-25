@@ -646,26 +646,7 @@ public class PropertyService(
         AdminPropertySearchQuery request,
         CancellationToken cancellationToken = default)
     {
-        IQueryable<Property> query;
-        if (role == UserRole.SuperAdmin)
-        {
-            query = dbContext.Properties.AsNoTracking();
-        }
-        else
-        {
-            if (role != UserRole.AdminAssistant ||
-                !await HasGlobalManagePermissionAsync(userId, cancellationToken))
-            {
-                throw new UnauthorizedAccessException("ManageProperties permission is required.");
-            }
-
-            var propertyIds = await propertyAuthorizationService.GetAccessiblePropertiesAsync(
-                userId,
-                cancellationToken);
-            query = dbContext.Properties.AsNoTracking()
-                .Where(property => propertyIds.Contains(property.Id));
-        }
-
+        var query = await AdminPropertySearchScopeAsync(userId, role, cancellationToken);
         query = ApplyAdminPropertySearch(query, request.Search);
 
         var totalCount = await query.CountAsync(cancellationToken);
@@ -697,9 +678,45 @@ public class PropertyService(
         };
     }
 
+    public async Task<IReadOnlyList<AdminPropertyLookupItemResponse>> LookupForAdminAsync(
+        int userId,
+        UserRole role,
+        AdminPropertyLookupQuery request,
+        CancellationToken cancellationToken = default)
+    {
+        var query = await AdminPropertySearchScopeAsync(userId, role, cancellationToken);
+        var search = NormalizeAdminPropertySearchText(request.Search);
+        if (request.Search?.Length > 200 || search?.Length is not (>= 3 and <= 200))
+            throw new ArgumentException("عبارت جست‌وجو باید بین ۳ تا ۲۰۰ کاراکتر باشد.", nameof(request));
+
+        return await BuildAdminPropertyLookupQuery(query, search).ToListAsync(cancellationToken);
+    }
+
+    private async Task<IQueryable<Property>> AdminPropertySearchScopeAsync(
+        int userId, UserRole role, CancellationToken cancellationToken)
+    {
+        if (role == UserRole.SuperAdmin)
+            return dbContext.Properties.AsNoTracking();
+
+        if (role != UserRole.AdminAssistant || !await HasGlobalManagePermissionAsync(userId, cancellationToken))
+            throw new UnauthorizedAccessException("ManageProperties permission is required.");
+
+        var propertyIds = await propertyAuthorizationService.GetAccessiblePropertiesAsync(userId, cancellationToken);
+        return dbContext.Properties.AsNoTracking().Where(property => propertyIds.Contains(property.Id));
+    }
+
+    internal static IQueryable<AdminPropertyLookupItemResponse> BuildAdminPropertyLookupQuery(
+        IQueryable<Property> query, string search) =>
+        ApplyAdminPropertySearch(query, search, includeOwner: false)
+            .OrderBy(property => property.Name)
+            .ThenBy(property => property.Id)
+            .Take(5)
+            .Select(property => new AdminPropertyLookupItemResponse(property.Id, property.Name, property.City));
+
     internal static IQueryable<Property> ApplyAdminPropertySearch(
         IQueryable<Property> query,
-        string? searchText)
+        string? searchText,
+        bool includeOwner = true)
     {
         var search = NormalizeAdminPropertySearchText(searchText);
         if (search is null)
@@ -780,7 +797,7 @@ public class PropertyService(
                 .Replace("٨", "8")
                 .Replace("٩", "9")
                 .Contains(search) ||
-            (property.Owner.FirstName + " " + property.Owner.LastName)
+            (includeOwner && (property.Owner.FirstName + " " + property.Owner.LastName)
                 .Replace("ي", "ی")
                 .Replace("ك", "ک")
                 .Replace("۰", "0")
@@ -803,8 +820,8 @@ public class PropertyService(
                 .Replace("٧", "7")
                 .Replace("٨", "8")
                 .Replace("٩", "9")
-                .Contains(search) ||
-            (property.Owner.Email != null && property.Owner.Email
+                .Contains(search)) ||
+            (includeOwner && property.Owner.Email != null && property.Owner.Email
                 .Replace("ي", "ی")
                 .Replace("ك", "ک")
                 .Replace("۰", "0")
