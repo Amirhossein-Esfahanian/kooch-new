@@ -65,8 +65,9 @@ describe("Admin sidebar grouping", () => {
     "/admin/site-settings": "gear-complex-code", "/admin/reservation-settings": "folder-gear", "/admin/settings": "screwdriver-wrench",
   };
 
-  it("uses all 17 approved Light mappings and scopes draw activation to individual links", async () => {
+  it("retains all 17 approved Light mappings in icon-only mode and scopes draw activation to individual links", async () => {
     renderPanel("admin");
+    fireEvent.click(screen.getByRole("button", { name: "جمع کردن منو" }));
     const nav = within(screen.getByRole("complementary")).getByRole("navigation");
     await waitFor(() => expect(nav.querySelectorAll("mask")).toHaveLength(17));
     const links = Array.from(nav.querySelectorAll("a"));
@@ -76,7 +77,7 @@ describe("Admin sidebar grouping", () => {
       expect(expected).toBeTruthy();
       expect(link.hasAttribute("data-kooch-icon-draw-trigger")).toBe(true);
       const icon = link.firstElementChild as HTMLElement;
-      expect(icon.style.getPropertyValue("--kooch-icon-size")).toBe("1.5rem");
+      expect(icon.style.getPropertyValue("--kooch-icon-size")).toBe("18px");
       expect(icon.style.getPropertyValue("--draw-time")).toBe("640ms");
       expect(icon.getAttribute("aria-hidden")).toBe("true");
       expect(icon.className).not.toContain("mirrorInRtl");
@@ -92,7 +93,9 @@ describe("Admin sidebar grouping", () => {
     dashboard.focus();
     expect(document.activeElement).toBe(dashboard);
     expect(dashboard.getAttribute("aria-current")).toBe("page");
-    expect(dashboard.className).toContain("text-white");
+    expect(dashboard.className).toContain("bg-muted");
+    expect(dashboard.className).toContain("font-medium");
+    expect(dashboard.className).not.toContain("text-white");
   });
 
   it("preserves per-link animations and dimensions in collapsed and mobile navigation", async () => {
@@ -104,8 +107,9 @@ describe("Admin sidebar grouping", () => {
     expect(nav.querySelector("details")).toBeNull();
     expect(within(nav).getByRole("link", { name: "کارهای من" }).getAttribute("title")).toBe("کارهای من");
     fireEvent.click(screen.getByRole("button", { name: "نمایش منو" }));
-    await waitFor(() => expect(nav.querySelectorAll("a[data-kooch-icon-draw-trigger] mask")).toHaveLength(17));
+    await waitFor(() => expect(nav.querySelectorAll("a[data-kooch-icon-draw-trigger] mask")).toHaveLength(11));
     expect(nav.querySelectorAll("details")).toHaveLength(2);
+    expect(nav.querySelectorAll('details a > [aria-hidden="true"] > .h-1.w-1')).toHaveLength(6);
   });
 
   it("leaves Owner navigation icons and activation unchanged", () => {
@@ -150,11 +154,47 @@ describe("Admin sidebar grouping", () => {
     expect(Array.from(settings.querySelectorAll("a"), link => link.textContent)).toEqual(["مدیریت امکانات", "تنظیمات سایت", "تنظیمات رزرو", "تنظیمات"]);
     for (const details of [users, settings]) {
       const summary = details.querySelector("summary")!;
-      expect((summary.firstElementChild as HTMLElement).style.getPropertyValue("--kooch-icon-size")).toBe("1.5rem");
+      expect((summary.firstElementChild as HTMLElement).style.getPropertyValue("--kooch-icon-size")).toBe("18px");
       expect(summary.querySelector("svg")).toBeTruthy();
-      expect(summary.className).toContain("py-1.5 text-sm font-bold");
+      expect(summary.className).toContain("py-1.5 text-[13px] leading-5");
+      expect(summary.className).toContain("font-normal");
       expect(details.querySelector("div[id]")!.className).toContain("ps-3");
     }
+  });
+
+  it.each(["light", "dark"])("distinguishes active parent and child with neutral surfaces and 4px dots in %s", theme => {
+    localStorage.setItem(dashboardThemeStorageKey, theme);
+    renderPanel("admin", "/admin/site-settings");
+    const nav = within(screen.getByRole("complementary")).getByRole("navigation");
+    const parent = within(nav).getByText("تنظیمات سامانه").closest("summary")!;
+    const child = within(nav).getByRole("link", { name: "تنظیمات سایت" });
+    const sibling = within(nav).getByRole("link", { name: "تنظیمات رزرو" });
+    expect(parent.className).toContain("bg-muted font-medium");
+    expect(child.className).toContain("bg-card font-medium");
+    expect(child.getAttribute("aria-current")).toBe("page");
+    expect(parent.getAttribute("aria-current")).toBeNull();
+    expect(sibling.className).toContain("font-normal");
+    for (const control of [parent, child, sibling]) {
+      expect(control.className).toContain("text-[13px]");
+      expect(control.className).toContain("focus-visible:ring-2");
+      expect(control.className).not.toMatch(/text-white|shadow-blue|bg-\[var\(--theme-primary\)\]/);
+    }
+    const marker = child.firstElementChild as HTMLElement;
+    expect(marker.getAttribute("aria-hidden")).toBe("true");
+    expect(marker.className).toContain("text-primary");
+    expect(marker.firstElementChild?.className).toBe("h-1 w-1 rounded-full bg-current");
+    expect(child.querySelector("mask")).toBeNull();
+    expect(sibling.firstElementChild?.className).toContain("text-muted-foreground");
+    expect(within(nav).getByRole("link", { name: "داشبورد" }).firstElementChild?.getAttribute("style"))
+      .toContain("--kooch-icon-size: 18px");
+    fireEvent.click(parent);
+    expect(parent.getAttribute("aria-expanded")).toBe("false");
+    expect(parent.className).toContain("bg-muted font-medium");
+    expect(child.getAttribute("aria-current")).toBe("page");
+    fireEvent.click(within(nav).getByText("کاربران و دسترسی‌ها"));
+    expect(parent.getAttribute("aria-expanded")).toBe("false");
+    expect(parent.className).toContain("bg-muted font-medium");
+    expect(within(nav).getByRole("heading", { name: "مدیریت سامانه" }).className).toContain("text-primary");
   });
 
   it("hides empty unauthorized groups without changing menu permission gates", () => {

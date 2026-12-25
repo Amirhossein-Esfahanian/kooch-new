@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import {
   resolveSessionDestination,
   useAuthSession,
@@ -59,9 +59,11 @@ function isMenuItemActive(item: DashboardMenuItem, pathname: string) {
   return !item.href.includes("#") && (item.exact ? pathname === path : pathname === path || pathname.startsWith(`${path}/`));
 }
 
-function AdminNavigationGroups({ items, pathname, collapsed, darkMode, renderItem }: {
-  items: DashboardMenuItem[]; pathname: string; collapsed: boolean; darkMode: boolean;
-  renderItem: (item: DashboardMenuItem) => ReactNode;
+const adminNavigationIconStyle = { "--kooch-icon-size": "18px" } as CSSProperties;
+
+function AdminNavigationGroups({ items, pathname, collapsed, renderItem }: {
+  items: DashboardMenuItem[]; pathname: string; collapsed: boolean;
+  renderItem: (item: DashboardMenuItem, child?: boolean) => ReactNode;
 }) {
   const { user } = useAuthSession();
   const key = user?.userId ? `kooch:admin-navigation:${user.userId}` : null;
@@ -98,21 +100,22 @@ function AdminNavigationGroups({ items, pathname, collapsed, darkMode, renderIte
         <h2 id={`${prefix}-${section.id}-heading`} className="text-xs font-bold text-primary">{section.label}</h2>
         <p className="text-[10px] leading-4 text-muted-foreground">{section.subtitle}</p>
       </div>}
-      {primaryItems.map(renderItem)}
+      {primaryItems.map(item => renderItem(item))}
       {groups.map(group => {
         const children = itemsAt(group.paths);
-        if (collapsed) return <div key={group.id} className="grid gap-1">{children.map(renderItem)}</div>;
-        const open = preferences[group.id] ?? children.some(item => isMenuItemActive(item, pathname));
+        if (collapsed) return <div key={group.id} className="grid gap-1">{children.map(item => renderItem(item))}</div>;
+        const active = children.some(item => isMenuItemActive(item, pathname));
+        const open = preferences[group.id] ?? active;
         return <details key={group.id} open={open} className={disclosureStyles.animated}>
           <summary aria-expanded={open} aria-controls={`${prefix}-${group.id}`}
             onClick={event => { event.preventDefault(); toggle(group.id, !open); }}
-            className={`flex cursor-pointer list-none items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-bold transition outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden ${darkMode
-              ? "text-slate-300 hover:bg-white/10 hover:text-white"
-              : "text-slate-700 hover:bg-white hover:text-[var(--theme-primary-text)]"}`}>
-            <KoochIcon name={group.icon} size="lg" />
+            className={`flex cursor-pointer list-none items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] leading-5 text-foreground transition outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden ${active
+              ? "bg-muted font-medium"
+              : "font-normal hover:bg-muted"}`}>
+            <KoochIcon name={group.icon} style={adminNavigationIconStyle} />
             <span className="flex-1">{group.label}</span><KoochDropdownChevron open={open} />
           </summary>
-          <div id={`${prefix}-${group.id}`} className="grid gap-1 ps-3">{children.map(renderItem)}</div>
+          <div id={`${prefix}-${group.id}`} className="grid gap-1 ps-3">{children.map(item => renderItem(item, true))}</div>
         </details>;
       })}
     </section>;
@@ -843,7 +846,7 @@ function DashboardSidebar({
 
         <nav className="mt-6 grid min-h-0 flex-1 content-start gap-1 overflow-y-auto">
           {(() => {
-            const renderItem = (item: DashboardMenuItem) => {
+            const renderItem = (item: DashboardMenuItem, child = false) => {
             const hrefPath = item.href.split("#")[0];
             const isHashLink = item.href.includes("#");
             const active = isHashLink
@@ -854,12 +857,16 @@ function DashboardSidebar({
 
             return (
               <Link
-                className={`group flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-bold transition ${
-                  active
+                className={`group flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 transition ${
+                  groupedAdminNavigation
+                    ? `text-[13px] leading-5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary ${active
+                      ? `${child ? "bg-card" : "bg-muted"} font-medium`
+                      : "font-normal hover:bg-muted"}`
+                    : `text-sm font-bold ${active
                     ? "bg-[var(--theme-primary)] text-white shadow-lg shadow-blue-600/20"
                     : darkMode
                       ? "text-slate-300 hover:bg-white/10 hover:text-white"
-                      : "text-slate-700 hover:bg-white hover:text-[var(--theme-primary-text)]"
+                      : "text-slate-700 hover:bg-white hover:text-[var(--theme-primary-text)]"}`
                 } ${collapsed ? "md:justify-center" : "justify-start"}`}
                 href={item.href}
                 key={item.label}
@@ -878,7 +885,11 @@ function DashboardSidebar({
                   }`}
                 ></span> */}
                 {groupedAdminNavigation
-                  ? <KoochIcon name={item.icon as KoochIconName} size="lg" animation="draw" />
+                  ? child
+                    ? <span aria-hidden="true" className={`grid h-[18px] w-[18px] shrink-0 place-items-center ${active ? "text-primary" : "text-muted-foreground"}`}>
+                        <span className="h-1 w-1 rounded-full bg-current" />
+                      </span>
+                    : <KoochIcon name={item.icon as KoochIconName} style={adminNavigationIconStyle} animation="draw" />
                   : <MenuIcon icon={item.icon} />}
                 <span className={collapsed ? "md:hidden" : ""}>
                   {item.label}
@@ -887,8 +898,8 @@ function DashboardSidebar({
             );
             };
             return groupedAdminNavigation
-              ? <AdminNavigationGroups items={menuItems} pathname={pathname} collapsed={collapsed && !mobileOpen} darkMode={darkMode} renderItem={renderItem} />
-              : menuItems.map(renderItem);
+              ? <AdminNavigationGroups items={menuItems} pathname={pathname} collapsed={collapsed && !mobileOpen} renderItem={renderItem} />
+              : menuItems.map(item => renderItem(item));
           })()}
         </nav>
 
