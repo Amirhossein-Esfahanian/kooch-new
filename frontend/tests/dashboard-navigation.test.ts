@@ -73,11 +73,11 @@ describe("Shared dashboard navigation registry", () => {
 
   it("preserves group/session IDs, group membership and visual section ordering", () => {
     expect(adminNavigationGroups.map(group => [group.id, group.paths])).toEqual([
-      ["users", ["/admin/users", "/admin/property-members"]],
+      ["users", ["/admin/guests", "/admin/reviews", "/admin/users", "/admin/property-members"]],
       ["settings", ["/admin/amenities", "/admin/site-settings", "/admin/reservation-settings", "/admin/settings"]],
     ]);
     expect(adminNavigationSections.map(section => [section.id, section.paths, section.groups])).toEqual([
-      ["daily", ["/admin", "/admin/reservations", "/admin/properties", "/admin/tasks", "/admin/guests", "/admin/reviews"], []],
+      ["daily", ["/admin", "/admin/reservations", "/admin/properties", "/admin/tasks"], []],
       ["finance", ["/admin/promotions", "/admin/settlements", "/admin/wallet/withdrawals"], []],
       ["system", ["/admin/reports", "/admin/activity-history"], ["users", "settings"]],
     ]);

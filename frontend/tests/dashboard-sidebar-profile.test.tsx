@@ -107,9 +107,9 @@ describe("Admin sidebar grouping", () => {
     expect(nav.querySelector("details")).toBeNull();
     expect(within(nav).getByRole("link", { name: "کارهای من" }).getAttribute("title")).toBe("کارهای من");
     fireEvent.click(screen.getByRole("button", { name: "نمایش منو" }));
-    await waitFor(() => expect(nav.querySelectorAll("a[data-kooch-icon-draw-trigger] mask")).toHaveLength(11));
+    await waitFor(() => expect(nav.querySelectorAll("a[data-kooch-icon-draw-trigger] mask")).toHaveLength(9));
     expect(nav.querySelectorAll("details")).toHaveLength(2);
-    expect(nav.querySelectorAll('details a > [aria-hidden="true"] > .h-1.w-1')).toHaveLength(6);
+    expect(nav.querySelectorAll('details a > [aria-hidden="true"] > .h-1.w-1')).toHaveLength(8);
   });
 
   it("leaves Owner navigation icons and activation unchanged", () => {
@@ -120,24 +120,24 @@ describe("Admin sidebar grouping", () => {
       .toContain("/svgs/tachometer-alt.svg");
   });
 
-  it("keeps eleven primary links direct and assigns every authorized route exactly once", () => {
+  it("keeps nine primary links direct and assigns every authorized route exactly once", () => {
     renderPanel("admin");
     const nav = within(screen.getByRole("complementary")).getByRole("navigation");
     const links = Array.from(nav.querySelectorAll("a"));
-    expect(links.slice(0, 6).map(link => link.textContent)).toEqual([
-      "داشبورد", "مدیریت رزروها", "مدیریت اقامتگاه‌ها", "کارهای من", "مدیریت مهمان‌ها", "مدیریت نظرات",
+    expect(links.slice(0, 4).map(link => link.textContent)).toEqual([
+      "داشبورد", "مدیریت رزروها", "مدیریت اقامتگاه‌ها", "کارهای من",
     ]);
     expect(links).toHaveLength(17);
     expect(new Set(links.map(link => link.getAttribute("href"))).size).toBe(17);
     const direct = links.filter(link => !link.closest("details"));
-    expect(direct).toHaveLength(11);
+    expect(direct).toHaveLength(9);
     for (const details of nav.querySelectorAll("details")) {
       expect(details.open).toBe(false);
       expect(details.querySelector("summary")!.getAttribute("aria-expanded")).toBe("false");
     }
     for (const link of direct) expect(within(nav).getByRole("link", { name: link.textContent! })).toBe(link);
-    expect(direct.slice(6).map(link => link.textContent)).toEqual(["پروموشن‌ها", "تسویه‌ها", "درخواست‌های برداشت", "گزارش‌ها", "تاریخچه فعالیت‌ها"]);
-    expect(Array.from(nav.querySelectorAll("summary"), summary => summary.textContent)).toEqual(["کاربران و دسترسی‌ها", "تنظیمات سامانه"]);
+    expect(direct.slice(4).map(link => link.textContent)).toEqual(["پروموشن‌ها", "تسویه‌ها", "درخواست‌های برداشت", "گزارش‌ها", "تاریخچه فعالیت‌ها"]);
+    expect(Array.from(nav.querySelectorAll("summary"), summary => summary.textContent)).toEqual(["کاربران و تعاملات", "تنظیمات سامانه"]);
     for (const [title, subtitle] of [
       ["عملیات روزانه", "مدیریت رزروها و فعالیت‌های جاری"],
       ["فروش و مالی", "پروموشن‌ها و امور مالی"],
@@ -148,9 +148,9 @@ describe("Admin sidebar grouping", () => {
       expect(heading.classList.contains("text-primary")).toBe(true);
       expect(within(nav).getByText(subtitle).classList.contains("text-muted-foreground")).toBe(true);
     }
-    const users = within(nav).getByText("کاربران و دسترسی‌ها").closest("details")!;
+    const users = within(nav).getByText("کاربران و تعاملات").closest("details")!;
     const settings = within(nav).getByText("تنظیمات سامانه").closest("details")!;
-    expect(Array.from(users.querySelectorAll("a"), link => link.textContent)).toEqual(["کاربران مدیریتی سامانه", "اعضای اقامتگاه‌ها"]);
+    expect(Array.from(users.querySelectorAll("a"), link => link.textContent)).toEqual(["مدیریت مهمان‌ها", "مدیریت نظرات", "کاربران مدیریتی سامانه", "اعضای اقامتگاه‌ها"]);
     expect(Array.from(settings.querySelectorAll("a"), link => link.textContent)).toEqual(["مدیریت امکانات", "تنظیمات سایت", "تنظیمات رزرو", "تنظیمات"]);
     for (const details of [users, settings]) {
       const summary = details.querySelector("summary")!;
@@ -191,7 +191,7 @@ describe("Admin sidebar grouping", () => {
     expect(parent.getAttribute("aria-expanded")).toBe("false");
     expect(parent.className).toContain("bg-muted font-medium");
     expect(child.getAttribute("aria-current")).toBe("page");
-    fireEvent.click(within(nav).getByText("کاربران و دسترسی‌ها"));
+    fireEvent.click(within(nav).getByText("کاربران و تعاملات"));
     expect(parent.getAttribute("aria-expanded")).toBe("false");
     expect(parent.className).toContain("bg-muted font-medium");
     expect(within(nav).getByRole("heading", { name: "مدیریت سامانه" }).className).toContain("text-primary");
@@ -201,7 +201,8 @@ describe("Admin sidebar grouping", () => {
     mocks.role = "AdminAssistant";
     renderPanel("admin");
     const nav = within(screen.getByRole("complementary")).getByRole("navigation");
-    expect(within(nav).queryByText("کاربران و دسترسی‌ها")).toBeNull();
+    const users = within(nav).getByText("کاربران و تعاملات").closest("details")!;
+    expect(Array.from(users.querySelectorAll("a"), link => link.textContent)).toEqual(["مدیریت مهمان‌ها"]);
     for (const label of ["تسویه‌ها", "درخواست‌های برداشت", "گزارش‌ها", "تاریخچه فعالیت‌ها", "اعضای اقامتگاه‌ها", "مدیریت امکانات"]) {
       expect(within(nav).queryByText(label)).toBeNull();
     }
@@ -215,7 +216,7 @@ describe("Admin sidebar grouping", () => {
   it("expands active nested routes, persists other choices through navigation and remount", () => {
     sessionStorage.setItem("kooch:admin-navigation:7", JSON.stringify({ users: false, properties: true }));
     const view = renderPanel("admin", "/admin/users/42");
-    const users = screen.getByText("کاربران و دسترسی‌ها").closest("details")!;
+    const users = screen.getByText("کاربران و تعاملات").closest("details")!;
     expect(users.open).toBe(true);
     const settingsSummary = screen.getByText("تنظیمات سامانه");
     fireEvent.click(settingsSummary);
@@ -232,15 +233,32 @@ describe("Admin sidebar grouping", () => {
     expect(JSON.parse(sessionStorage.getItem("kooch:admin-navigation:7")!)).not.toHaveProperty("properties");
   });
 
+  it.each(["/admin/guests", "/admin/reviews"])("opens the interactions group for %s and preserves its existing preference key", pathname => {
+    sessionStorage.setItem("kooch:admin-navigation:7", JSON.stringify({ users: false }));
+    const view = renderPanel("admin", pathname);
+    const summary = screen.getByText("کاربران و تعاملات").closest("summary")!;
+    expect(summary.getAttribute("aria-expanded")).toBe("true");
+    expect(summary.className).toContain("bg-muted font-medium");
+    const active = summary.closest("details")!.querySelector('a[aria-current="page"]')!;
+    expect(active.getAttribute("href")).toBe(pathname);
+    expect(active.className).toContain("bg-card font-medium");
+    expect(active.querySelector(".h-1.w-1")).toBeTruthy();
+    fireEvent.click(summary);
+    expect(JSON.parse(sessionStorage.getItem("kooch:admin-navigation:7")!)).toEqual({ users: false });
+    mocks.pathname = "/admin/tasks";
+    view.rerender(<AdminLayout>محتوای صفحه</AdminLayout>);
+    expect(summary.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("keeps authorized access submenus independent while daily links stay directly accessible", () => {
     mocks.role = "AdminAssistant";
     mocks.permissions = ["ManageUsers", "ManageReservations"];
     renderPanel("admin", "/admin/reservations/42");
     const nav = within(screen.getByRole("complementary")).getByRole("navigation");
-    const users = within(nav).getByText("کاربران و دسترسی‌ها").closest("details")!;
+    const users = within(nav).getByText("کاربران و تعاملات").closest("details")!;
     const settings = within(nav).getByText("تنظیمات سامانه").closest("details")!;
     expect(users.open).toBe(false); expect(settings.open).toBe(false);
-    expect(users.querySelectorAll("a")).toHaveLength(2);
+    expect(users.querySelectorAll("a")).toHaveLength(3);
     const active = within(nav).getByRole("link", { name: "مدیریت رزروها" });
     expect(active.closest("details")).toBeNull();
     expect(active.getAttribute("aria-current")).toBe("page");

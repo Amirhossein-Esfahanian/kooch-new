@@ -121,13 +121,13 @@ const adminMenuDefinitions: AdminMenuDefinition[] = [
 ];
 
 export const adminNavigationGroups = [
-  { id: "users", label: "کاربران و دسترسی‌ها", icon: "navLightAdministrators", paths: ["/admin/users", "/admin/property-members"] },
+  { id: "users", label: "کاربران و تعاملات", icon: "navLightAdministrators", paths: ["/admin/guests", "/admin/reviews", "/admin/users", "/admin/property-members"] },
   { id: "settings", label: "تنظیمات سامانه", icon: "navLightSettings", paths: ["/admin/amenities", "/admin/site-settings", "/admin/reservation-settings", "/admin/settings"] },
 ] satisfies { id: string; label: string; icon: KoochIconName; paths: string[] }[];
 
 export const adminNavigationSections = [
   { id: "daily", label: "عملیات روزانه", subtitle: "مدیریت رزروها و فعالیت‌های جاری",
-    paths: ["/admin", "/admin/reservations", "/admin/properties", "/admin/tasks", "/admin/guests", "/admin/reviews"], groups: [] },
+    paths: ["/admin", "/admin/reservations", "/admin/properties", "/admin/tasks"], groups: [] },
   { id: "finance", label: "فروش و مالی", subtitle: "پروموشن‌ها و امور مالی",
     paths: ["/admin/promotions", "/admin/settlements", "/admin/wallet/withdrawals"], groups: [] },
   { id: "system", label: "مدیریت سامانه", subtitle: "نظارت، دسترسی‌ها و پیکربندی",

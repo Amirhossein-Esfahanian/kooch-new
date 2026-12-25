@@ -27,6 +27,28 @@ beforeEach(() => { navigation.pathname = "/admin"; navigation.push.mockReset(); 
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe("Shared dashboard global search", () => {
+  it.each([
+    ["مدیریت مهمان‌ها", "/admin/guests"],
+    ["مدیریت نظرات", "/admin/reviews"],
+    ["کاربران مدیریتی سامانه", "/admin/users"],
+    ["اعضای اقامتگاه‌ها", "/admin/property-members"],
+  ])("uses the shared interactions submenu hierarchy for %s without changing its destination", (label, href) => {
+    const value = props();
+    value.context.session.platformRole = "SuperAdmin";
+    render(<DashboardGlobalSearch {...value} />);
+    search(label);
+    const option = within(screen.getByRole("group", { name: "صفحات" })).getByRole("option");
+    expect(option.textContent).toContain(label);
+    expect(option.textContent).toContain("پنل مدیریت / مدیریت سامانه / کاربران و تعاملات");
+    expect(option.textContent).not.toContain("عملیات روزانه");
+    const result = getDashboardSearchResults(label, "admin", value.context).groups
+      .find(group => group.id === "pages")!.items[0];
+    expect(result.id).toBe(`page:${href}`);
+    expect(result.href).toBe(href);
+    fireEvent.click(option);
+    expect(navigation.push).toHaveBeenCalledExactlyOnceWith(href);
+  });
+
   it("keeps results local, immediate, grouped and limited to nonempty real groups", () => {
     const fetcher = vi.spyOn(globalThis, "fetch");
     render(<DashboardGlobalSearch {...props()} />);
