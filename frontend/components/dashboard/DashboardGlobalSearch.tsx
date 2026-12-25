@@ -9,6 +9,8 @@ import { KoochSvgIcon } from "@/components/KoochSvgIcon";
 import { useAnchoredPopover } from "@/lib/use-anchored-popover";
 import { getDashboardSearchResults } from "@/lib/dashboard-search";
 import { canLookupAdminProperties, lookupAdminProperties, propertySearchResults, type PropertyLookupItem } from "@/lib/dashboard-property-search";
+import { lookupReservations, normalizeReservationLookupQuery, reservationLookupDestination, reservationSearchResults, type ReservationLookupItem } from "@/lib/dashboard-reservation-search";
+import { ReservationStatusBadge } from "@/components/reservations/ReservationTable";
 import type { SettingsSearchContext } from "@/lib/dashboard-settings-search";
 import styles from "./DashboardGlobalSearch.module.css";
 
@@ -40,7 +42,16 @@ export function DashboardGlobalSearch({ workspace, context, propertyName, accoun
   const [lookup, setLookup] = useState<{ key: string; items: PropertyLookupItem[]; status: "loading" | "ready" | "error" }>({ key: "", items: [], status: "ready" });
   const currentLookup = open && lookup.key === lookupKey ? lookup : undefined;
   const propertyItems = propertySearchResults(workspace, context, query, currentLookup?.items);
-  const groups = propertyItems.length ? [...local.groups, { id: "properties", title: "اقامتگاه‌ها", items: propertyItems }] : local.groups;
+  const reservationTerm = normalizeReservationLookupQuery(query);
+  const reservationDestination = reservationLookupDestination(workspace, context);
+  const reservationPropertyId = reservationDestination?.propertyId ?? null;
+  const reservationEnabled = Boolean(reservationDestination) && reservationTerm.length >= 3 && reservationTerm.length <= 200;
+  const reservationKey = JSON.stringify([scopeKey, reservationTerm]);
+  const [reservationLookup, setReservationLookup] = useState<{ key: string; items: ReservationLookupItem[]; status: "loading" | "ready" | "error" }>({ key: "", items: [], status: "ready" });
+  const currentReservations = open && reservationLookup.key === reservationKey && reservationEnabled ? reservationLookup : undefined;
+  const reservationItems = reservationSearchResults(workspace, context, currentReservations?.items);
+  const groups = [...local.groups, ...(propertyItems.length ? [{ id: "properties", title: "اقامتگاه‌ها", items: propertyItems }] : []),
+    ...(reservationItems.length ? [{ id: "reservations", title: "رزروها", items: reservationItems }] : [])];
   const guidance = local.guidance;
   const items = groups.flatMap(group => group.items);
   const activeIndex = Math.max(0, items.findIndex(item => item.id === activeId));
@@ -74,6 +85,20 @@ export function DashboardGlobalSearch({ workspace, context, propertyName, accoun
     return () => { active = false; controller.abort(); window.clearTimeout(timer); };
   }, [open, lookupEnabled, lookupKey, term]);
   useEffect(() => {
+    if (!open || !reservationEnabled) return;
+    const controller = new AbortController();
+    let active = true;
+    setReservationLookup({ key: reservationKey, items: [], status: "loading" });
+    const timer = window.setTimeout(() => {
+      void lookupReservations(reservationTerm, reservationPropertyId, controller.signal).then(items => {
+        if (active) setReservationLookup({ key: reservationKey, items, status: "ready" });
+      }).catch(() => {
+        if (active && !controller.signal.aborted) setReservationLookup({ key: reservationKey, items: [], status: "error" });
+      });
+    }, 300);
+    return () => { active = false; controller.abort(); window.clearTimeout(timer); };
+  }, [open, reservationEnabled, reservationKey, reservationTerm, reservationPropertyId]);
+  useEffect(() => {
     function activate(event: KeyboardEvent) {
       if (!event.ctrlKey || event.altKey || (event.code !== "KeyK" && event.key.toLowerCase() !== "k") || event.isComposing ||
           document.querySelector('[role="dialog"][aria-modal="true"]') || context.session.loading ||
@@ -91,7 +116,8 @@ export function DashboardGlobalSearch({ workspace, context, propertyName, accoun
   function choose(id: string) {
     // Resolve again from the current scope/permissions; never use a previous scope's cached href.
     const current = [...getDashboardSearchResults(query, workspace, context, propertyName).groups.flatMap(group => group.items),
-      ...propertySearchResults(workspace, context, query, currentLookup?.items)].find(item => item.id === id);
+      ...propertySearchResults(workspace, context, query, currentLookup?.items),
+      ...reservationSearchResults(workspace, context, currentReservations?.items)].find(item => item.id === id);
     if (!current) return;
     setOpen(false); router.push(current.href);
   }
@@ -125,14 +151,16 @@ export function DashboardGlobalSearch({ workspace, context, propertyName, accoun
           <p id={`${prefix}-${group.id}`} className={styles.heading}>{group.title}</p>
           {group.items.map(item => {
             const itemIndex = index++;
+            const reservation = reservationItems.find(row => row.id === item.id)?.reservation;
             return <button key={item.id} id={`${prefix}-option-${itemIndex}`} type="button" role="option" tabIndex={-1}
               aria-selected={itemIndex === activeIndex} className={styles.result}
               onPointerDown={event => event.preventDefault()} onMouseEnter={() => setActiveId(item.id)}
               onClick={() => choose(item.id)}>
               {item.icon.startsWith("/") ? <KoochSvgIcon src={item.icon} size="md" /> : <KoochIcon name={item.icon as KoochIconName} size="md" />}
-              <span className={styles.copy}><span className={styles.title}>{item.title}</span>
+              <span className={styles.copy}><span className={styles.title}>{reservation ? <bdi dir="ltr">{item.title}</bdi> : item.title}</span>
                 <span className={styles.hierarchy}>{item.hierarchy}</span>
-                {item.hint && <span className={styles.hint}>{item.hint}</span>}</span>
+                {item.hint && <span className={styles.hint}>{item.hint}</span>}
+                {reservation && <span aria-label="وضعیت ثبت‌شده"><ReservationStatusBadge status={String(reservation.status)} /></span>}</span>
             </button>;
           })}
         </div>)}
@@ -142,7 +170,11 @@ export function DashboardGlobalSearch({ workspace, context, propertyName, accoun
           : currentLookup.status === "error" ? "جست‌وجوی اقامتگاه‌ها انجام نشد؛ دوباره تلاش کنید."
           : !propertyItems.length ? "اقامتگاهی با دسترسی فعلی پیدا نشد." : null}
       </p>}
-      {!items.length && !lookupEnabled && <p className={styles.message} role="status">{query.trim() ? "نتیجه‌ای با دسترسی فعلی پیدا نشد." : "نام صفحه یا تنظیم موردنظر را جست‌وجو کنید."}</p>}
+      {reservationEnabled && (!currentReservations || currentReservations.status !== "ready" || !reservationItems.length) && <p className={styles.message} role="status" aria-label="وضعیت جست‌وجوی رزروها">
+        {!currentReservations || currentReservations.status === "loading" ? "در حال جست‌وجوی رزروها…"
+          : currentReservations.status === "error" ? "جست‌وجوی رزروها انجام نشد؛ دوباره تلاش کنید." : "رزروی با دسترسی فعلی پیدا نشد."}
+      </p>}
+      {!items.length && !lookupEnabled && !reservationEnabled && <p className={styles.message} role="status">{query.trim() ? "نتیجه‌ای با دسترسی فعلی پیدا نشد." : "نام صفحه یا تنظیم موردنظر را جست‌وجو کنید."}</p>}
       {guidance.map(item => <div key={item.id} className={styles.guidance}>
         <p role="status">{item.message}</p>
         {item.href && <KoochButton size="sm" variant="ghost" onClick={() => {
