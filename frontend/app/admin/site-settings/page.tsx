@@ -18,6 +18,7 @@ import { AdminLayout } from "@/components/dashboard/DashboardLayouts";
 import { apiRequest, getToken } from "@/lib/owner-api";
 import { SharedUploader } from "@/components/SharedUploader";
 import { AdminGlobalCashbackSettings } from "@/components/admin/AdminGlobalCashbackSettings";
+import { useAdminSettingsDeepLink } from "@/lib/use-admin-settings-deep-link";
 
 type SiteSettingType =
   | "Text"
@@ -331,6 +332,7 @@ export default function AdminSiteSettingsPage() {
   );
   const genericLoadPendingRef = useRef(false);
   const sectionNavRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLElement>(null);
   const sectionNavSentinelRef = useRef<HTMLDivElement>(null);
   const programmaticSectionRef = useRef<string | null>(null);
   const [sectionNavStuck, setSectionNavStuck] = useState(false);
@@ -411,6 +413,16 @@ export default function AdminSiteSettingsPage() {
     () => visibleSections.map((section) => section.id),
     [visibleSections],
   );
+  const targetNotice = useAdminSettingsDeepLink({
+    page: "AdminSiteSettingsPage", ready: genericInventoryAvailable, rootRef: contentRef,
+    onNavigate: (element, sectionId) => {
+      if (sectionNavRef.current) element.style.scrollMarginTop = `${sectionScrollOffset(sectionNavRef.current)}px`;
+      if (sectionId && visibleSectionIds.some(id => id === sectionId)) {
+        programmaticSectionRef.current = sectionId;
+        setActiveSectionId(sectionId);
+      }
+    },
+  });
 
   useEffect(() => {
     const sentinel = sectionNavSentinelRef.current;
@@ -1106,7 +1118,7 @@ export default function AdminSiteSettingsPage() {
         : "w-full";
 
     return (
-      <div className="min-w-0" key={setting.key}>
+      <div className="min-w-0" data-setting-field={setting.key} key={setting.key}>
         <div className={`grid content-start gap-2 ${fieldWidthClass}`}>
           <label
             className="text-sm font-medium leading-6 text-foreground"
@@ -1296,7 +1308,7 @@ export default function AdminSiteSettingsPage() {
 
   return (
     <AdminLayout requiredPlatformPermission="ManageSettings">
-      <main className="w-full">
+      <main className="w-full" ref={contentRef}>
         <div className="mx-auto grid w-full max-w-[1480px] gap-6 px-4 pt-4 sm:px-5 sm:pt-5 lg:px-6 lg:pt-6">
           <KoochPageHeader
             appearance="plain"
@@ -1304,6 +1316,7 @@ export default function AdminSiteSettingsPage() {
             eyebrow="پنل مدیریت"
             title="تنظیمات سایت"
           />
+          {targetNotice && <p className="text-sm text-muted-foreground" role="status">{targetNotice}</p>}
           <div
             aria-hidden="true"
             className="h-px"

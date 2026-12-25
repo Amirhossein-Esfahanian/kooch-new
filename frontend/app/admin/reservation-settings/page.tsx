@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { AdminLayout } from "@/components/dashboard/DashboardLayouts";
@@ -16,6 +16,7 @@ import {
 } from "@/components/KoochFormControls";
 import { KoochPageHeader } from "@/components/KoochPageHeader";
 import { apiRequest, type PropertyResponse } from "@/lib/owner-api";
+import { useAdminSettingsDeepLink } from "@/lib/use-admin-settings-deep-link";
 
 type ReservationSettingsResponse = {
   freeChildMaxAge: number | null;
@@ -130,17 +131,24 @@ export default function AdminReservationSettingsPage() {
   const [deadlineErrors, setDeadlineErrors] =
     useState<ReservationDeadlineSettingsErrors>({});
   const [deadlineLoading, setDeadlineLoading] = useState(true);
+  const [childLoaded, setChildLoaded] = useState(false);
+  const [deadlinesLoaded, setDeadlinesLoaded] = useState(false);
   const [deadlineSaving, setDeadlineSaving] = useState(false);
   const [properties, setProperties] = useState<PropertyResponse[]>([]);
   const [propertiesLoading, setPropertiesLoading] = useState(true);
   const [followUpDialogOpen, setFollowUpDialogOpen] = useState(false);
   const [followUpPropertyId, setFollowUpPropertyId] = useState("");
+  const contentRef = useRef<HTMLElement>(null);
+  const targetNotice = useAdminSettingsDeepLink({
+    page: "AdminReservationSettingsPage", ready: !loading && !deadlineLoading, rootRef: contentRef,
+    readyFields: [...(childLoaded ? Object.keys(emptyDraft) : []), ...(deadlinesLoaded ? Object.keys(emptyDeadlineDraft) : [])],
+  });
 
   useEffect(() => {
     if (sessionLoading || !authenticated || !workspaces.includes("admin")) return;
 
     apiRequest<ReservationSettingsResponse>("/admin/reservation-settings")
-      .then((settings) => setDraft(toDraft(settings)))
+      .then((settings) => { setDraft(toDraft(settings)); setChildLoaded(true); })
       .catch((caught: Error) =>
         toast.error(caught.message || "تنظیمات رزرو بارگذاری نشد"),
       )
@@ -149,7 +157,7 @@ export default function AdminReservationSettingsPage() {
     apiRequest<ReservationDeadlineSettingsResponse>(
       "/admin/reservation-settings/deadlines",
     )
-      .then((settings) => setDeadlineDraft(toDeadlineDraft(settings)))
+      .then((settings) => { setDeadlineDraft(toDeadlineDraft(settings)); setDeadlinesLoaded(true); })
       .catch((caught: Error) =>
         toast.error(caught.message || "مهلت‌های رزرو بارگذاری نشد"),
       )
@@ -339,14 +347,15 @@ export default function AdminReservationSettingsPage() {
   }
 
   return (
-    <AdminLayout>
-      <main className="mx-auto grid max-w-[1480px] gap-5 p-4 lg:p-6">
+    <AdminLayout requiredPlatformPermission="ManageSettings">
+      <main className="mx-auto grid max-w-[1480px] gap-5 p-4 lg:p-6" ref={contentRef}>
         <KoochPageHeader
           appearance="plain"
           description="قوانین پیش‌فرض کودک زمانی استفاده می‌شوند که اقامتگاه قانون اختصاصی ثبت نکرده باشد."
           eyebrow="پنل مدیریت"
           title="تنظیمات رزرو"
         />
+        {targetNotice && <p className="text-sm text-muted-foreground" role="status">{targetNotice}</p>}
 
         <KoochCard variant="elevated">
           {loading ? (
@@ -365,6 +374,7 @@ export default function AdminReservationSettingsPage() {
                   label="حداکثر سن کودک رایگان"
                 >
                   <KoochInput
+                    data-setting-field="freeChildMaxAge"
                     max={17}
                     min={0}
                     onChange={(event) =>
@@ -381,6 +391,7 @@ export default function AdminReservationSettingsPage() {
                   required
                 >
                   <KoochInput
+                    data-setting-field="halfPriceChildRate"
                     max={100}
                     min={0}
                     onChange={(event) =>
@@ -394,6 +405,7 @@ export default function AdminReservationSettingsPage() {
 
                 <KoochField label="حداقل سن کودک نیم‌بها">
                   <KoochInput
+                    data-setting-field="halfPriceChildMinAge"
                     max={17}
                     min={0}
                     onChange={(event) =>
@@ -406,6 +418,7 @@ export default function AdminReservationSettingsPage() {
 
                 <KoochField label="حداکثر سن کودک نیم‌بها">
                   <KoochInput
+                    data-setting-field="halfPriceChildMaxAge"
                     max={17}
                     min={0}
                     onChange={(event) =>
@@ -454,6 +467,7 @@ export default function AdminReservationSettingsPage() {
                     dir="ltr"
                     error={deadlineErrors.paymentWindowMinutes}
                     id="reservation-payment-window"
+                    data-setting-field="paymentWindowMinutes"
                     inputMode="numeric"
                     max={10080}
                     min={1}
@@ -485,6 +499,7 @@ export default function AdminReservationSettingsPage() {
                     dir="ltr"
                     error={deadlineErrors.ownerApprovalWindowMinutes}
                     id="reservation-owner-approval-window"
+                    data-setting-field="ownerApprovalWindowMinutes"
                     inputMode="numeric"
                     max={10080}
                     min={1}
@@ -519,6 +534,7 @@ export default function AdminReservationSettingsPage() {
                     dir="ltr"
                     error={deadlineErrors.ownerApprovalReminderIntervalMinutes}
                     id="reservation-owner-approval-reminder"
+                    data-setting-field="ownerApprovalReminderIntervalMinutes"
                     inputMode="numeric"
                     max={10080}
                     min={1}

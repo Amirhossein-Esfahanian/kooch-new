@@ -62,7 +62,7 @@ import { propertyCompletionHref } from "@/lib/property-completion";
 import { getPropertyWizardSettingTarget } from "@/lib/dashboard-settings-catalog";
 import { resolveDashboardSettingDestination } from "@/lib/dashboard-settings-search";
 import { getActivePropertyMemberships } from "@/lib/property-menu-permissions";
-import styles from "./PropertyWizard.module.css";
+import styles from "@/lib/settings-deep-link.module.css";
 
 const steps = [
   "اطلاعات پایه",

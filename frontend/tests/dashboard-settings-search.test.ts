@@ -30,9 +30,9 @@ const resolve = (key: string, value = context(), workspace: "admin" | "owner" = 
   resolveDashboardSettingDestination(workspace, `${workspace}.${key}`, value);
 
 describe("Dashboard searchable settings catalog", () => {
-  it("registers 32 unique settings/information targets under existing Admin/Owner navigation parents only", () => {
+  it("registers 39 unique settings/information targets under existing Admin/Owner navigation parents only", () => {
     const catalog = dashboardNavigationRegistry.settings;
-    expect(catalog).toHaveLength(32);
+    expect(catalog).toHaveLength(39);
     expect(new Set(catalog.map(target => target.id)).size).toBe(catalog.length);
     for (const target of catalog) {
       const parents = target.workspace === "admin" ? adminNavigationTargets : ownerNavigationTargets;
@@ -71,9 +71,25 @@ describe("Dashboard searchable settings catalog", () => {
     expect(resolve("physical-capacity", context(), workspace)?.roomTypeId).toBe(101);
   });
 
-  it("keeps global deadline navigation at its existing parent, despite verified control IDs", () => {
-    expect(resolve("payment-deadline")?.href).toBe("/admin/reservation-settings");
+  it("resolves global deadline navigation to its verified field", () => {
+    expect(resolve("payment-deadline")?.href).toBe("/admin/reservation-settings?setting=admin.payment-deadline&field=paymentWindowMinutes");
     expect(resolve("payment-deadline")?.parentDestination.requiredPermissions.platform).toBe("ManageSettings");
+  });
+
+  it.each([
+    ["currency", "pricing.currencyLabel"], ["commission", "ReservationCommissionPercent"],
+    ["settlement", "settlement.baseDate"], ["site-identity", "site.name"],
+    ["site-homepage", "home.heroTitle"], ["site-images", "image.maxFileSizeMb"], ["site-seo", "site.defaultSeoTitle"],
+  ])("resolves allowlisted Admin site destination %s and enforces ManageSettings", (key, field) => {
+    const destination = resolve(key);
+    expect(destination?.href).toBe(`/admin/site-settings?setting=admin.${key}&field=${field}`);
+    expect(destination?.navigationLevel).toBe("field");
+    expect(destination?.requiresDeepLink).toBe(false);
+    expect(destination?.parentDestination.requiredPermissions.platform).toBe("ManageSettings");
+    const denied = context();
+    denied.session.platformPermissions = [];
+    expect(resolve(key, denied)).toBeNull();
+    expect(resolve(key, context(), "owner")).toBeNull();
   });
 
   it("distinguishes immutable information, editable settings and view-only access", () => {
@@ -155,7 +171,7 @@ describe("Settings destination permissions and scoped resolution", () => {
     expect(resolve("payment-deadline", value)).toBeNull();
     expect(searchDashboardSettings("مهلت پرداخت", "admin", value)).toEqual([]);
     value.session.platformRole = "SuperAdmin";
-    expect(resolve("payment-deadline", value)?.href).toBe("/admin/reservation-settings");
+    expect(resolve("payment-deadline", value)?.href).toBe("/admin/reservation-settings?setting=admin.payment-deadline&field=paymentWindowMinutes");
   });
 
   it("requires both platform permission and matching active membership for AdminAssistant scoped settings", () => {

@@ -5,7 +5,8 @@ type SettingLocation =
   | { component: "RoomManagement"; step: 0 | 1; fields: readonly (keyof RoomTypeResponse)[] }
   | { component: "OwnerPricingGrid"; dialogState: "guestPricingRulesOpen"; fields: readonly (keyof PropertyResponse)[] }
   | { component: "CalendarSelectionEditor"; tab: "inventory"; fields: readonly ["remainingCapacity"] }
-  | { component: "AdminReservationSettingsPage"; fields: readonly string[]; controlIds?: readonly string[] };
+  | { component: "AdminReservationSettingsPage"; fields: readonly string[]; controlIds?: readonly string[]; sectionId?: string }
+  | { component: "AdminSiteSettingsPage"; sectionId: string; fields: readonly string[] };
 
 type SettingDefinition = {
   key: string;
@@ -14,7 +15,7 @@ type SettingDefinition = {
   keywords: readonly string[];
   kind: "setting" | "information";
   scope: "workspace" | "property" | "room";
-  parent: "property" | "rooms" | "pricing" | "inventory" | "reservation-settings";
+  parent: "property" | "rooms" | "pricing" | "inventory" | "reservation-settings" | "site-settings";
   permission?: { group: PermissionGroup; platformPermission: string; action?: "view" | "edit" };
   location: SettingLocation;
 };
@@ -49,6 +50,27 @@ const definitions = [
   { key: "default-child-pricing", title: "قوانین قیمت‌گذاری کودک", aliases: ["تنظیمات کودک سامانه", "درصد کودک نیم‌بها", "سن کودک نیم بها"], keywords: ["پیش‌فرض کودک", "نیم‌بها", "کودک رایگان"],
     kind: "setting", scope: "workspace", parent: "reservation-settings",
     location: { component: "AdminReservationSettingsPage", fields: ["freeChildMaxAge", "halfPriceChildMinAge", "halfPriceChildMaxAge", "halfPriceChildRate"] } },
+  { key: "currency", title: "واحد پول سایت", aliases: ["واحد پول", "ارز", "تومان", "ریال"], keywords: ["نمایش مبلغ", "تنظیمات پول"],
+    kind: "setting", scope: "workspace", parent: "site-settings",
+    location: { component: "AdminSiteSettingsPage", sectionId: "pricing-and-currency", fields: ["pricing.currencyLabel"] } },
+  { key: "commission", title: "کمیسیون‌ها", aliases: ["درصد کمیسیون", "کمیسیون رزرو", "کمیسیون معرفی"], keywords: ["کمیسیون پذیرش", "کمیسیون لینک اختصاصی"],
+    kind: "setting", scope: "workspace", parent: "site-settings",
+    location: { component: "AdminSiteSettingsPage", sectionId: "commissions", fields: ["ReservationCommissionPercent", "ReferralCommissionPercent", "CommissionType3Percent"] } },
+  { key: "settlement", title: "زمان تسویه با اقامتگاه‌ها", aliases: ["تنظیمات تسویه", "مبنای تسویه", "فاصله تسویه"], keywords: ["سررسید", "روز تسویه"],
+    kind: "setting", scope: "workspace", parent: "site-settings",
+    location: { component: "AdminSiteSettingsPage", sectionId: "settlement", fields: ["settlement.baseDate", "settlement.offsetDays"] } },
+  { key: "site-identity", title: "هویت و برند سایت", aliases: ["نام سایت", "لوگوی سایت", "تلفن پشتیبانی رزرو"], keywords: ["متن فوتر", "اطلاعات سایت"],
+    kind: "setting", scope: "workspace", parent: "site-settings",
+    location: { component: "AdminSiteSettingsPage", sectionId: "identity-and-brand", fields: ["site.name", "site.logoUrl", "site.footerText", "site.bookingSupportPhone"] } },
+  { key: "site-homepage", title: "تنظیمات صفحه اصلی", aliases: ["عنوان هیرو", "تصویر صفحه اصلی", "متن جستجو"], keywords: ["زیرعنوان هیرو", "اقامتگاه‌های محبوب"],
+    kind: "setting", scope: "workspace", parent: "site-settings",
+    location: { component: "AdminSiteSettingsPage", sectionId: "homepage", fields: ["home.heroTitle", "home.heroSubtitle", "home.heroBackgroundUrl", "home.searchButtonText", "home.popularSectionTitle", "home.popularSectionSubtitle"] } },
+  { key: "site-images", title: "تنظیمات تصاویر و بارگذاری", aliases: ["حداکثر حجم تصویر", "حداکثر تصاویر اقامتگاه", "تبدیل WebP"], keywords: ["حداقل عرض تصویر", "حداقل ارتفاع تصویر"],
+    kind: "setting", scope: "workspace", parent: "site-settings",
+    location: { component: "AdminSiteSettingsPage", sectionId: "images-and-uploads", fields: ["image.maxFileSizeMb", "image.minWidth", "image.minHeight", "image.maxImagesPerProperty", "image.enableWebpConversion"] } },
+  { key: "site-seo", title: "سئوی سایت", aliases: ["عنوان پیش‌فرض سئو", "توضیحات پیش‌فرض سئو"], keywords: ["موتور جستجو", "سئو"],
+    kind: "setting", scope: "workspace", parent: "site-settings",
+    location: { component: "AdminSiteSettingsPage", sectionId: "seo", fields: ["site.defaultSeoTitle", "site.defaultSeoDescription"] } },
   { key: "booking-rules", title: "قوانین و زمان‌های رزرو اقامتگاه", aliases: ["تنظیمات رزرو اقامتگاه", "قوانین رزرو", "رزرو امشب"], keywords: ["رزرو شب جاری", "مهلت رزرو قطعی", "مهلت نهایی رزرو", "ساعات پذیرش"],
     kind: "setting", scope: "property", parent: "property", permission: propertyPermission,
     location: { component: "PropertyWizard", step: 7, fields: ["regularReceptionFrom", "regularReceptionUntil", "sameNightInstantBookingTime", "sameNightInstantBookingDayOffset", "sameNightFinalBookingTime", "sameNightFinalBookingDayOffset"] } },
@@ -94,10 +116,10 @@ export const dashboardSettingsCatalog: readonly DashboardSettingTarget[] = defin
     ...definition,
     id: `${workspace}.${definition.key}` as DashboardSettingId,
     workspace,
-    parentDestination: definition.parent === "reservation-settings" ? "/admin/reservation-settings"
+    parentDestination: definition.scope === "workspace" ? `/admin/${definition.parent}`
       : workspace === "admin" ? "/admin/properties"
       : `/owner/properties/{propertyId}${definition.parent === "property" ? "" : `/${definition.parent}`}`,
-    requiresDeepLink: definition.location.component !== "PropertyWizard",
+    requiresDeepLink: definition.location.component !== "PropertyWizard" && definition.scope !== "workspace",
   }));
 });
 
@@ -108,4 +130,13 @@ export function getPropertyWizardSettingTarget(workspace: "admin" | "owner", id:
   const fields = target.location.fields;
   const selectedField = fields.find(item => item === (field ?? fields[0]));
   return selectedField ? { target, step: target.location.step, field: selectedField } : null;
+}
+
+export type SystemSettingsPage = "AdminReservationSettingsPage" | "AdminSiteSettingsPage";
+
+export function getSystemSettingsTarget(page: SystemSettingsPage, id: string, field?: string | null) {
+  const target = dashboardSettingsCatalog.find(item => item.id === id && item.workspace === "admin" && item.location.component === page);
+  if (!target || (target.location.component !== "AdminReservationSettingsPage" && target.location.component !== "AdminSiteSettingsPage")) return null;
+  const selectedField = target.location.fields.find(item => item === (field ?? target.location.fields[0]));
+  return selectedField ? { target, field: selectedField, sectionId: target.location.sectionId } : null;
 }
