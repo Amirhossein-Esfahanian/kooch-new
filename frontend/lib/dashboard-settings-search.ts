@@ -4,7 +4,7 @@ import {
   dashboardNavigationRegistry, resolveDashboardNavigationDestination,
   type DashboardNavigationContext, type DashboardNavigationDestination,
 } from "@/lib/dashboard-navigation";
-import { getPropertyWizardSettingTarget, getSystemSettingsTarget, type DashboardSettingTarget } from "@/lib/dashboard-settings-catalog";
+import { getPropertyWizardSettingTarget, getSystemSettingsTarget, getGuestPricingRulesTarget, type DashboardSettingTarget } from "@/lib/dashboard-settings-catalog";
 
 export type SettingsSearchContext = DashboardNavigationContext & {
   /** Rooms from the existing authorized property room-type response, not arbitrary IDs. */
@@ -17,7 +17,7 @@ export type ResolvedDashboardSetting = {
   propertyId: number | null;
   roomTypeId: number | null;
   parentDestination: DashboardNavigationDestination;
-  navigationLevel: "field" | "parent";
+  navigationLevel: "field" | "dialog" | "parent";
   requiresDeepLink: boolean;
   editable: boolean;
 };
@@ -50,20 +50,22 @@ export function resolveDashboardSettingDestination(
   let href = parent.href;
   const location = target.location;
   const wizardTarget = getPropertyWizardSettingTarget(workspace, target.id);
+  const guestRulesTarget = getGuestPricingRulesTarget(workspace, target.id);
   const systemTarget = workspace === "admin" && (location.component === "AdminReservationSettingsPage" || location.component === "AdminSiteSettingsPage")
     ? getSystemSettingsTarget(location.component, target.id) : null;
   if (systemTarget) href = `${parent.href}?setting=${target.id}&field=${systemTarget.field}`;
   if (parent.propertyId !== null) {
     const base = `/${workspace}/properties/${parent.propertyId}`;
-    // Other dialog, tab and room deep links remain deferred.
+    // Other tab and room deep links remain deferred.
     href = wizardTarget ? `${base}?step=${wizardTarget.step}&setting=${target.id}&field=${wizardTarget.field}`
+      : guestRulesTarget ? `${base}/pricing?setting=${guestRulesTarget.id}`
       : location.component === "RoomManagement" ? `${base}/rooms`
       : location.component === "CalendarSelectionEditor" ? `${base}/inventory` : `${base}/pricing`;
   }
   return {
     target, href, propertyId: parent.propertyId, roomTypeId, parentDestination: parent,
-    navigationLevel: wizardTarget || systemTarget ? "field" : "parent",
-    requiresDeepLink: !wizardTarget && !systemTarget,
+    navigationLevel: guestRulesTarget ? "dialog" : wizardTarget || systemTarget ? "field" : "parent",
+    requiresDeepLink: !wizardTarget && !systemTarget && !guestRulesTarget,
     editable: target.kind === "setting" && (target.scope === "workspace" || parent.canEdit === true),
   };
 }

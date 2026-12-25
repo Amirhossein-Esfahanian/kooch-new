@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { KoochCard } from "@/components/KoochCard";
 import { KoochPageHeader } from "@/components/KoochPageHeader";
 import { OwnerLayout } from "@/components/dashboard/DashboardLayouts";
 import { OwnerPricingGrid } from "@/components/owner/OwnerPricingGrid";
+import { getGuestPricingRulesTarget } from "@/lib/dashboard-settings-catalog";
 import {
   apiRequest,
   PropertyResponse,
@@ -18,6 +19,7 @@ const headerLinkClass =
 
 export default function OwnerPricingPage() {
   const propertyId = Number(useParams<{ id: string }>().id);
+  const settingsTarget = getGuestPricingRulesTarget("owner", useSearchParams().get("setting"));
   const { authenticated, loading, workspaces } = useAuthSession();
   const [property, setProperty] = useState<PropertyResponse | null>(null);
   const [error, setError] = useState("");
@@ -57,7 +59,7 @@ export default function OwnerPricingPage() {
             <p className="text-sm font-semibold">{error}</p>
           </KoochCard>
         )} */}
-        <OwnerPricingGrid propertyId={propertyId} />
+        <OwnerPricingGrid propertyId={propertyId} settingsTarget={settingsTarget?.id} />
       </main>
     </OwnerLayout>
   );

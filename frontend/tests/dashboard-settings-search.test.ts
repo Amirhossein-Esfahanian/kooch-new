@@ -59,7 +59,10 @@ describe("Dashboard searchable settings catalog", () => {
     expect(resolve("booking-rules", context(), workspace)?.href).toBe(`/${workspace}/properties/11?step=7&setting=${workspace}.booking-rules&field=regularReceptionFrom`);
     expect(resolve("property-configuration", context(), workspace)?.href).toBe(`/${workspace}/properties/11?step=0&setting=${workspace}.property-configuration&field=name`);
     expect(resolve("property-location", context(), workspace)?.href).toBe(`/${workspace}/properties/11?step=1&setting=${workspace}.property-location&field=address`);
-    for (const [key, page] of [["guest-pricing-rules", "pricing"], ["physical-capacity", "rooms"], ["sellable-capacity", "inventory"]]) {
+    expect(resolve("guest-pricing-rules", context(), workspace)?.href).toBe(`/${workspace}/properties/11/pricing?setting=${workspace}.guest-pricing-rules`);
+    expect(resolve("guest-pricing-rules", context(), workspace)?.navigationLevel).toBe("dialog");
+    expect(resolve("guest-pricing-rules", context(), workspace)?.requiresDeepLink).toBe(false);
+    for (const [key, page] of [["physical-capacity", "rooms"], ["sellable-capacity", "inventory"]]) {
       const destination = resolve(key, context(), workspace);
       expect(destination?.href).toBe(`/${workspace}/properties/11/${page}`);
       expect(destination?.navigationLevel).toBe("parent");

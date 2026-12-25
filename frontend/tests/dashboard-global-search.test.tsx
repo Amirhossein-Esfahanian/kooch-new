@@ -52,7 +52,7 @@ describe("Shared dashboard global search", () => {
     expect(exact.textContent).toContain("رفتن به فیلد تنظیمات");
     expect(exact.querySelector('[aria-hidden="true"]')?.getAttribute("style")).toContain(workspace === "admin" ? "/svgs/navigation/light/hotel.svg" : "/svgs/hotel.svg");
     const information = screen.getByRole("option", { name: /^قوانین قیمت مهمانان/ });
-    expect(information.textContent).toContain("صفحهٔ والد؛ بدون بازکردن خودکار فیلد یا پنجره");
+    expect(information.textContent).toContain("بازکردن قوانین قیمت مهمانان؛ در صورت فراهم‌بودن شرایط نمایش");
     expect(information.textContent).toContain("فقط مشاهده");
     fireEvent.click(exact);
     expect(navigation.push).toHaveBeenCalledExactlyOnceWith(`/${workspace}/properties/11?step=8&setting=${workspace}.child-rate&field=childPrice`);

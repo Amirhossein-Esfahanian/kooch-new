@@ -119,7 +119,7 @@ export const dashboardSettingsCatalog: readonly DashboardSettingTarget[] = defin
     parentDestination: definition.scope === "workspace" ? `/admin/${definition.parent}`
       : workspace === "admin" ? "/admin/properties"
       : `/owner/properties/{propertyId}${definition.parent === "property" ? "" : `/${definition.parent}`}`,
-    requiresDeepLink: definition.location.component !== "PropertyWizard" && definition.scope !== "workspace",
+    requiresDeepLink: definition.location.component !== "PropertyWizard" && definition.location.component !== "OwnerPricingGrid" && definition.scope !== "workspace",
   }));
 });
 
@@ -130,6 +130,11 @@ export function getPropertyWizardSettingTarget(workspace: "admin" | "owner", id:
   const fields = target.location.fields;
   const selectedField = fields.find(item => item === (field ?? fields[0]));
   return selectedField ? { target, step: target.location.step, field: selectedField } : null;
+}
+
+export function getGuestPricingRulesTarget(workspace: "admin" | "owner", id: string | null | undefined) {
+  return dashboardSettingsCatalog.find(item => item.workspace === workspace && item.id === id &&
+    item.location.component === "OwnerPricingGrid" && item.location.dialogState === "guestPricingRulesOpen") ?? null;
 }
 
 export type SystemSettingsPage = "AdminReservationSettingsPage" | "AdminSiteSettingsPage";

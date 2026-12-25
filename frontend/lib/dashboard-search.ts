@@ -44,7 +44,7 @@ export function getDashboardSearchResults(query: string, workspace: "admin" | "o
       result.propertyId === null ? result.parentDestination.label : result.target.parent === "property" ? undefined
         : dashboardNavigationRegistry.owner.find(item => item.routeTemplate === `/owner/properties/{propertyId}/${result.target.parent}`)?.label,
       workspace === "admin" ? result.target.title : undefined].filter(Boolean).join(" / "),
-    hint: `${result.navigationLevel === "field" ? "رفتن به فیلد تنظیمات" : "صفحهٔ والد؛ بدون بازکردن خودکار فیلد یا پنجره"}${result.editable ? "" : " · فقط مشاهده"}`,
+    hint: `${result.navigationLevel === "field" ? "رفتن به فیلد تنظیمات" : result.navigationLevel === "dialog" ? "بازکردن قوانین قیمت مهمانان؛ در صورت فراهم‌بودن شرایط نمایش" : "صفحهٔ والد؛ بدون بازکردن خودکار فیلد یا پنجره"}${result.editable ? "" : " · فقط مشاهده"}`,
   }));
   for (const target of dashboardNavigationRegistry.settings) {
     if (target.workspace !== workspace || !target.permission) continue;

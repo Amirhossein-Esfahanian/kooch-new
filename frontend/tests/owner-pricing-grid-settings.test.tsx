@@ -1,6 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: true, loading: false, platformRole: "SuperAdmin", propertyMemberships: [] }) }));
+const access = vi.hoisted(() => ({ role: "SuperAdmin", memberPropertyId: 51, active: true, view: true, edit: true, platformPermissions: ["ManagePricing", "ManageAvailability"], workspaces: ["admin", "owner"] }));
+vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({
+  authenticated: true, loading: false, platformRole: access.role, platformPermissions: access.platformPermissions, workspaces: access.workspaces,
+  propertyMemberships: [{ propertyId: access.memberPropertyId, isActive: access.active, membershipStatus: "Active", effectivePermissions: { Pricing: { view: access.view, edit: access.edit } } }],
+}) }));
 
 const mocks = vi.hoisted(() => ({
   apiRequest: vi.fn(),
@@ -41,7 +45,7 @@ vi.mock("@/components/CalendarRangeGridEditor", () => ({
       data-maximum={pricingMaxValue}
       data-minimum={pricingMinValue}
       data-testid="pricing-editor"
-    />
+    ><input aria-label="پیش‌نویس آزمایشی قیمت" defaultValue="" /><input aria-label="انتخاب آزمایشی تقویم" type="checkbox" /></div>
   ),
   CalendarSelectionEditor: () => null,
 }));
@@ -117,9 +121,95 @@ function installApiResponses(
 
 describe("OwnerPricingGrid operational settings", () => {
   beforeEach(() => {
+    access.role = "SuperAdmin"; access.memberPropertyId = 51; access.active = true; access.view = true; access.edit = true;
+    access.platformPermissions = ["ManagePricing", "ManageAvailability"]; access.workspaces = ["admin", "owner"];
     mocks.apiRequest.mockReset();
     mocks.currencyLabel = "تومان";
     mocks.push.mockReset();
+  });
+
+  describe("guest rules dialog deep link", () => {
+    it.each(["owner", "admin"] as const)("waits for property and room warnings, then opens the read-only dialog once (%s)", async context => {
+      access.role = context === "owner" ? "Owner" : "AdminAssistant";
+      installApiResponses({});
+      const request = mocks.apiRequest.getMockImplementation()!;
+      let releaseProperty!: () => void;
+      let releaseRooms!: () => void;
+      mocks.apiRequest.mockImplementation((path: string) => {
+        if (path === `/${context}/properties/51`) return new Promise(resolve => { releaseProperty = () => resolve(request("/owner/properties/51")); });
+        if (path === "/owner/properties/51/room-types") return new Promise(resolve => { releaseRooms = () => resolve([{ isActive: true, allowExtraGuest: true, maxExtraGuests: 2 }]); });
+        return request(path);
+      });
+      const settingsTarget = `${context}.guest-pricing-rules` as const;
+      const view = render(<OwnerPricingGrid context={context} propertyId={51} settingsTarget={settingsTarget} />);
+      expect(screen.queryByRole("dialog", { name: "قوانین قیمت مهمانان" })).toBeNull();
+      releaseProperty();
+      await screen.findByRole("button", { name: "قوانین قیمت مهمانان" });
+      expect(screen.queryByRole("dialog", { name: "قوانین قیمت مهمانان" })).toBeNull();
+      releaseRooms();
+      const dialog = await screen.findByRole("dialog", { name: "قوانین قیمت مهمانان" });
+      expect(within(dialog).getByText("نرخ کودک")).toBeTruthy();
+      expect(within(dialog).getByText("نرخ نفر اضافه")).toBeTruthy();
+      expect(dialog.querySelector("input,select,textarea")).toBeNull();
+      const reads = mocks.apiRequest.mock.calls.length;
+      fireEvent.click(within(dialog).getByRole("button", { name: "بستن" }));
+      view.rerender(<OwnerPricingGrid context={context} propertyId={51} settingsTarget={settingsTarget} />);
+      expect(screen.queryByRole("dialog", { name: "قوانین قیمت مهمانان" })).toBeNull();
+      expect(mocks.apiRequest.mock.calls.length).toBe(reads);
+      expect(mocks.apiRequest.mock.calls.some(([, init]) => init?.method)).toBe(false);
+    });
+
+    it.each(["missing-tariff", "rooms-failed", "property-failed"])("falls back to the pricing page when unavailable: %s", async scenario => {
+      installApiResponses({}, undefined, scenario === "missing-tariff" ? null : 100);
+      const request = mocks.apiRequest.getMockImplementation()!;
+      mocks.apiRequest.mockImplementation((path: string) => {
+        if ((scenario === "rooms-failed" && path.endsWith("/room-types")) ||
+            (scenario === "property-failed" && path === "/owner/properties/51")) return Promise.reject(new Error("unavailable"));
+        return request(path);
+      });
+      render(<OwnerPricingGrid propertyId={51} settingsTarget="owner.guest-pricing-rules" />);
+      await waitFor(() => expect(mocks.apiRequest.mock.calls.some(([path]) => path.endsWith("/room-types"))).toBe(true));
+      if (scenario === "missing-tariff") expect(await screen.findByText("نرخ نفر اضافه برای این اقامتگاه تعریف نشده است.")).toBeTruthy();
+      else if (scenario === "rooms-failed") await screen.findByRole("button", { name: "قوانین قیمت مهمانان" });
+      expect(screen.queryByRole("dialog", { name: "قوانین قیمت مهمانان" })).toBeNull();
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(mocks.apiRequest.mock.calls.some(([, init]) => init?.method)).toBe(false);
+    });
+
+    it.each(["view", "edit", "membership", "inactive", "platform", "workspace"])("preserves search authorization: %s", async scenario => {
+      access.role = "AdminAssistant";
+      if (scenario === "view") access.view = false;
+      if (scenario === "edit") access.edit = false;
+      if (scenario === "membership") access.memberPropertyId = 99;
+      if (scenario === "inactive") access.active = false;
+      if (scenario === "platform") access.platformPermissions = [];
+      if (scenario === "workspace") access.workspaces = ["owner"];
+      installApiResponses({});
+      const request = mocks.apiRequest.getMockImplementation()!;
+      mocks.apiRequest.mockImplementation((path: string) => request(path === "/admin/properties/51" ? "/owner/properties/51" : path));
+      render(<OwnerPricingGrid context="admin" propertyId={51} settingsTarget="admin.guest-pricing-rules" />);
+      await waitFor(() => expect(mocks.apiRequest.mock.calls.some(([path]) => path.endsWith("/room-types"))).toBe(true));
+      expect(screen.queryByRole("dialog", { name: "قوانین قیمت مهمانان" })).toBeNull();
+    });
+
+    it("preserves mounted editor drafts and selection across same-page opening and closing", async () => {
+      installApiResponses({});
+      const view = render(<OwnerPricingGrid propertyId={51} />);
+      const draft = await screen.findByLabelText("پیش‌نویس آزمایشی قیمت");
+      const selection = screen.getByLabelText("انتخاب آزمایشی تقویم");
+      fireEvent.change(draft, { target: { value: "12345" } });
+      fireEvent.click(selection);
+      await screen.findByRole("button", { name: "قوانین قیمت مهمانان" });
+      const reads = mocks.apiRequest.mock.calls.length;
+      view.rerender(<OwnerPricingGrid propertyId={51} settingsTarget="owner.guest-pricing-rules" />);
+      const dialog = await screen.findByRole("dialog", { name: "قوانین قیمت مهمانان" });
+      fireEvent.click(within(dialog).getByRole("button", { name: "بستن" }));
+      expect(screen.getByLabelText("پیش‌نویس آزمایشی قیمت")).toBe(draft);
+      expect((draft as HTMLInputElement).value).toBe("12345");
+      expect((selection as HTMLInputElement).checked).toBe(true);
+      expect(mocks.apiRequest.mock.calls.length).toBe(reads);
+      expect(mocks.apiRequest.mock.calls.some(([, init]) => init?.method)).toBe(false);
+    });
   });
 
   it.each([7, 999])("opens the existing calendar with a scoped room preselection without changing write behavior (%s)", async roomTypeId => {

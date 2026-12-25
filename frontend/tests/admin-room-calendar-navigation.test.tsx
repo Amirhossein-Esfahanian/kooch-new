@@ -11,17 +11,20 @@ vi.mock("@/components/admin/AdminPropertyPanel", () => ({
   AdminPropertyPanel: ({ children }: { children: ReactNode | ((property: { defaultMealPlanName: null }) => ReactNode) }) =>
     <>{typeof children === "function" ? children({ defaultMealPlanName: null }) : children}</>,
 }));
+vi.mock("@/components/dashboard/DashboardLayouts", () => ({ OwnerLayout: ({ children }: { children: ReactNode }) => <>{children}</> }));
+vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: false, loading: false, workspaces: [] }) }));
 vi.mock("@/components/owner/RoomManagement", () => ({
   RoomManagement: ({ propertyId, onManageRates }: { propertyId: number; onManageRates: (id: number) => void }) =>
     <button onClick={() => onManageRates(4)}>تقویم اقامتگاه {propertyId}</button>,
 }));
 vi.mock("@/components/owner/OwnerPricingGrid", () => ({
-  OwnerPricingGrid: ({ propertyId, initialRoomTypeId, context }: { propertyId: number; initialRoomTypeId?: number; context: string }) =>
-    <div data-testid="calendar" data-property={propertyId} data-room={initialRoomTypeId} data-context={context} />,
+  OwnerPricingGrid: ({ propertyId, initialRoomTypeId, context, settingsTarget }: { propertyId: number; initialRoomTypeId?: number; context: string; settingsTarget?: string }) =>
+    <div data-testid="calendar" data-property={propertyId} data-room={initialRoomTypeId} data-context={context} data-settings-target={settingsTarget} />,
 }));
 
 import RoomsPage from "@/app/admin/properties/[id]/rooms/page";
 import PricingPage from "@/app/admin/properties/[id]/pricing/page";
+import OwnerPricingPage from "@/app/owner/properties/[id]/pricing/page";
 
 beforeEach(() => { mocks.push.mockReset(); mocks.query = "roomTypeId=4"; });
 
@@ -37,6 +40,27 @@ it("restores the room preselection on direct entry or reload", () => {
   view.unmount();
   render(<PricingPage />);
   expect(screen.getByTestId("calendar").dataset.room).toBe("4");
+});
+
+it("forwards only allowlisted Admin guest-rules targets without changing room scope", () => {
+  mocks.query = "roomTypeId=4&setting=admin.guest-pricing-rules";
+  const view = render(<PricingPage />);
+  expect(screen.getByTestId("calendar").dataset.settingsTarget).toBe("admin.guest-pricing-rules");
+  expect(screen.getByTestId("calendar").dataset.room).toBe("4");
+  mocks.query = "roomTypeId=4&setting=owner.guest-pricing-rules";
+  view.rerender(<PricingPage />);
+  expect(screen.getByTestId("calendar").dataset.settingsTarget).toBeUndefined();
+});
+
+it("forwards only allowlisted Owner guest-rules targets without remounting the calendar", () => {
+  mocks.query = "setting=owner.guest-pricing-rules";
+  const view = render(<OwnerPricingPage />);
+  const calendar = screen.getByTestId("calendar");
+  expect(calendar.dataset.settingsTarget).toBe("owner.guest-pricing-rules");
+  mocks.query = "setting=admin.guest-pricing-rules";
+  view.rerender(<OwnerPricingPage />);
+  expect(screen.getByTestId("calendar")).toBe(calendar);
+  expect(calendar.dataset.settingsTarget).toBeUndefined();
 });
 
 it.each(["", "roomTypeId=0", "roomTypeId=-4", "roomTypeId=4.5", "roomTypeId=invalid"])("does not invent a room preselection for invalid input: %s", query => {

@@ -7,6 +7,8 @@ import jalaliday from "jalaliday/dayjs";
 import "dayjs/locale/fa";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { getGuestPricingRulesTarget, type DashboardSettingId } from "@/lib/dashboard-settings-catalog";
+import { resolveDashboardSettingDestination } from "@/lib/dashboard-settings-search";
 import { toast } from "sonner";
 import {
   apiRequest,
@@ -289,10 +291,12 @@ export function OwnerPricingGrid({
   propertyId,
   initialRoomTypeId,
   inventoryCalendar,
+  settingsTarget,
 }: {
   context?: "admin" | "owner";
   propertyId: number;
   initialRoomTypeId?: number;
+  settingsTarget?: DashboardSettingId | null;
   /** Reuse the combined calendar/editor on the inventory page; other views stay with their host. */
   inventoryCalendar?: {
     month: string;
@@ -325,6 +329,8 @@ export function OwnerPricingGrid({
   const [activeGuestType, setActiveGuestType] =
     useState<PricingGuestType>(readStoredGuestType);
   const [property, setProperty] = useState<PropertyResponse | null>(null);
+  const propertySource = useRef<string | null>(null);
+  const financialRoomsSource = useRef<number | null>(null);
   const [financialRoomTypes, setFinancialRoomTypes] = useState<RoomTypeResponse[] | null>(null);
   const hasSeparateForeignPricing =
     property?.hasSeparateForeignPricing === true;
@@ -362,6 +368,7 @@ export function OwnerPricingGrid({
   }
   const [historyOpen, setHistoryOpen] = useState(false);
   const [guestPricingRulesOpen, setGuestPricingRulesOpen] = useState(false);
+  const openedGuestRulesTarget = useRef<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [history, setHistory] = useState<RoomDailyPriceHistoryResponse[]>([]);
   const [quickPriceHistory, setQuickPriceHistory] = useState<
@@ -543,6 +550,32 @@ export function OwnerPricingGrid({
     () => financialRoomTypes ? getPropertyFinancialWarnings(property, financialRoomTypes) : [],
     [financialRoomTypes, property],
   );
+  const guestRulesTarget = getGuestPricingRulesTarget(context, settingsTarget);
+  const guestRulesAuthorized = guestRulesTarget && property?.id === propertyId && resolveDashboardSettingDestination(context, guestRulesTarget.id, {
+    session,
+    adminProperty: { propertyId, properties: [property] },
+    ownerProperty: { propertyId, routePropertyIsValid: Boolean(member), activeMemberships: member ? [member] : [], effectivePermissions: member?.effectivePermissions ?? null },
+  }) !== null;
+  const guestRulesAvailable = canEditPricing && pricingWarnings.length === 0 && property?.id === propertyId &&
+    propertySource.current === `${context}:${propertyId}` && financialRoomTypes !== null && financialRoomsSource.current === propertyId;
+
+  useEffect(() => {
+    setGuestPricingRulesOpen(false);
+    openedGuestRulesTarget.current = null;
+  }, [context, propertyId]);
+
+  useEffect(() => {
+    const request = guestRulesTarget ? `${context}:${propertyId}:${guestRulesTarget.id}` : null;
+    if (!request) { openedGuestRulesTarget.current = null; return; }
+    if (!guestRulesAvailable || !guestRulesAuthorized) {
+      if (openedGuestRulesTarget.current === request) setGuestPricingRulesOpen(false);
+      return;
+    }
+    // Consume this navigation once. Closing the dialog must not immediately reopen it.
+    if (openedGuestRulesTarget.current === request) return;
+    openedGuestRulesTarget.current = request;
+    setGuestPricingRulesOpen(true);
+  }, [context, propertyId, guestRulesTarget?.id, guestRulesAvailable, guestRulesAuthorized]);
   const propertyPriceBounds = useMemo(
     () => getPropertyPriceBounds(pricing),
     [pricing],
@@ -593,19 +626,26 @@ export function OwnerPricingGrid({
       ? "table"
       : "default";
   useEffect(() => {
+    let active = true;
+    propertySource.current = null;
+    setProperty(null);
     apiRequest<PropertyResponse>(
       context === "admin"
         ? `/admin/properties/${propertyId}`
         : `/owner/properties/${propertyId}`,
     )
-      .then(setProperty)
-      .catch(() => setProperty(null));
+      .then(result => { if (active) { propertySource.current = `${context}:${propertyId}`; setProperty(result); } })
+      .catch(() => { if (active) setProperty(null); });
+    return () => { active = false; };
   }, [context, propertyId]);
   useEffect(() => {
+    let active = true;
+    financialRoomsSource.current = null;
     setFinancialRoomTypes(null);
     apiRequest<RoomTypeResponse[]>(`/owner/properties/${propertyId}/room-types`)
-      .then(setFinancialRoomTypes)
-      .catch(() => setFinancialRoomTypes(null));
+      .then(result => { if (active) { financialRoomsSource.current = propertyId; setFinancialRoomTypes(result); } })
+      .catch(() => { if (active) setFinancialRoomTypes(null); });
+    return () => { active = false; };
   }, [propertyId]);
   useEffect(() => {
     setStoredQuickPrices(readStoredQuickPrices(propertyId));
