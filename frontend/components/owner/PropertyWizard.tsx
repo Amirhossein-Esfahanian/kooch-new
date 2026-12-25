@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import {
@@ -59,6 +59,10 @@ import {
   rawLocalizedAmount,
 } from "@/lib/localized-amount";
 import { propertyCompletionHref } from "@/lib/property-completion";
+import { getPropertyWizardSettingTarget } from "@/lib/dashboard-settings-catalog";
+import { resolveDashboardSettingDestination } from "@/lib/dashboard-settings-search";
+import { getActivePropertyMemberships } from "@/lib/property-menu-permissions";
+import styles from "./PropertyWizard.module.css";
 
 const steps = [
   "اطلاعات پایه",
@@ -302,12 +306,14 @@ export function PropertyWizard({
   onDone,
 }: PropertyWizardProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const currencyLabel = useSiteCurrencyLabel();
+  const session = useAuthSession();
   const {
     authenticated,
     loading: sessionLoading,
     workspaces,
-  } = useAuthSession();
+  } = session;
   const canLoadWorkspace =
     !sessionLoading &&
     authenticated &&
@@ -353,15 +359,55 @@ export function PropertyWizard({
   const [error, setError] = useState("");
   const [showRulesErrors, setShowRulesErrors] = useState(false);
   const rulesErrors = showRulesErrors ? validateBookingSettings(data) : {};
+  const contentRef = useRef<HTMLElement>(null);
+  const [targetNotice, setTargetNotice] = useState("");
+  const workspace = isAdmin ? "admin" : "owner";
+  const settingId = searchParams.get("setting");
+  const requestedField = searchParams.get("field");
+  const requestedStep = searchParams.get("step");
+  const member = getActivePropertyMemberships(session.propertyMemberships ?? [])
+    .find(item => item.propertyId === propertyId);
+  // Only an authorized, successfully loaded property can be a scoped destination.
+  const loadedProperty = !booting && property?.id === propertyId ? property : null;
+  const candidate = settingId ? getPropertyWizardSettingTarget(workspace, settingId, requestedField) : null;
+  const target = mode === "edit" && loadedProperty && candidate && resolveDashboardSettingDestination(workspace, candidate.target.id, {
+    session,
+    adminProperty: { propertyId: loadedProperty.id, properties: [loadedProperty] },
+    ownerProperty: {
+      propertyId: loadedProperty.id, routePropertyIsValid: Boolean(member),
+      activeMemberships: member ? [member] : [], effectivePermissions: member?.effectivePermissions ?? null,
+    },
+  }) ? candidate : null;
 
   useEffect(() => {
-    const requestedStep = Number(
-      new URLSearchParams(window.location.search).get("step") ?? 0,
-    );
-    if (Number.isFinite(requestedStep) && requestedStep > 0) {
-      setStep(Math.min(Math.max(requestedStep, 0), steps.length - 1));
+    if (!canLoadWorkspace || booting) return;
+    // A catalog target takes precedence over legacy step URLs. Invalid targets do not redirect.
+    if (settingId !== null) {
+      if (target) setStep(target.step);
+      return;
     }
-  }, []);
+    const index = Number(requestedStep);
+    if (requestedStep !== null && Number.isInteger(index) && index >= 0 && index < steps.length) setStep(index);
+  }, [canLoadWorkspace, booting, settingId, requestedField, requestedStep, target?.target.id, target?.step]);
+
+  useEffect(() => {
+    setTargetNotice("");
+    const root = contentRef.current;
+    if (!target || target.step !== step || !root) return;
+    const field = root.querySelector<HTMLElement>(`[data-setting-field="${target.field}"]`);
+    // Conditional controls remain off. Their existing enable control is a safe fallback.
+    const fallbackField = target.field.startsWith("regularReception") ? "regularReceptionEnabled"
+      : target.field.startsWith("sameNightInstant") ? "sameNightInstantEnabled"
+      : target.field.startsWith("sameNightFinal") ? "sameNightFinalEnabled" : null;
+    const destination = field ?? (fallbackField ? root.querySelector<HTMLElement>(`[data-setting-field="${fallbackField}"]`) : null)
+      ?? root.querySelector<HTMLElement>("h2");
+    if (!destination) return;
+    if (!field) setTargetNotice("فیلد موردنظر در وضعیت فعلی نمایش داده نمی‌شود؛ بخش مرتبط باز شد. هیچ تنظیمی تغییر نکرده است.");
+    destination.focus({ preventScroll: true });
+    destination.scrollIntoView?.({ block: "center", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    destination.classList.add(styles.destination);
+    return () => destination.classList.remove(styles.destination);
+  }, [target?.target.id, target?.field, step, data.regularReceptionEnabled, data.sameNightInstantEnabled, data.sameNightFinalEnabled]);
 
   useEffect(() => {
     if (!canLoadWorkspace) return;
@@ -384,6 +430,7 @@ export function PropertyWizard({
 
   useEffect(() => {
     if (!canLoadWorkspace || mode !== "edit" || !propertyId) return;
+    let cancelled = false;
     setBooting(true);
     Promise.all([
       apiRequest<PropertyResponse>(
@@ -430,6 +477,7 @@ export function PropertyWizard({
           propertySettings,
           roomTypeItems,
         ]) => {
+          if (cancelled) return;
           setProperty(propertyResult);
           setEditCoordinates(
             propertyResult.latitude != null && propertyResult.longitude != null
@@ -567,8 +615,9 @@ export function PropertyWizard({
           });
         },
       )
-      .catch((caught: Error) => setError(caught.message))
-      .finally(() => setBooting(false));
+      .catch((caught: Error) => { if (!cancelled) setError(caught.message); })
+      .finally(() => { if (!cancelled) setBooting(false); });
+    return () => { cancelled = true; };
   }, [canLoadWorkspace, isAdmin, mode, propertyId]);
 
   const propertyAmenityOptions = amenities.filter(
@@ -1114,7 +1163,8 @@ export function PropertyWizard({
         )}
       </aside>
 
-      <main className="min-w-0">
+      <main className="min-w-0" ref={contentRef}>
+        {targetNotice && <p className="mb-4 text-sm text-muted-foreground" role="status">{targetNotice}</p>}
         {error && (
           <p className="mb-4 rounded-xl bg-[var(--theme-danger-soft)] p-3 text-sm font-semibold text-[var(--theme-danger)]">
             {error}
@@ -1123,11 +1173,12 @@ export function PropertyWizard({
 
         {step === 0 && (
           <section className={`${cardClass} grid gap-4`}>
-            <h2 className="text-2xl font-bold">اطلاعات پایه</h2>
+            <h2 className="text-2xl font-bold" tabIndex={-1}>اطلاعات پایه</h2>
             <div className="grid gap-4 md:grid-cols-2">
               <label className="grid gap-1 text-sm font-bold">
                 نام فارسی
                 <input
+                  data-setting-field="name"
                   className={inputClass}
                   onChange={(event) => update("name", event.target.value)}
                   value={data.name}
@@ -1136,6 +1187,7 @@ export function PropertyWizard({
               <label className="grid gap-1 text-sm font-bold">
                 نام انگلیسی
                 <input
+                  data-setting-field="englishName"
                   className={inputClass}
                   dir="ltr"
                   onChange={(event) =>
@@ -1147,6 +1199,7 @@ export function PropertyWizard({
               <label className="grid gap-1 text-sm font-bold">
                 نوع اقامتگاه
                 <select
+                  data-setting-field="type"
                   className={inputClass}
                   onChange={(event) =>
                     update("type", event.target.value as PropertyType)
@@ -1166,7 +1219,7 @@ export function PropertyWizard({
 
         {step === 1 && (
           <section className={`${cardClass} grid gap-4`}>
-            <h2 className="text-2xl font-bold">موقعیت و نشانی</h2>
+            <h2 className="text-2xl font-bold" tabIndex={-1}>موقعیت و نشانی</h2>
             <div className="grid gap-4 md:grid-cols-2">
               <label className="grid gap-1 text-sm font-bold">
                 شهر
@@ -1179,6 +1232,7 @@ export function PropertyWizard({
               <label className="grid gap-1 text-sm font-bold md:col-span-2">
                 نشانی
                 <input
+                  data-setting-field="address"
                   className={inputClass}
                   onChange={(event) => update("address", event.target.value)}
                   value={data.address}
@@ -1583,7 +1637,7 @@ export function PropertyWizard({
 
         {step === 7 && (
           <section className={`${cardClass} grid gap-4`}>
-            <h2 className="text-2xl font-bold">قوانین و زمان‌ها</h2>
+            <h2 className="text-2xl font-bold" tabIndex={-1}>قوانین و زمان‌ها</h2>
             {isAdmin && (
               <div className="grid gap-2">
                 <label className={choiceClass}>
@@ -1614,6 +1668,7 @@ export function PropertyWizard({
               <label className="grid gap-1 text-sm font-bold">
                 ساعت ورود
                 <input
+                  data-setting-field="checkInTime"
                   className={inputClass}
                   onChange={(event) =>
                     update("checkInTime", event.target.value)
@@ -1625,6 +1680,7 @@ export function PropertyWizard({
               <label className="grid gap-1 text-sm font-bold">
                 ساعت خروج
                 <input
+                  data-setting-field="checkOutTime"
                   className={inputClass}
                   onChange={(event) =>
                     update("checkOutTime", event.target.value)
@@ -1638,6 +1694,7 @@ export function PropertyWizard({
               <h3 className="text-base font-bold">ساعات معمول پذیرش</h3>
               <label className={choiceClass}>
                 <input
+                  data-setting-field="regularReceptionEnabled"
                   aria-describedby="reception-help"
                   checked={data.regularReceptionEnabled}
                   className="h-4 w-4 accent-[var(--theme-primary)]"
@@ -1655,6 +1712,7 @@ export function PropertyWizard({
                   <label className="grid gap-1 text-sm font-bold">
                     شروع ساعت معمول پذیرش
                     <input
+                      data-setting-field="regularReceptionFrom"
                       aria-label="شروع ساعت معمول پذیرش"
                       aria-describedby={rulesErrors.receptionFrom ? "reception-from-error" : undefined}
                       aria-invalid={Boolean(rulesErrors.receptionFrom)}
@@ -1668,6 +1726,7 @@ export function PropertyWizard({
                   <label className="grid gap-1 text-sm font-bold">
                     پایان ساعت معمول پذیرش
                     <input
+                      data-setting-field="regularReceptionUntil"
                       aria-label="پایان ساعت معمول پذیرش"
                       aria-describedby={rulesErrors.receptionUntil ? "reception-until-error" : undefined}
                       aria-invalid={Boolean(rulesErrors.receptionUntil)}
@@ -1690,6 +1749,7 @@ export function PropertyWizard({
               <div className="grid gap-2">
                 <label className={choiceClass}>
                   <input
+                    data-setting-field="sameNightInstantEnabled"
                     aria-describedby="instant-deadline-help"
                     checked={data.sameNightInstantEnabled}
                     className="h-4 w-4 accent-[var(--theme-primary)]"
@@ -1713,6 +1773,7 @@ export function PropertyWizard({
                     <label className="grid gap-1 text-sm font-bold">
                       ساعت مهلت رزرو قطعی
                       <input
+                        data-setting-field="sameNightInstantBookingTime"
                         aria-label="ساعت مهلت رزرو قطعی"
                         aria-describedby={rulesErrors.instantTime ? "instant-time-error" : undefined}
                         aria-invalid={Boolean(rulesErrors.instantTime)}
@@ -1726,6 +1787,7 @@ export function PropertyWizard({
                     <label className="grid gap-1 text-sm font-bold">
                       روز مهلت رزرو قطعی
                       <select
+                        data-setting-field="sameNightInstantBookingDayOffset"
                         aria-label="روز مهلت رزرو قطعی"
                         aria-describedby={rulesErrors.instantDay ? "instant-day-error" : undefined}
                         aria-invalid={Boolean(rulesErrors.instantDay)}
@@ -1745,6 +1807,7 @@ export function PropertyWizard({
               <div className="grid gap-2">
                 <label className={choiceClass}>
                   <input
+                    data-setting-field="sameNightFinalEnabled"
                     aria-describedby="final-deadline-help"
                     checked={data.sameNightFinalEnabled}
                     className="h-4 w-4 accent-[var(--theme-primary)]"
@@ -1768,6 +1831,7 @@ export function PropertyWizard({
                     <label className="grid gap-1 text-sm font-bold">
                       ساعت آخرین مهلت ثبت رزرو
                       <input
+                        data-setting-field="sameNightFinalBookingTime"
                         aria-label="ساعت آخرین مهلت ثبت رزرو"
                         aria-describedby={rulesErrors.finalTime ? "final-time-error" : rulesErrors.deadlineOrder ? "deadline-order-error" : undefined}
                         aria-invalid={Boolean(rulesErrors.finalTime || rulesErrors.deadlineOrder)}
@@ -1781,6 +1845,7 @@ export function PropertyWizard({
                     <label className="grid gap-1 text-sm font-bold">
                       روز آخرین مهلت ثبت رزرو
                       <select
+                        data-setting-field="sameNightFinalBookingDayOffset"
                         aria-label="روز آخرین مهلت ثبت رزرو"
                         aria-describedby={rulesErrors.finalDay ? "final-day-error" : rulesErrors.deadlineOrder ? "deadline-order-error" : undefined}
                         aria-invalid={Boolean(rulesErrors.finalDay || rulesErrors.deadlineOrder)}
@@ -1832,7 +1897,7 @@ export function PropertyWizard({
 
         {step === 8 && (
           <section className={`${cardClass} grid gap-4`}>
-            <h2 className="text-2xl font-bold">قوانین کودک و نفر اضافه</h2>
+            <h2 className="text-2xl font-bold" tabIndex={-1}>قوانین کودک و نفر اضافه</h2>
             <p className="text-sm text-muted-foreground">
               تنظیمات کودک اختیاری است؛ در صورت خالی بودن، تنظیمات پیش‌فرض سامانه استفاده می‌شود.
             </p>
@@ -1840,6 +1905,7 @@ export function PropertyWizard({
               <label className="grid gap-1 text-sm font-bold">
                 سن کودک رایگان تا
                 <input
+                  data-setting-field="freeChildAgeLimit"
                   className={inputClass}
                   max="17"
                   min="0"
@@ -1853,6 +1919,7 @@ export function PropertyWizard({
               <label className="grid gap-1 text-sm font-bold">
                 حداکثر تعداد کودک رایگان
                 <input
+                  data-setting-field="maxFreeChildren"
                   className={inputClass}
                   min="0"
                   onChange={(event) =>
@@ -1864,6 +1931,7 @@ export function PropertyWizard({
               </label>
               <KoochField label={`نرخ کودک (${currencyLabel})`}>
                 <KoochInput
+                  data-setting-field="childPrice"
                   inputMode="numeric"
                   onChange={(event) =>
                     update("childPrice", rawLocalizedAmount(event.target.value))
@@ -1877,6 +1945,7 @@ export function PropertyWizard({
                 helperText="برای محاسبه نرخ نفر اضافه استفاده می‌شود؛ صفر به معنی رایگان است. برای تأیید اقامتگاه الزامی نیست."
               >
                 <KoochInput
+                  data-setting-field="extraGuestPrice"
                   inputMode="numeric"
                   onChange={(event) =>
                     update(
@@ -1902,6 +1971,7 @@ export function PropertyWizard({
                   </span>
                 </span>
                 <input
+                  data-setting-field="hasSeparateForeignPricing"
                   aria-label="قیمت مهمان خارجی متفاوت است"
                   checked={data.hasSeparateForeignPricing}
                   className="mt-0.5 h-5 w-5 shrink-0 accent-primary"

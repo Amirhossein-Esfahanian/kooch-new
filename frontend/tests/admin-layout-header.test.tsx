@@ -62,7 +62,7 @@ describe("Admin header layout", () => {
     const result = screen.getByRole("option", { name: /^نرخ کودک/ });
     expect(result.textContent).toContain("خانه قاجاری");
     fireEvent.click(result);
-    expect(navigation.push).toHaveBeenCalledExactlyOnceWith("/admin/properties/17?step=8");
+    expect(navigation.push).toHaveBeenCalledExactlyOnceWith("/admin/properties/17?step=8&setting=admin.child-rate&field=childPrice");
     expect(siteSettings.fetch).toHaveBeenCalledTimes(1);
   });
   it("exposes review moderation only to SuperAdmin, not a delegated ManageReviews permission", () => {

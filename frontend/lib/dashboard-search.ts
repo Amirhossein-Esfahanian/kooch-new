@@ -42,7 +42,7 @@ export function getDashboardSearchResults(query: string, workspace: "admin" | "o
       result.propertyId !== null ? propertyName || "اقامتگاه فعال" : undefined,
       result.propertyId === null ? result.parentDestination.label : result.target.parent === "property" ? undefined
         : dashboardNavigationRegistry.owner.find(item => item.routeTemplate === `/owner/properties/{propertyId}/${result.target.parent}`)?.label].filter(Boolean).join(" / "),
-    hint: `${result.navigationLevel === "section" ? "بخش موجود؛ بدون تمرکز مستقیم روی فیلد" : "صفحهٔ والد؛ بدون بازکردن خودکار فیلد یا پنجره"}${result.editable ? "" : " · فقط مشاهده"}`,
+    hint: `${result.navigationLevel === "field" ? "رفتن به فیلد تنظیمات" : "صفحهٔ والد؛ بدون بازکردن خودکار فیلد یا پنجره"}${result.editable ? "" : " · فقط مشاهده"}`,
   }));
   if (settings.length) groups.push({ id: "settings", title: "تنظیمات", items: settings });
 

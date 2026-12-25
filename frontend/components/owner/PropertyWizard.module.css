@@ -1,0 +1,13 @@
+.destination {
+  animation: destination-highlight 2s ease-out;
+  scroll-margin-block: 5rem;
+}
+
+@keyframes destination-highlight {
+  from { outline: 2px solid var(--primary); outline-offset: 4px; background-color: var(--theme-primary-soft); }
+  to { outline: 2px solid transparent; outline-offset: 4px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .destination { animation-timing-function: step-end; }
+}

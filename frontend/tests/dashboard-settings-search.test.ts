@@ -54,11 +54,11 @@ describe("Dashboard searchable settings catalog", () => {
     expect(resolve("payment-deadline")?.target.location).toEqual({ component: "AdminReservationSettingsPage", fields: ["paymentWindowMinutes"], controlIds: ["reservation-payment-window"] });
   });
 
-  it.each(["admin", "owner"] as const)("uses supported step URLs and marks missing field/dialog/tab/room deep links in %s", workspace => {
-    expect(resolve("child-rate", context(), workspace)?.href).toBe(`/${workspace}/properties/11?step=8`);
-    expect(resolve("booking-rules", context(), workspace)?.href).toBe(`/${workspace}/properties/11?step=7`);
-    expect(resolve("property-configuration", context(), workspace)?.href).toBe(`/${workspace}/properties/11?step=0`);
-    expect(resolve("property-location", context(), workspace)?.href).toBe(`/${workspace}/properties/11?step=1`);
+  it.each(["admin", "owner"] as const)("resolves verified wizard fields and marks other deep links as deferred in %s", workspace => {
+    expect(resolve("child-rate", context(), workspace)?.href).toBe(`/${workspace}/properties/11?step=8&setting=${workspace}.child-rate&field=childPrice`);
+    expect(resolve("booking-rules", context(), workspace)?.href).toBe(`/${workspace}/properties/11?step=7&setting=${workspace}.booking-rules&field=regularReceptionFrom`);
+    expect(resolve("property-configuration", context(), workspace)?.href).toBe(`/${workspace}/properties/11?step=0&setting=${workspace}.property-configuration&field=name`);
+    expect(resolve("property-location", context(), workspace)?.href).toBe(`/${workspace}/properties/11?step=1&setting=${workspace}.property-location&field=address`);
     for (const [key, page] of [["guest-pricing-rules", "pricing"], ["physical-capacity", "rooms"], ["sellable-capacity", "inventory"]]) {
       const destination = resolve(key, context(), workspace);
       expect(destination?.href).toBe(`/${workspace}/properties/11/${page}`);
@@ -66,8 +66,8 @@ describe("Dashboard searchable settings catalog", () => {
       expect(destination?.requiresDeepLink).toBe(true);
       expect(destination?.href).not.toMatch(/#|dialog=|field=|tab=|roomTypeId=/);
     }
-    expect(resolve("child-rate", context(), workspace)?.navigationLevel).toBe("section");
-    expect(resolve("child-rate", context(), workspace)?.requiresDeepLink).toBe(true);
+    expect(resolve("child-rate", context(), workspace)?.navigationLevel).toBe("field");
+    expect(resolve("child-rate", context(), workspace)?.requiresDeepLink).toBe(false);
     expect(resolve("physical-capacity", context(), workspace)?.roomTypeId).toBe(101);
   });
 
@@ -128,7 +128,7 @@ describe("Persian settings matching and deterministic ranking", () => {
     expect(searchDashboardSettings("R-123456", "admin", context())).toEqual([]);
   });
 
-  it("preserves distinct fields sharing the same supported URL", () => {
+  it("preserves distinct field results within the same wizard step", () => {
     const results = searchDashboardSettings("نفر اضافه", "admin", context());
     expect(results.some(item => item.target.key === "extra-guest-rate")).toBe(true);
     expect(results.some(item => item.target.key === "guest-pricing-rules")).toBe(true);
@@ -137,7 +137,8 @@ describe("Persian settings matching and deterministic ranking", () => {
     const freeRules = childResults.find(item => item.target.key === "free-child-rules");
     expect(rate).toBeDefined();
     expect(freeRules).toBeDefined();
-    expect(rate?.href).toBe(freeRules?.href);
+    expect(rate?.href).toBe("/admin/properties/11?step=8&setting=admin.child-rate&field=childPrice");
+    expect(freeRules?.href).toBe("/admin/properties/11?step=8&setting=admin.free-child-rules&field=freeChildAgeLimit");
     expect(rate?.target.id).not.toBe(freeRules?.target.id);
     expect(normalizeSettingsSearchText("۱۲٣\u200c  كودك" )).toBe("123 کودک");
   });
@@ -196,7 +197,7 @@ describe("Settings destination permissions and scoped resolution", () => {
     expect(resolve("child-rate", value)).toBeNull();
     value.adminProperty.properties = [{ id: 99 }];
     value.session.propertyMemberships = [];
-    expect(resolve("child-rate", value)?.href).toBe("/admin/properties/99?step=8");
+    expect(resolve("child-rate", value)?.href).toBe("/admin/properties/99?step=8&setting=admin.child-rate&field=childPrice");
   });
 
   it.each([0, -1, NaN, Number.MAX_SAFE_INTEGER + 1])("rejects malformed property and room IDs: %s", id => {

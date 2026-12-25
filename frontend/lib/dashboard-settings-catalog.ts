@@ -21,7 +21,7 @@ type SettingDefinition = {
 
 const propertyPermission = { group: "Properties", platformPermission: "ManageProperties" } as const;
 const roomsPermission = { group: "Rooms", platformPermission: "ManageRooms" } as const;
-const definitions: readonly SettingDefinition[] = [
+const definitions = [
   { key: "child-rate", title: "نرخ کودک", aliases: ["قیمت کودک", "تعرفه کودک", "هزینه کودک"], keywords: ["کودکان", "قیمت‌گذاری کودک"],
     kind: "setting", scope: "property", parent: "property", permission: propertyPermission,
     location: { component: "PropertyWizard", step: 8, fields: ["childPrice"] } },
@@ -76,25 +76,36 @@ const definitions: readonly SettingDefinition[] = [
   { key: "property-location", title: "موقعیت اقامتگاه", aliases: ["آدرس اقامتگاه", "نشانی اقامتگاه", "نقشه اقامتگاه"], keywords: ["مختصات", "موقعیت مکانی"],
     kind: "setting", scope: "property", parent: "property", permission: propertyPermission,
     location: { component: "PropertyWizard", step: 1, fields: ["address", "latitude", "longitude"] } },
-];
+] as const satisfies readonly SettingDefinition[];
+
+export type DashboardSettingId = `${"admin" | "owner"}.${typeof definitions[number]["key"]}`;
 
 export type DashboardSettingTarget = SettingDefinition & {
-  id: string;
+  id: DashboardSettingId;
   workspace: "admin" | "owner";
   parentDestination: string;
   /** Source identifiers are not necessarily DOM IDs or supported URL parameters. */
-  requiresDeepLink: true;
+  requiresDeepLink: boolean;
 };
 
 export const dashboardSettingsCatalog: readonly DashboardSettingTarget[] = definitions.flatMap(definition => {
   const workspaces = definition.scope === "workspace" ? ["admin"] as const : ["admin", "owner"] as const;
   return workspaces.map(workspace => ({
     ...definition,
-    id: `${workspace}.${definition.key}`,
+    id: `${workspace}.${definition.key}` as DashboardSettingId,
     workspace,
     parentDestination: definition.parent === "reservation-settings" ? "/admin/reservation-settings"
       : workspace === "admin" ? "/admin/properties"
       : `/owner/properties/{propertyId}${definition.parent === "property" ? "" : `/${definition.parent}`}`,
-    requiresDeepLink: true as const,
+    requiresDeepLink: definition.location.component !== "PropertyWizard",
   }));
 });
+
+/** Only verified catalog fields can be addressed, never arbitrary selectors or steps. */
+export function getPropertyWizardSettingTarget(workspace: "admin" | "owner", id: string, field?: string | null) {
+  const target = dashboardSettingsCatalog.find(item => item.id === id && item.workspace === workspace);
+  if (!target || target.location.component !== "PropertyWizard") return null;
+  const fields = target.location.fields;
+  const selectedField = fields.find(item => item === (field ?? fields[0]));
+  return selectedField ? { target, step: target.location.step, field: selectedField } : null;
+}

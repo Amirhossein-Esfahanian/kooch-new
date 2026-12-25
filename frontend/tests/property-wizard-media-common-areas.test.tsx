@@ -11,9 +11,11 @@ const api = vi.hoisted(() => ({
   request: vi.fn(),
   replaceCommonAreas: vi.fn(),
 }));
+const access = vi.hoisted(() => ({ propertyId: 17, canView: true, adminPermission: true }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
 vi.mock("@/components/auth/AuthSessionProvider", () => ({
@@ -21,6 +23,10 @@ vi.mock("@/components/auth/AuthSessionProvider", () => ({
     authenticated: true,
     loading: false,
     workspaces: ["owner", "admin"],
+    platformRole: "AdminAssistant",
+    platformPermissions: access.adminPermission ? ["ManageProperties"] : [],
+    propertyMemberships: [{ propertyId: access.propertyId, isActive: true, membershipStatus: "Active",
+      effectivePermissions: { Properties: { view: access.canView, edit: true } } }],
   }),
 }));
 
@@ -551,6 +557,9 @@ describe("PropertyWizard media and common areas", () => {
     });
   });
   beforeEach(() => {
+    access.propertyId = 17;
+    access.canView = true;
+    access.adminPermission = true;
     loadedProperty = property;
     loadedRoomTypes = [];
     loadedAmenityCategories = [];
@@ -1573,6 +1582,108 @@ describe("PropertyWizard media and common areas", () => {
       expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({
         freeChildAgeLimit: null, maxFreeChildren: null, childPrice: null, extraGuestPrice: 0,
       });
+    });
+  });
+
+  describe("catalog deep-link navigation", () => {
+    function navigate(setting: string, field?: string, step = 8) {
+      window.history.replaceState({}, "", `?step=${step}&setting=${setting}${field ? `&field=${field}` : ""}`);
+    }
+    function writes() {
+      return api.request.mock.calls.filter(([, init]) => init?.method && init.method !== "GET");
+    }
+
+    it.each([false, true])("waits for loaded property data, then focuses the exact Owner/Admin field (%s)", async isAdmin => {
+      navigate(`${isAdmin ? "admin" : "owner"}.child-rate`);
+      const request = api.request.getMockImplementation()!;
+      let release!: (value: PropertyResponse) => void;
+      api.request.mockImplementation((path: string, init?: RequestInit) =>
+        path === `/${isAdmin ? "admin" : "owner"}/properties/17`
+          ? new Promise<PropertyResponse>(resolve => { release = resolve; }) : request(path, init));
+      render(<PropertyWizard isAdmin={isAdmin} mode="edit" propertyId={17} />);
+      expect(screen.queryByLabelText(/نرخ کودک/)).toBeNull();
+      release({ ...property, childPrice: 1200 });
+      const field = await screen.findByLabelText(/نرخ کودک/);
+      await waitFor(() => expect(document.activeElement).toBe(field));
+      expect((field as HTMLInputElement).value).toBe("۱٬۲۰۰");
+      expect(field.className).toContain("destination");
+      expect(writes()).toHaveLength(0);
+    });
+
+    it.each([false, true])("changes targets in one mounted wizard without refetching, saving or losing drafts (%s)", async isAdmin => {
+      const workspace = isAdmin ? "admin" : "owner";
+      navigate(`${workspace}.property-configuration`);
+      const view = render(<PropertyWizard isAdmin={isAdmin} mode="edit" propertyId={17} />);
+      const name = await screen.findByLabelText("نام فارسی");
+      fireEvent.change(name, { target: { value: "نام ذخیره‌نشده" } });
+      const reads = api.request.mock.calls.length;
+      navigate(`${workspace}.child-rate`);
+      view.rerender(<PropertyWizard isAdmin={isAdmin} mode="edit" propertyId={17} />);
+      const child = await screen.findByLabelText(/نرخ کودک/);
+      fireEvent.change(child, { target: { value: "۴۲۰۰" } });
+      navigate(`${workspace}.free-child-rules`, "maxFreeChildren");
+      view.rerender(<PropertyWizard isAdmin={isAdmin} mode="edit" propertyId={17} />);
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("حداکثر تعداد کودک رایگان")));
+      expect((child as HTMLInputElement).value).toBe("۴٬۲۰۰");
+      navigate(`${workspace}.foreign-guest-pricing`);
+      view.rerender(<PropertyWizard isAdmin={isAdmin} mode="edit" propertyId={17} />);
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("قیمت مهمان خارجی متفاوت است")));
+      navigate(`${workspace}.extra-guest-rate`);
+      view.rerender(<PropertyWizard isAdmin={isAdmin} mode="edit" propertyId={17} />);
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/نرخ نفر اضافه/)));
+      navigate(`${workspace}.property-configuration`, "name");
+      view.rerender(<PropertyWizard isAdmin={isAdmin} mode="edit" propertyId={17} />);
+      expect((await screen.findByLabelText("نام فارسی") as HTMLInputElement).value).toBe("نام ذخیره‌نشده");
+      expect(api.request.mock.calls.length).toBe(reads);
+      expect(writes()).toHaveLength(0);
+    });
+
+    it("does not enable conditional rules and focuses their exact field once the user reveals it", async () => {
+      navigate("owner.booking-rules", "sameNightInstantBookingTime");
+      render(<PropertyWizard mode="edit" propertyId={17} />);
+      const toggle = await screen.findByRole("checkbox", { name: "مهلت رزرو قطعی برای امشب" });
+      expect((toggle as HTMLInputElement).checked).toBe(false);
+      expect(document.activeElement).toBe(toggle);
+      expect(screen.getByRole("status").textContent).toContain("هیچ تنظیمی تغییر نکرده");
+      fireEvent.click(toggle);
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("ساعت مهلت رزرو قطعی")));
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(writes()).toHaveLength(0);
+    });
+
+    it.each([
+      ["", undefined], ["owner.unknown", undefined], ["admin.child-rate", undefined],
+      ["owner.child-rate", "checkOutTime"], ["owner.physical-capacity", undefined],
+      ["owner.child-rate", '"] input'],
+    ])("rejects invalid or foreign targets without trusting step=8: %s %s", async (id, field) => {
+      navigate(id!, field);
+      render(<PropertyWizard mode="edit" propertyId={17} />);
+      await screen.findByLabelText("نام فارسی");
+      expect(screen.queryByLabelText(/نرخ کودک/)).toBeNull();
+      expect(document.querySelector('[class*="destination"]')).toBeNull();
+      expect(writes()).toHaveLength(0);
+    });
+
+    it.each(["owner-scope", "owner-permission", "admin-scope", "admin-permission"])("rejects unauthorized deep-link context: %s", async scenario => {
+      const isAdmin = scenario.startsWith("admin");
+      if (scenario.endsWith("scope")) access.propertyId = 99;
+      else if (isAdmin) access.adminPermission = false;
+      else access.canView = false;
+      navigate(`${isAdmin ? "admin" : "owner"}.child-rate`);
+      render(<PropertyWizard isAdmin={isAdmin} mode="edit" propertyId={17} />);
+      await screen.findByLabelText("نام فارسی");
+      expect(screen.queryByLabelText(/نرخ کودک/)).toBeNull();
+      expect(writes()).toHaveLength(0);
+    });
+
+    it("focuses configured conditional fields without changing values", async () => {
+      loadedProperty = { ...property, regularReceptionFrom: "10:00", regularReceptionUntil: "20:00" };
+      navigate("owner.booking-rules", "regularReceptionUntil");
+      render(<PropertyWizard mode="edit" propertyId={17} />);
+      const field = await screen.findByLabelText("پایان ساعت معمول پذیرش");
+      expect(document.activeElement).toBe(field);
+      expect((field as HTMLInputElement).value).toBe("20:00");
+      expect(writes()).toHaveLength(0);
     });
   });
 

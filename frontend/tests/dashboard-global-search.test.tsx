@@ -49,13 +49,13 @@ describe("Shared dashboard global search", () => {
     search("نرخ کودک");
     const exact = screen.getByRole("option", { name: /^نرخ کودک/ });
     expect(exact.textContent).toContain("خانه سرو");
-    expect(exact.textContent).toContain("بخش موجود؛ بدون تمرکز مستقیم روی فیلد");
+    expect(exact.textContent).toContain("رفتن به فیلد تنظیمات");
     expect(exact.querySelector('[aria-hidden="true"]')?.getAttribute("style")).toContain(workspace === "admin" ? "/svgs/navigation/light/hotel.svg" : "/svgs/hotel.svg");
     const information = screen.getByRole("option", { name: /^قوانین قیمت مهمانان/ });
     expect(information.textContent).toContain("صفحهٔ والد؛ بدون بازکردن خودکار فیلد یا پنجره");
     expect(information.textContent).toContain("فقط مشاهده");
     fireEvent.click(exact);
-    expect(navigation.push).toHaveBeenCalledExactlyOnceWith(`/${workspace}/properties/11?step=8`);
+    expect(navigation.push).toHaveBeenCalledExactlyOnceWith(`/${workspace}/properties/11?step=8&setting=${workspace}.child-rate&field=childPrice`);
     expect(input().getAttribute("aria-expanded")).toBe("false");
   });
 
@@ -76,7 +76,7 @@ describe("Shared dashboard global search", () => {
     expect(navigation.push).not.toHaveBeenCalled();
     fireEvent.keyDown(input(), { key: "Enter" });
     fireEvent.keyDown(input(), { key: "Enter" });
-    expect(navigation.push).toHaveBeenCalledExactlyOnceWith("/admin/properties/11?step=8");
+    expect(navigation.push).toHaveBeenCalledExactlyOnceWith("/admin/properties/11?step=8&setting=admin.child-rate&field=childPrice");
     expect(document.activeElement).toBe(input());
   });
 
