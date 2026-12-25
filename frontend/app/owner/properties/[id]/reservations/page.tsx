@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { OwnerLayout } from "@/components/dashboard/DashboardLayouts";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { KoochButton } from "@/components/KoochButton";
@@ -24,6 +24,8 @@ import { ReservationDetailsDialog } from "@/components/reservations/ReservationD
 import { useOwnerProperty } from "@/components/owner/OwnerPropertyProvider";
 import { apiRequest } from "@/lib/owner-api";
 import { canViewOwnerMenuItem } from "@/lib/property-menu-permissions";
+import { resolveDashboardNavigationDestination } from "@/lib/dashboard-navigation";
+import { ownerReservationDetailsHref, ownerReservationIntent } from "@/lib/owner-reservation-navigation";
 import { toast } from "sonner";
 
 type ReservationStatusFilter = "" | ReservationTableStatus;
@@ -96,9 +98,19 @@ function buildReservationsPath(
 
 export default function OwnerReservationsPage() {
   const propertyId = Number(useParams<{ id: string }>().id);
-  const { authenticated, loading: sessionLoading, workspaces } = useAuthSession();
-  const { propertyName, effectivePermissions } = useOwnerProperty();
+  const session = useAuthSession();
+  const { authenticated, loading: sessionLoading, workspaces } = session;
+  const ownerProperty = useOwnerProperty();
+  const { propertyName, effectivePermissions } = ownerProperty;
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const queryRef = useRef("");
+  queryRef.current = searchParams.toString();
+  const hasIntent = searchParams.has("reservationId");
+  const intentId = ownerReservationIntent(searchParams);
+  const intentKey = JSON.stringify([propertyId, session.user?.userId, searchParams.getAll("reservationId")]);
+  const canReadDetails = resolveDashboardNavigationDestination("owner", "/owner/properties/{propertyId}/reservations",
+    { session, ownerProperty })?.propertyId === propertyId;
   const [reservations, setReservations] = useState<ReservationTableItem[]>([]);
   const [selectedReservationState, setSelectedReservation] =
     useState<ReservationTableItem | null>(null);
@@ -114,6 +126,89 @@ export default function OwnerReservationsPage() {
     null,
   );
   const [error, setError] = useState("");
+  const [navigationError, setNavigationError] = useState("");
+  const selectedRef = useRef(selectedReservationState);
+  selectedRef.current = selectedReservationState;
+  const detailRequest = useRef<AbortController | null>(null);
+  const dismissedIntent = useRef<string | null>(null);
+  const dialogScope = useRef<string | null>(null);
+  const scope = `${propertyId}:${session.user?.userId}`;
+  const clearNavigationIntent = useCallback(() => {
+    const params = new URLSearchParams(queryRef.current);
+    if (!params.has("reservationId")) return;
+    params.delete("reservationId");
+    router.replace(`/owner/properties/${propertyId}/reservations${params.size ? `?${params}` : ""}`, { scroll: false });
+  }, [propertyId, router]);
+  useEffect(() => () => detailRequest.current?.abort(), []);
+
+  useEffect(() => {
+    detailRequest.current?.abort();
+    if (!hasIntent) {
+      dismissedIntent.current = null;
+      setSelectedReservation(null);
+      setDetailsLoading(false);
+      return;
+    }
+    if (sessionLoading || dismissedIntent.current === intentKey) return;
+    if (!canReadDetails) {
+      setSelectedReservation(null);
+      setDetailsLoading(false);
+      setNavigationError("رزرو موردنظر در دسترس نیست یا مجوز مشاهده ندارید.");
+      dismissedIntent.current = intentKey;
+      clearNavigationIntent();
+      return;
+    }
+    const current = dialogScope.current === scope ? selectedRef.current : null;
+    if (current) {
+      if ((current.reservationId ?? current.id) !== intentId)
+        setNavigationError("پنجره فعلی حفظ شد؛ ابتدا آن را ببندید و سپس رزرو دیگر را انتخاب کنید.");
+      else setNavigationError("");
+      return;
+    }
+    if (!intentId) {
+      setDetailsLoading(false);
+      setNavigationError("شناسه رزرو معتبر نیست.");
+      dismissedIntent.current = intentKey;
+      clearNavigationIntent();
+      return;
+    }
+    setSelectedReservation(null);
+    setNavigationError("");
+    setDetailsLoading(true);
+    const controller = new AbortController();
+    detailRequest.current = controller;
+    let active = true;
+    // Defer initiation one microtask so StrictMode effect replay cannot duplicate a detail read.
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      try {
+        const details = await apiRequest<ReservationTableItem>(
+          `/owner/properties/${propertyId}/reservations/${intentId}`, { signal: controller.signal });
+        if (!active || controller.signal.aborted) return;
+        if (details.propertyId !== propertyId || (details.reservationId ?? details.id) !== intentId)
+          throw new Error("Reservation scope mismatch");
+        dialogScope.current = scope;
+        setSelectedReservation(details);
+      } catch {
+        if (!active || controller.signal.aborted) return;
+        setNavigationError("رزرو موردنظر در این اقامتگاه در دسترس نیست یا مجوز مشاهده ندارید.");
+        dismissedIntent.current = intentKey;
+        clearNavigationIntent();
+      } finally {
+        if (active && !controller.signal.aborted) setDetailsLoading(false);
+      }
+    });
+    return () => { active = false; controller.abort(); };
+  }, [hasIntent, intentId, intentKey, scope, propertyId, sessionLoading, canReadDetails, clearNavigationIntent]);
+
+  function closeReservation() {
+    detailRequest.current?.abort();
+    dismissedIntent.current = intentKey;
+    setSelectedReservation(null);
+    setDetailsLoading(false);
+    setNavigationError("");
+    clearNavigationIntent();
+  }
 
   const loadReservations = useCallback(async () => {
     setLoading(true);
@@ -149,26 +244,33 @@ export default function OwnerReservationsPage() {
     setCurrentPage(1);
   }
 
-  async function viewReservation(reservation: ReservationTableItem) {
+  function viewReservation(reservation: ReservationTableItem) {
     const reservationId = reservation.reservationId ?? reservation.id;
-    setSelectedReservation(reservation);
+    if (!canReadDetails || !reservationId || !Number.isSafeInteger(reservationId) || reservationId <= 0) return;
+    router.push(ownerReservationDetailsHref(propertyId, reservationId, queryRef.current), { scroll: false });
+  }
 
-    if (!reservationId) return;
-
+  async function refreshReservation(reservation: ReservationTableItem) {
+    const reservationId = reservation.reservationId ?? reservation.id;
+    if (!canReadDetails || !reservationId) return;
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    detailRequest.current = controller;
     setDetailsLoading(true);
     setError("");
 
     try {
       const details = await apiRequest<ReservationTableItem>(
-        `/owner/properties/${propertyId}/reservations/${reservationId}`,
+        `/owner/properties/${propertyId}/reservations/${reservationId}`, { signal: controller.signal },
       );
-      setSelectedReservation(details);
+      if (!controller.signal.aborted && details.propertyId === propertyId && (details.reservationId ?? details.id) === reservationId)
+        setSelectedReservation(details);
     } catch (caught) {
-      setError(
+      if (!controller.signal.aborted) setError(
         caught instanceof Error ? caught.message : "خطا در دریافت جزئیات رزرو.",
       );
     } finally {
-      setDetailsLoading(false);
+      if (!controller.signal.aborted) setDetailsLoading(false);
     }
   }
 
@@ -266,14 +368,15 @@ export default function OwnerReservationsPage() {
           title="رزروها"
         />
 
-        {error && (
+        {(error || navigationError) && (
           <KoochCard
             className="border-destructive/30 bg-destructive/10 text-destructive"
             padding="sm"
           >
-            <p className="text-sm font-semibold">{error}</p>
+            <p role="alert" className="text-sm font-semibold">{navigationError || error}</p>
           </KoochCard>
         )}
+        {detailsLoading && !selectedReservationState && <p role="status" className="text-sm text-muted-foreground">در حال دریافت جزئیات رزرو...</p>}
 
         <KoochCard padding="sm" variant="elevated">
           <form
@@ -366,14 +469,14 @@ export default function OwnerReservationsPage() {
               }
             : undefined}
           loading={detailsLoading}
-          onRefresh={viewReservation}
+          onRefresh={refreshReservation}
           onSendPaymentLink={sendPaymentLink}
           onStatusChange={updateReservationStatus}
           onOpenChange={(open) => {
-            if (!open) setSelectedReservation(null);
+            if (!open) closeReservation();
           }}
-          open={Boolean(selectedReservationState)}
-          reservation={selectedReservationState}
+          open={Boolean(selectedReservationState) && canReadDetails && dialogScope.current === scope}
+          reservation={canReadDetails && dialogScope.current === scope ? selectedReservationState : null}
         />
 
         {statusChangingId && (

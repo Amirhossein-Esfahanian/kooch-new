@@ -6,8 +6,8 @@ import { apiRequest } from "@/lib/owner-api";
 import { formatCalendarDate } from "@/lib/date-utils";
 import type { AuthPropertyMembership } from "@/components/auth/AuthSessionProvider";
 
-const navigation = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/admin", useRouter: () => navigation }));
+const navigation = vi.hoisted(() => ({ push: vi.fn(), pathname: "/admin" }));
+vi.mock("next/navigation", () => ({ usePathname: () => navigation.pathname, useRouter: () => navigation }));
 vi.mock("@/lib/owner-api", () => ({ apiRequest: vi.fn() }));
 const api = vi.mocked(apiRequest);
 const row = { reservationId: 31, reservationNumber: "R-123456", propertyId: 11, propertyName: "خانه سرو",
@@ -33,8 +33,8 @@ function deferred<T>() {
   const promise = new Promise<T>(res => { resolve = res; });
   return { promise, resolve };
 }
-beforeEach(() => { vi.useFakeTimers(); api.mockReset(); api.mockResolvedValue([]); navigation.push.mockReset(); });
-afterEach(() => vi.useRealTimers());
+beforeEach(() => { vi.useFakeTimers(); api.mockReset(); api.mockResolvedValue([]); navigation.push.mockReset(); navigation.pathname = "/admin"; });
+afterEach(() => { vi.useRealTimers(); window.history.replaceState(null, "", "/"); });
 
 describe("reservation lookup client", () => {
   it.each([" R-۱۲۳ ", "R-١٢٣", "R-123"])("normalizes digits and calls only the Admin lookup: %s", async query => {
@@ -79,7 +79,7 @@ describe("global reservation results", () => {
     expect(option.textContent).not.toContain("مهلت پرداخت گذشته");
     expect(option.querySelector("bdi")?.dir).toBe("ltr");
     fireEvent.keyDown(input(), { key: "Enter" }); fireEvent.keyDown(input(), { key: "Enter" });
-    expect(navigation.push).toHaveBeenCalledExactlyOnceWith(workspace === "admin" ? "/admin/reservations/31" : "/owner/properties/11/reservations");
+    expect(navigation.push).toHaveBeenCalledExactlyOnceWith(workspace === "admin" ? "/admin/reservations/31" : "/owner/properties/11/reservations?reservationId=31");
     expect(api).toHaveBeenCalledTimes(1);
   });
   it("aborts superseded requests, ignores late responses and does not refetch equivalent normalized input", async () => {
@@ -164,5 +164,14 @@ describe("global reservation results", () => {
     value = props(); view.rerender(<DashboardGlobalSearch {...value} />);
     api.mockResolvedValue([{ ...row, propertyId: 22 }]); await tick();
     expect(screen.queryByText(row.reservationNumber)).toBeNull();
+  });
+  it("preserves existing Owner list URL parameters when selecting on the same page", async () => {
+    navigation.pathname = "/owner/properties/11/reservations";
+    window.history.replaceState(null, "", `${navigation.pathname}?status=Paid&page=3&reservationId=9`);
+    api.mockResolvedValue([row]);
+    render(<DashboardGlobalSearch {...props("owner")} />);
+    search("R-123"); await tick();
+    fireEvent.click(screen.getByRole("option"));
+    expect(navigation.push).toHaveBeenCalledExactlyOnceWith(`${navigation.pathname}?status=Paid&page=3&reservationId=31`);
   });
 });

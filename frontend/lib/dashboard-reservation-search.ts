@@ -4,6 +4,7 @@ import { canAccessPropertyAction, getActivePropertyMemberships } from "@/lib/pro
 import { toLatinDigits } from "@/lib/persian-digits";
 import { formatCalendarDate } from "@/lib/date-utils";
 import { reservationDetailsHref } from "@/components/reservations/admin-reservation-navigation";
+import { ownerReservationDetailsHref } from "@/lib/owner-reservation-navigation";
 import type { DashboardSearchResult } from "@/lib/dashboard-search";
 
 export type ReservationLookupItem = {
@@ -60,7 +61,7 @@ export function reservationSearchResults(workspace: "admin" | "owner", context: 
       ...context, adminProperty: { propertyId: row.propertyId, properties: [{ id: row.propertyId }] },
     }, { group: "Bookings", platformPermission: "ManageReservations" })) return [];
     return [{ id: `reservation:${row.reservationId}`, title: row.reservationNumber, icon: parent.icon,
-      href: workspace === "admin" ? reservationDetailsHref(row.reservationId) : parent.href,
+      href: workspace === "admin" ? reservationDetailsHref(row.reservationId) : ownerReservationDetailsHref(row.propertyId, row.reservationId),
       hierarchy: row.propertyName,
       hint: `ورود: ${formatCalendarDate(row.checkInDate, "jalali", "—")} / خروج: ${formatCalendarDate(row.checkOutDate, "jalali", "—")}`,
       reservation: row }];

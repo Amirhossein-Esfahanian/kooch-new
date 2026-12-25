@@ -119,7 +119,16 @@ export function DashboardGlobalSearch({ workspace, context, propertyName, accoun
       ...propertySearchResults(workspace, context, query, currentLookup?.items),
       ...reservationSearchResults(workspace, context, currentReservations?.items)].find(item => item.id === id);
     if (!current) return;
-    setOpen(false); router.push(current.href);
+    let href = current.href;
+    if (workspace === "owner" && id.startsWith("reservation:")) {
+      const target = new URL(href, "https://kooch.invalid");
+      if (pathname === target.pathname) {
+        const params = new URLSearchParams(window.location.search);
+        params.set("reservationId", target.searchParams.get("reservationId")!);
+        href = `${target.pathname}?${params}`;
+      }
+    }
+    setOpen(false); router.push(href);
   }
 
   let index = 0;
