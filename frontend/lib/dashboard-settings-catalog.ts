@@ -83,7 +83,7 @@ const definitions = [
   { key: "adult-capacity", title: "ظرفیت بزرگسال اتاق", aliases: ["ظرفیت پایه اتاق", "تعداد بزرگسال اتاق"], keywords: ["ظرفیت", "بزرگسال"],
     kind: "setting", scope: "room", parent: "rooms", permission: roomsPermission,
     location: { component: "RoomManagement", step: 0, fields: ["maxAdults"] } },
-  { key: "child-capacity", title: "ظرفیت کودک اتاق", aliases: ["تعداد کودک اتاق", "ظرفیت مستقل کودک"], keywords: ["ظرفیت", "کودک"],
+  { key: "child-capacity", title: "ظرفیت کودک اتاق", aliases: ["تعداد کودک اتاق", "ظرفیت مستقل کودک", "قوانین کودک اتاق", "سیاست کودک اتاق"], keywords: ["ظرفیت", "کودک"],
     kind: "setting", scope: "room", parent: "rooms", permission: roomsPermission,
     location: { component: "RoomManagement", step: 0, fields: ["maxChildren"] } },
   { key: "room-extra-guests", title: "ظرفیت نفر اضافه اتاق", aliases: ["اجازه نفر اضافه", "حداکثر نفر اضافه اتاق"], keywords: ["نفر اضافه", "ظرفیت", "سیاست اتاق"],
@@ -119,7 +119,7 @@ export const dashboardSettingsCatalog: readonly DashboardSettingTarget[] = defin
     parentDestination: definition.scope === "workspace" ? `/admin/${definition.parent}`
       : workspace === "admin" ? "/admin/properties"
       : `/owner/properties/{propertyId}${definition.parent === "property" ? "" : `/${definition.parent}`}`,
-    requiresDeepLink: definition.location.component !== "PropertyWizard" && definition.location.component !== "OwnerPricingGrid" && definition.scope !== "workspace",
+    requiresDeepLink: definition.location.component !== "PropertyWizard" && definition.location.component !== "OwnerPricingGrid" && definition.location.component !== "RoomManagement" && definition.scope !== "workspace",
   }));
 });
 
@@ -135,6 +135,13 @@ export function getPropertyWizardSettingTarget(workspace: "admin" | "owner", id:
 export function getGuestPricingRulesTarget(workspace: "admin" | "owner", id: string | null | undefined) {
   return dashboardSettingsCatalog.find(item => item.workspace === workspace && item.id === id &&
     item.location.component === "OwnerPricingGrid" && item.location.dialogState === "guestPricingRulesOpen") ?? null;
+}
+
+export function getRoomSettingTarget(workspace: "admin" | "owner", id: string | null | undefined, field?: string | null) {
+  const target = dashboardSettingsCatalog.find(item => item.workspace === workspace && item.id === id && item.location.component === "RoomManagement");
+  if (!target || target.location.component !== "RoomManagement") return null;
+  const selectedField = target.location.fields.find(item => item === (field ?? target.location.fields[0]));
+  return selectedField ? { target, step: target.location.step, field: selectedField } : null;
 }
 
 export type SystemSettingsPage = "AdminReservationSettingsPage" | "AdminSiteSettingsPage";

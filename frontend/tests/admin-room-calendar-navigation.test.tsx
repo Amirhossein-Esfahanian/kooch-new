@@ -14,8 +14,8 @@ vi.mock("@/components/admin/AdminPropertyPanel", () => ({
 vi.mock("@/components/dashboard/DashboardLayouts", () => ({ OwnerLayout: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ authenticated: false, loading: false, workspaces: [] }) }));
 vi.mock("@/components/owner/RoomManagement", () => ({
-  RoomManagement: ({ propertyId, onManageRates }: { propertyId: number; onManageRates: (id: number) => void }) =>
-    <button onClick={() => onManageRates(4)}>تقویم اقامتگاه {propertyId}</button>,
+  RoomManagement: ({ propertyId, onManageRates, settingsNavigation }: { propertyId: number; onManageRates?: (id: number) => void; settingsNavigation?: { workspace: string; targetId: string | null; roomTypeId: string | null; field: string | null } }) =>
+    <button data-testid="room-management" data-workspace={settingsNavigation?.workspace} data-target={settingsNavigation?.targetId} data-room={settingsNavigation?.roomTypeId} data-field={settingsNavigation?.field} onClick={() => onManageRates?.(4)}>تقویم اقامتگاه {propertyId}</button>,
 }));
 vi.mock("@/components/owner/OwnerPricingGrid", () => ({
   OwnerPricingGrid: ({ propertyId, initialRoomTypeId, context, settingsTarget }: { propertyId: number; initialRoomTypeId?: number; context: string; settingsTarget?: string }) =>
@@ -25,6 +25,7 @@ vi.mock("@/components/owner/OwnerPricingGrid", () => ({
 import RoomsPage from "@/app/admin/properties/[id]/rooms/page";
 import PricingPage from "@/app/admin/properties/[id]/pricing/page";
 import OwnerPricingPage from "@/app/owner/properties/[id]/pricing/page";
+import OwnerRoomsPage from "@/app/owner/properties/[id]/rooms/page";
 
 beforeEach(() => { mocks.push.mockReset(); mocks.query = "roomTypeId=4"; });
 
@@ -32,6 +33,18 @@ it("links the selected room to the existing calendar in the same property", () =
   render(<RoomsPage />);
   fireEvent.click(screen.getByRole("button", { name: "تقویم اقامتگاه 3" }));
   expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/admin/properties/3/pricing?roomTypeId=4");
+});
+
+it.each(["admin", "owner"] as const)("forwards room-setting navigation to the existing editor without remounting (%s)", workspace => {
+  mocks.query = `setting=${workspace}.child-capacity&roomTypeId=4&field=maxChildren`;
+  const Page = workspace === "admin" ? RoomsPage : OwnerRoomsPage;
+  const view = render(<Page />);
+  const editor = screen.getByTestId("room-management");
+  expect(editor.dataset).toMatchObject({ workspace, target: `${workspace}.child-capacity`, room: "4", field: "maxChildren" });
+  mocks.query = `setting=${workspace}.room-extra-guests&roomTypeId=4&field=allowExtraGuest`;
+  view.rerender(<Page />);
+  expect(screen.getByTestId("room-management")).toBe(editor);
+  expect(editor.dataset.target).toBe(`${workspace}.room-extra-guests`);
 });
 
 it("restores the room preselection on direct entry or reload", () => {

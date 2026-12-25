@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { AdminPropertyPanel } from "@/components/admin/AdminPropertyPanel";
 import { RoomManagement } from "@/components/owner/RoomManagement";
 
@@ -11,6 +12,8 @@ const headerLinkClass =
 export default function AdminPropertyRoomsPage() {
   const propertyId = Number(useParams<{ id: string }>().id);
   const router = useRouter();
+  const session = useAuthSession();
+  const params = useSearchParams();
   return (
     <AdminPropertyPanel
       actions={
@@ -40,6 +43,7 @@ export default function AdminPropertyRoomsPage() {
           }
           propertyDefaultMealPlanName={property?.defaultMealPlanName}
           propertyId={propertyId}
+          settingsNavigation={{ workspace: "admin", session, targetId: params.get("setting"), roomTypeId: params.get("roomTypeId"), field: params.get("field") }}
           onManageRates={roomTypeId => router.push(`/admin/properties/${propertyId}/pricing?roomTypeId=${roomTypeId}`)}
         />
       )}

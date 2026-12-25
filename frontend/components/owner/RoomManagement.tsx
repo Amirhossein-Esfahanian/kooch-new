@@ -43,6 +43,11 @@ import {
   RoomPhysicalCapacityPreview,
 } from "@/lib/owner-api";
 import { formatCalendarDate } from "@/lib/date-utils";
+import { getRoomSettingTarget } from "@/lib/dashboard-settings-catalog";
+import type { NavigationSession } from "@/lib/dashboard-navigation";
+import { resolveDashboardSettingDestination } from "@/lib/dashboard-settings-search";
+import { getActivePropertyMemberships } from "@/lib/property-menu-permissions";
+import destinationStyles from "@/lib/settings-deep-link.module.css";
 
 type RoomTypeDraft = {
   id?: number;
@@ -127,12 +132,20 @@ export function RoomManagement({
   propertyId,
   propertyDefaultMealPlanName,
   onManageRates,
+  settingsNavigation,
 }: {
   compactHeader?: boolean;
   headerAction?: ReactNode;
   propertyId: number;
   propertyDefaultMealPlanName?: string | null;
   onManageRates?: (roomTypeId: number) => void;
+  settingsNavigation?: {
+    workspace: "admin" | "owner";
+    session: NavigationSession;
+    targetId: string | null;
+    roomTypeId: string | null;
+    field: string | null;
+  };
 }) {
   const [roomTypes, setRoomTypes] = useState<RoomTypeResponse[]>([]);
   const [ratePlanRoomType, setRatePlanRoomType] = useState<RoomTypeResponse | null>(null);
@@ -149,6 +162,13 @@ export function RoomManagement({
   const [dialogMode, setDialogMode] = useState<"create" | "edit">("create");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadedRoomProperty, setLoadedRoomProperty] = useState<number | null>(null);
+  const roomReadSequence = useRef(0);
+  const [navigationNotice, setNavigationNotice] = useState("");
+  const [editorElement, setEditorElement] = useState<HTMLDivElement | null>(null);
+  const destinationFocus = useRef<HTMLElement | null>(null);
+  const handledNavigation = useRef<string | null>(null);
+  const [appliedNavigation, setAppliedNavigation] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [physicalReview, setPhysicalReview] = useState<{ preview: RoomPhysicalCapacityPreview; message: string } | null>(null);
@@ -206,6 +226,9 @@ export function RoomManagement({
   );
 
   useEffect(() => {
+    let active = true;
+    setLoadedRoomProperty(null);
+    setRoomTypes([]);
     setLoading(true);
     Promise.all([
       loadRoomTypes(),
@@ -217,6 +240,7 @@ export function RoomManagement({
       listPropertyMealPlans(propertyId),
     ])
       .then(([, , beds, categories, amenityItems, kinds, mealPlanItems]) => {
+        if (!active) return;
         setBedTypes(beds);
         setAmenityCategories(categories);
         setAmenities(amenityItems);
@@ -224,17 +248,23 @@ export function RoomManagement({
         setMealPlans(mealPlanItems);
       })
       .catch((caught: Error) => {
+        if (!active) return;
         setError(caught.message);
         toast.error("اطلاعات اتاق‌ها بارگذاری نشد.");
       })
-      .finally(() => setLoading(false));
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [propertyId]);
 
   async function loadRoomTypes() {
+    const request = ++roomReadSequence.current;
     const result = await apiRequest<RoomTypeResponse[]>(
       `/owner/properties/${propertyId}/room-types`,
     );
-    setRoomTypes(result);
+    if (currentProperty.current === propertyId && request === roomReadSequence.current) {
+      setRoomTypes(result);
+      setLoadedRoomProperty(propertyId);
+    }
     return result;
   }
 
@@ -242,7 +272,7 @@ export function RoomManagement({
     const result = await apiRequest<PropertyImageResponse[]>(
       `/owner/properties/${propertyId}/images`,
     );
-    setImages(result);
+    if (currentProperty.current === propertyId) setImages(result);
     return result;
   }
 
@@ -259,10 +289,10 @@ export function RoomManagement({
     setDialogOpen(true);
   }
 
-  function openEditDialog(roomType: RoomTypeResponse) {
+  function openEditDialog(roomType: RoomTypeResponse, targetStep = 0) {
     setDialogMode("edit");
     setDraft(roomTypeToDraft(roomType));
-    setActiveStep(0);
+    setActiveStep(targetStep);
     setError("");
     setDialogOpen(true);
   }
@@ -427,6 +457,64 @@ export function RoomManagement({
     setActiveStep(targetStep);
   }
 
+  const roomTarget = settingsNavigation && getRoomSettingTarget(settingsNavigation.workspace, settingsNavigation.targetId, settingsNavigation.field);
+  const rawRoomId = settingsNavigation?.roomTypeId;
+  const requestedRoomId = rawRoomId && /^\d+$/.test(rawRoomId) && Number.isSafeInteger(Number(rawRoomId)) && Number(rawRoomId) > 0 ? Number(rawRoomId) : null;
+  const requestedRoom = loadedRoomProperty === propertyId ? roomTypes.find(room => room.id === requestedRoomId && room.propertyId === propertyId) : undefined;
+  const member = getActivePropertyMemberships(settingsNavigation?.session.propertyMemberships ?? []).find(item => item.propertyId === propertyId);
+  const roomDestination = settingsNavigation && roomTarget && requestedRoom && resolveDashboardSettingDestination(settingsNavigation.workspace, roomTarget.target.id, {
+    session: settingsNavigation.session,
+    adminProperty: { propertyId, properties: [{ id: propertyId }] },
+    ownerProperty: { propertyId, routePropertyIsValid: Boolean(member), activeMemberships: member ? [member] : [], effectivePermissions: member?.effectivePermissions ?? null },
+    room: { roomTypeId: requestedRoom.id, roomTypes },
+  });
+  const roomAuthorized = roomDestination?.editable === true && roomDestination.roomTypeId === requestedRoomId;
+  const navigationKey = settingsNavigation?.targetId == null ? null
+    : `${settingsNavigation.workspace}:${propertyId}:${settingsNavigation.targetId}:${rawRoomId}:${settingsNavigation.field ?? ""}`;
+
+  useEffect(() => {
+    setNavigationNotice("");
+    if (!navigationKey) { handledNavigation.current = null; setAppliedNavigation(null); return; }
+    if (loading || loadedRoomProperty !== propertyId || handledNavigation.current === navigationKey) return;
+    handledNavigation.current = navigationKey;
+    setAppliedNavigation(null);
+    if (!roomTarget || !requestedRoom || !roomAuthorized) {
+      setNavigationNotice("مقصد اتاق در دسترس نیست یا دسترسی لازم وجود ندارد؛ اتاق را از فهرست مجاز انتخاب کنید.");
+      return;
+    }
+    if (saving || (dialogOpen && (dialogMode !== "edit" || draft.id !== requestedRoom.id))) {
+      setNavigationNotice("ویرایشگر فعلی حفظ شد؛ ابتدا آن را ذخیره یا لغو کنید، سپس مقصد جدید را باز کنید.");
+      return;
+    }
+    if (dialogOpen) {
+      if (activeStep !== roomTarget.step) {
+        const dirty = JSON.stringify(draft) !== JSON.stringify(roomTypeToDraft(requestedRoom));
+        const validationError = validateStep(activeStep);
+        if (dirty || validationError) {
+          setNavigationNotice(validationError || "تغییرات ذخیره‌نشده حفظ شد؛ برای تغییر مرحله ابتدا آن‌ها را ذخیره یا لغو کنید.");
+          return;
+        }
+        setActiveStep(roomTarget.step);
+      }
+    } else openEditDialog(requestedRoom, roomTarget.step);
+    setAppliedNavigation(navigationKey);
+    // URL navigation is not a form edit: never call goToStep (which persists) or reset an open draft.
+  }, [navigationKey, loading, roomAuthorized, loadedRoomProperty]);
+
+  useEffect(() => {
+    destinationFocus.current = null;
+    if (!dialogOpen || saving || !editorElement || draft.id !== requestedRoom?.id || appliedNavigation !== navigationKey || !roomAuthorized || !roomTarget || activeStep !== roomTarget.step) return;
+    const field = editorElement.querySelector<HTMLElement>(`[data-setting-field="${roomTarget.field}"]`);
+    const destination = field ?? editorElement.querySelector<HTMLElement>('[data-setting-field="allowExtraGuest"]');
+    if (!destination) return;
+    setNavigationNotice(field ? "" : "این فیلد تا فعال‌شدن پذیرش نفر اضافه نمایش داده نمی‌شود؛ تنظیمات تغییری نکرده است.");
+    destinationFocus.current = destination;
+    destination.focus({ preventScroll: true });
+    destination.scrollIntoView?.({ block: "center", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    destination.classList.add(destinationStyles.destination);
+    return () => { destination.classList.remove(destinationStyles.destination); destinationFocus.current = null; };
+  }, [editorElement, dialogOpen, saving, activeStep, appliedNavigation, navigationKey, roomAuthorized, draft.id, draft.allowExtraGuest]);
+
   async function toggleRoomTypeStatus(roomType: RoomTypeResponse) {
     setSaving(true);
     setError("");
@@ -517,6 +605,7 @@ export function RoomManagement({
           </KoochField>
           <KoochField className="content-start" label="تعداد واحد فیزیکی" required helperText="این تعداد سقف موجودی است؛ ظرفیت قابل فروش هر تاریخ در تقویم تعیین می‌شود.">
             <KoochInput
+              data-setting-field="totalInventory"
               min="0"
               onChange={(event) =>
                 patchDraft({ totalInventory: Number(event.target.value) })
@@ -546,6 +635,7 @@ export function RoomManagement({
           </KoochField>
           <KoochField className="content-start" label="ظرفیت بزرگسال" required>
             <KoochInput
+              data-setting-field="maxAdults"
               min="1"
               onChange={(event) =>
                 patchDraft({ maxAdults: Number(event.target.value) })
@@ -556,6 +646,7 @@ export function RoomManagement({
           </KoochField>
           <KoochField className="content-start" label="ظرفیت کودک">
             <KoochInput
+              data-setting-field="maxChildren"
               min="0"
               onChange={(event) =>
                 patchDraft({ maxChildren: Number(event.target.value) })
@@ -647,6 +738,7 @@ export function RoomManagement({
           </KoochField>
           <label className="flex min-h-11 items-center gap-2 text-sm font-bold md:self-end">
             <input
+              data-setting-field="allowExtraGuest"
               checked={draft.allowExtraGuest}
               onChange={(event) =>
                 patchDraft({ allowExtraGuest: event.target.checked })
@@ -658,6 +750,7 @@ export function RoomManagement({
           {draft.allowExtraGuest && (
             <KoochField className="content-start" label="حداکثر نفر اضافه">
             <KoochInput
+                data-setting-field="maxExtraGuests"
                 min="1"
                 onChange={(event) =>
                   patchDraft({ maxExtraGuests: Number(event.target.value) })
@@ -854,6 +947,7 @@ export function RoomManagement({
       {error && !dialogOpen && (
         <KoochAlert variant="destructive">{error}</KoochAlert>
       )}
+      {navigationNotice && !dialogOpen && <KoochAlert variant="warning">{navigationNotice}</KoochAlert>}
 
       <KoochCard variant="elevated">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1008,6 +1102,7 @@ export function RoomManagement({
       </KoochDialog>
       <KoochDialog
         closeButtonClassName="left-4"
+        initialFocusRef={destinationFocus}
         closeDisabled={saving}
         description="اطلاعات نوع اتاق قابل فروش را مرحله‌به‌مرحله تکمیل کنید."
         footer={
@@ -1072,7 +1167,8 @@ export function RoomManagement({
             {error}
           </KoochAlert>
         )}
-        {currentStep()}
+        {navigationNotice && <KoochAlert className="mb-4" variant="warning">{navigationNotice}</KoochAlert>}
+        <div ref={setEditorElement}>{currentStep()}</div>
       </KoochDialog>
       {ratePlanRoomType && (
         <RoomTypeRatePlans

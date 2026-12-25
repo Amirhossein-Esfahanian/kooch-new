@@ -357,6 +357,92 @@ describe("unified owner sellable room type management", () => {
     ]);
   });
 
+  describe("room settings deep links", () => {
+    function navigation(workspace: "admin" | "owner" = "owner", key = "physical-capacity", field: string | null = null) {
+      return { workspace, targetId: `${workspace}.${key}`, field, roomTypeId: "4", session: {
+        authenticated: true, loading: false, workspaces: ["owner", "admin"] as ("owner" | "admin")[],
+        platformRole: workspace === "admin" ? "AdminAssistant" as const : "Client" as const, platformPermissions: ["ManageRooms"],
+        propertyMemberships: [{ propertyId: 3, propertyName: "خانه", propertyRole: "Manager" as const, isActive: true, membershipStatus: "Active" as const,
+          effectivePermissions: { Rooms: { view: true, edit: true, create: false, delete: false, export: false } } }],
+      } };
+    }
+    function writes() { return ownerApi.apiRequest.mock.calls.filter(([, init]) => init?.method && init.method !== "GET"); }
+
+    it.each(["admin", "owner"] as const)("waits for the owned room data before opening and focusing its capacity (%s)", async workspace => {
+      arrangeApi([{ ...zanbagh, totalInventory: 2 }]);
+      const request = ownerApi.apiRequest.getMockImplementation()!;
+      let release!: () => void;
+      ownerApi.apiRequest.mockImplementation((path: string, init?: RequestInit) => path === "/owner/properties/3/room-types"
+        ? new Promise(resolve => { release = () => resolve(request(path, init)); }) : request(path, init));
+      render(<RoomManagement propertyId={3} settingsNavigation={navigation(workspace)} />);
+      expect(screen.queryByRole("dialog", { name: "ویرایش نوع اتاق" })).toBeNull();
+      release();
+      const dialog = await screen.findByRole("dialog", { name: "ویرایش نوع اتاق" });
+      const field = within(dialog).getByLabelText(/تعداد واحد فیزیکی/);
+      await waitFor(() => expect(document.activeElement).toBe(field));
+      expect((field as HTMLInputElement).value).toBe("2");
+      expect(writes()).toHaveLength(0);
+    });
+
+    it("preserves a dirty draft, focuses another same-step field, and blocks autosaving cross-step navigation", async () => {
+      arrangeApi([{ ...zanbagh, totalInventory: 2 }]);
+      const view = render(<RoomManagement propertyId={3} settingsNavigation={navigation()} />);
+      const dialog = await screen.findByRole("dialog", { name: "ویرایش نوع اتاق" });
+      fireEvent.change(within(dialog).getByLabelText(/تعداد واحد فیزیکی/), { target: { value: "3" } });
+      const reads = ownerApi.apiRequest.mock.calls.length;
+      view.rerender(<RoomManagement propertyId={3} settingsNavigation={navigation("owner", "child-capacity")} />);
+      await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByLabelText("ظرفیت کودک")));
+      view.rerender(<RoomManagement propertyId={3} settingsNavigation={navigation("owner", "room-extra-guests")} />);
+      expect(await within(dialog).findByText(/تغییرات ذخیره‌نشده حفظ شد/)).toBeTruthy();
+      expect((within(dialog).getByLabelText(/تعداد واحد فیزیکی/) as HTMLInputElement).value).toBe("3");
+      expect(within(dialog).queryByLabelText("پذیرش نفر اضافه")).toBeNull();
+      expect(ownerApi.apiRequest.mock.calls.length).toBe(reads);
+      expect(writes()).toHaveLength(0);
+    });
+
+    it("can navigate a clean editor without saving, and never enables a conditional extra-guest policy", async () => {
+      arrangeApi([{ ...zanbagh, totalInventory: 2 }]);
+      const view = render(<RoomManagement propertyId={3} settingsNavigation={navigation()} />);
+      const dialog = await screen.findByRole("dialog", { name: "ویرایش نوع اتاق" });
+      view.rerender(<RoomManagement propertyId={3} settingsNavigation={navigation("owner", "room-extra-guests", "maxExtraGuests")} />);
+      const toggle = await within(dialog).findByRole("checkbox", { name: "پذیرش نفر اضافه" });
+      await waitFor(() => expect(document.activeElement).toBe(toggle));
+      expect((toggle as HTMLInputElement).checked).toBe(false);
+      expect(within(dialog).queryByLabelText("حداکثر نفر اضافه")).toBeNull();
+      fireEvent.click(toggle);
+      await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByLabelText("حداکثر نفر اضافه")));
+      expect(writes()).toHaveLength(0);
+    });
+
+    it.each(["foreign-room", "missing-room", "malformed-room", "invalid-target", "invalid-field", "view-only", "no-membership", "no-platform", "wrong-workspace"])("falls back without opening or writing: %s", async scenario => {
+      arrangeApi([{ ...zanbagh, propertyId: scenario === "foreign-room" ? 99 : 3 }]);
+      const link = navigation("admin");
+      if (scenario === "missing-room") link.roomTypeId = "999";
+      if (scenario === "malformed-room") link.roomTypeId = "4.5";
+      if (scenario === "invalid-target") link.targetId = "owner.physical-capacity";
+      if (scenario === "invalid-field") link.field = "basePrice";
+      if (scenario === "view-only") link.session.propertyMemberships[0].effectivePermissions.Rooms.edit = false;
+      if (scenario === "no-membership") link.session.propertyMemberships = [];
+      if (scenario === "no-platform") link.session.platformPermissions = [];
+      if (scenario === "wrong-workspace") link.session.workspaces = ["owner"];
+      render(<RoomManagement propertyId={3} settingsNavigation={link} />);
+      expect(await screen.findByText(/مقصد اتاق در دسترس نیست/)).toBeTruthy();
+      expect(screen.queryByRole("dialog", { name: "ویرایش نوع اتاق" })).toBeNull();
+      expect(writes()).toHaveLength(0);
+    });
+
+    it("never replaces another open room draft", async () => {
+      arrangeApi([{ ...zanbagh, totalInventory: 2 }, { ...zanbagh, id: 5, name: "رز", totalInventory: 2 }]);
+      const view = render(<RoomManagement propertyId={3} settingsNavigation={navigation()} />);
+      const dialog = await screen.findByRole("dialog", { name: "ویرایش نوع اتاق" });
+      const link = { ...navigation("owner", "adult-capacity"), roomTypeId: "5" };
+      view.rerender(<RoomManagement propertyId={3} settingsNavigation={link} />);
+      expect(await within(dialog).findByText(/ویرایشگر فعلی حفظ شد/)).toBeTruthy();
+      expect((within(dialog).getByLabelText(/نام نوع اتاق/) as HTMLInputElement).value).toBe("زنبق");
+      expect(writes()).toHaveLength(0);
+    });
+  });
+
   it("shows sellable RoomTypes and keeps physical-room and InventoryMode concepts out of the main UI", async () => {
     arrangeApi([zanbagh]);
     render(<RoomManagement propertyId={3} />);

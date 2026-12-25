@@ -62,7 +62,10 @@ describe("Dashboard searchable settings catalog", () => {
     expect(resolve("guest-pricing-rules", context(), workspace)?.href).toBe(`/${workspace}/properties/11/pricing?setting=${workspace}.guest-pricing-rules`);
     expect(resolve("guest-pricing-rules", context(), workspace)?.navigationLevel).toBe("dialog");
     expect(resolve("guest-pricing-rules", context(), workspace)?.requiresDeepLink).toBe(false);
-    for (const [key, page] of [["physical-capacity", "rooms"], ["sellable-capacity", "inventory"]]) {
+    expect(resolve("physical-capacity", context(), workspace)?.href).toBe(`/${workspace}/properties/11/rooms?setting=${workspace}.physical-capacity&roomTypeId=101&field=totalInventory`);
+    expect(resolve("physical-capacity", context(), workspace)?.navigationLevel).toBe("field");
+    expect(resolve("physical-capacity", context(), workspace)?.requiresDeepLink).toBe(false);
+    for (const [key, page] of [["sellable-capacity", "inventory"]]) {
       const destination = resolve(key, context(), workspace);
       expect(destination?.href).toBe(`/${workspace}/properties/11/${page}`);
       expect(destination?.navigationLevel).toBe("parent");
@@ -225,18 +228,24 @@ describe("Settings destination permissions and scoped resolution", () => {
     expect(resolve("child-rate", value)).toBeNull();
     value.adminProperty = context().adminProperty;
     value.room = { roomTypeId: id, roomTypes: [{ id, propertyId: 11 }] };
-    expect(resolve("physical-capacity", value)).toBeNull();
+    expect(resolve("physical-capacity", value)).toMatchObject({ href: "/admin/properties/11/rooms", roomTypeId: null, navigationLevel: "selection" });
   });
 
-  it("requires room context and matching property ownership before resolving room settings", () => {
+  it("uses the room page until context and ownership are validated, never emitting an unverified room ID", () => {
     const value = context();
     delete value.room;
-    expect(resolve("adult-capacity", value)).toBeNull();
+    expect(resolve("adult-capacity", value)).toMatchObject({ href: "/admin/properties/11/rooms", roomTypeId: null, navigationLevel: "selection" });
     value.room = { roomTypeId: 101, roomTypes: [{ id: 101, propertyId: 22 }] };
-    expect(resolve("adult-capacity", value)).toBeNull();
+    expect(resolve("adult-capacity", value)).toMatchObject({ href: "/admin/properties/11/rooms", roomTypeId: null, navigationLevel: "selection" });
     value.room = { roomTypeId: 999, roomTypes: [{ id: 101, propertyId: 11 }] };
-    expect(resolve("adult-capacity", value)).toBeNull();
-    expect(searchDashboardSettings("ظرفیت بزرگسال اتاق", "admin", value)).toEqual([]);
+    expect(resolve("adult-capacity", value)).toMatchObject({ href: "/admin/properties/11/rooms", roomTypeId: null, navigationLevel: "selection" });
+    expect(searchDashboardSettings("ظرفیت بزرگسال اتاق", "admin", value)[0].href).toBe("/admin/properties/11/rooms");
+  });
+
+  it("never generates an editor link for view-only room access, and keeps tariffs at property level", () => {
+    expect(resolve("child-capacity", context(false))?.href).toBe("/admin/properties/11/rooms");
+    expect(resolve("child-capacity", context(false))?.editable).toBe(false);
+    expect(resolve("extra-guest-rate")?.href).toBe("/admin/properties/11?step=8&setting=admin.extra-guest-rate&field=extraGuestPrice");
   });
 
   it("rejects absent/invalid Owner contexts rather than falling back to another property", () => {

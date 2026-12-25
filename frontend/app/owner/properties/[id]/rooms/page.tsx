@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { KoochCard } from "@/components/KoochCard";
@@ -15,7 +15,9 @@ const headerLinkClass =
 
 export default function OwnerRoomsPage() {
   const propertyId = Number(useParams<{ id: string }>().id);
-  const { authenticated, loading, workspaces } = useAuthSession();
+  const session = useAuthSession();
+  const { authenticated, loading, workspaces } = session;
+  const params = useSearchParams();
   const [property, setProperty] = useState<PropertyResponse | null>(null);
   const [error, setError] = useState("");
 
@@ -64,6 +66,7 @@ export default function OwnerRoomsPage() {
             </Link>
           }
           propertyId={propertyId}
+          settingsNavigation={{ workspace: "owner", session, targetId: params.get("setting"), roomTypeId: params.get("roomTypeId"), field: params.get("field") }}
           propertyDefaultMealPlanName={property?.defaultMealPlanName}
         />
       </main>

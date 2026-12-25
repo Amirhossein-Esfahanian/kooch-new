@@ -259,15 +259,25 @@ describe("Shared dashboard global search", () => {
     const value = props();
     const view = render(<DashboardGlobalSearch {...value} />);
     search("تعداد واحد فیزیکی");
-    expect(screen.queryByRole("option")).toBeNull();
-    expect(screen.getByRole("button", { name: "مدیریت اتاق‌ها" })).toBeTruthy();
+    const indirect = screen.getByRole("option", { name: /^تعداد واحد فیزیکی/ });
+    expect(indirect.textContent).toContain("انتخاب اتاق");
+    expect(indirect.textContent).toContain("مسیر غیرمستقیم");
     value.context = { ...value.context, room: { roomTypeId: 101, roomTypes: [{ id: 101, propertyId: 22 }] } };
     view.rerender(<DashboardGlobalSearch {...value} />);
-    expect(screen.queryByRole("option")).toBeNull();
+    expect(screen.getByRole("option", { name: /^تعداد واحد فیزیکی/ }).textContent).toContain("انتخاب اتاق");
     value.context = { ...value.context, room: { roomTypeId: 101, roomTypes: [{ id: 101, propertyId: 11 }] } };
     view.rerender(<DashboardGlobalSearch {...value} />);
     fireEvent.click(screen.getByRole("option", { name: /^تعداد واحد فیزیکی/ }));
-    expect(navigation.push).toHaveBeenCalledExactlyOnceWith("/admin/properties/11/rooms");
+    expect(navigation.push).toHaveBeenCalledExactlyOnceWith("/admin/properties/11/rooms?setting=admin.physical-capacity&roomTypeId=101&field=totalInventory");
+  });
+
+  it.each(["admin", "owner"] as const)("navigates to room selection without inventing a room in %s", workspace => {
+    render(<DashboardGlobalSearch {...props(workspace)} />);
+    search("سیاست کودک اتاق");
+    const result = screen.getByRole("option", { name: /^ظرفیت کودک اتاق/ });
+    expect(result.textContent).toContain("انتخاب اتاق / ظرفیت کودک اتاق");
+    fireEvent.click(result);
+    expect(navigation.push).toHaveBeenCalledExactlyOnceWith(`/${workspace}/properties/11/rooms`);
   });
 
   it("invalidates previous results on route/account/scope changes and immediately rechecks permission changes", () => {
