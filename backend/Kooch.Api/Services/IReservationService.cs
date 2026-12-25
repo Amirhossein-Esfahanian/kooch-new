@@ -5,6 +5,9 @@ namespace Kooch.Api.Services;
 
 public interface IReservationService
 {
+    Task<IReadOnlyList<ReservationLookupItemResponse>> LookupAsync(ReservationLookupQuery query,
+        (int UserId, UserRole Role) actor, int? propertyId = null, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
     Task<InventoryReservationSummaryResponse> GetInventoryReservationSummariesAsync(int propertyId, int roomTypeId,
         DateOnly date, (int UserId, UserRole Role) actor, CancellationToken ct = default) => throw new NotSupportedException();
     Task<IReadOnlyList<CancellationPolicyOption>> GetManualCancellationPoliciesAsync(int propertyId,

@@ -60,6 +60,12 @@ public class AdminReservationsController(
             cancellationToken));
     }
 
+    [HttpGet("lookup")]
+    [ProducesResponseType<IReadOnlyList<ReservationLookupItemResponse>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<ReservationLookupItemResponse>>> Lookup(
+        [FromQuery] ReservationLookupQuery query, CancellationToken cancellationToken) =>
+        Ok(await reservationService.LookupAsync(query, GetCurrentUser(), cancellationToken: cancellationToken));
+
     [HttpGet]
     [ProducesResponseType<PagedResult<ReservationListItemResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResult<ReservationListItemResponse>>> GetAll(

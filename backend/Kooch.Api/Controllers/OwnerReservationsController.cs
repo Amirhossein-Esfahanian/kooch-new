@@ -22,6 +22,12 @@ public class OwnerReservationsController(
         Ok(await reservationService.GetInventoryReservationSummariesAsync(propertyId, roomTypeId, date,
             GetCurrentUser(), cancellationToken));
 
+    [HttpGet("lookup")]
+    [ProducesResponseType<IReadOnlyList<ReservationLookupItemResponse>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<ReservationLookupItemResponse>>> Lookup(
+        int propertyId, [FromQuery] ReservationLookupQuery query, CancellationToken cancellationToken) =>
+        Ok(await reservationService.LookupAsync(query, GetCurrentUser(), propertyId, cancellationToken));
+
     [HttpGet]
     [ProducesResponseType<PagedResult<ReservationListItemResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResult<ReservationListItemResponse>>> GetByProperty(
