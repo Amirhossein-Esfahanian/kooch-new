@@ -66,7 +66,7 @@ export function resolveDashboardSettingDestination(
 
 type Match = { score: number; kind: "exact" | "partial" | "keyword" };
 const compact = (value: string) => value.replace(/\s/g, "");
-function matchTarget(query: string, target: DashboardSettingTarget): Match | null {
+export function matchDashboardSearchText(query: string, target: Pick<DashboardSettingTarget, "title" | "aliases" | "keywords">): Match | null {
   const text = compact(query);
   const title = compact(normalizeSettingsSearchText(target.title));
   const aliases = target.aliases.map(alias => compact(normalizeSettingsSearchText(alias)));
@@ -94,7 +94,7 @@ export function searchDashboardSettings(
   const results: DashboardSettingsSearchResult[] = [];
   for (const target of dashboardNavigationRegistry.settings) {
     if (target.workspace !== workspace || seen.has(target.id)) continue;
-    const match = matchTarget(normalized, target);
+    const match = matchDashboardSearchText(normalized, target);
     if (!match) continue;
     const resolved = resolveDashboardSettingDestination(workspace, target.id, context);
     if (!resolved) continue;

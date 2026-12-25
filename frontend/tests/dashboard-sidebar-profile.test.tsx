@@ -289,7 +289,7 @@ describe.each(["admin", "owner"] as const)("%s sidebar profile", (panel) => {
     expect(screen.getAllByRole("button", { name: /منوی کاربر سارا/ })).toHaveLength(1);
     expect(within(trigger).getByText("سارا رضایی")).toBeTruthy();
     expect(within(trigger).getByText("sara@example.test")).toBeTruthy();
-    expect(screen.getByPlaceholderText("جستجو در اقامتگاه، رزرو، کاربر...")).toBeTruthy();
+    expect(screen.getByPlaceholderText("جست‌وجوی صفحات و تنظیمات...")).toBeTruthy();
     expect(screen.getByRole("button", { name: "اعلان‌ها" })).toBeTruthy();
   });
 
@@ -380,7 +380,7 @@ it("shares Admin and Owner header appearance and interactive states without chan
   function captureHeader(panel: "admin" | "owner") {
     localStorage.setItem(dashboardThemeStorageKey, "light");
     const view = renderPanel(panel);
-    const search = screen.getByPlaceholderText("جستجو در اقامتگاه، رزرو، کاربر...");
+    const search = screen.getByPlaceholderText("جست‌وجوی صفحات و تنظیمات...");
     const header = search.closest("header")!;
     const shell = header.parentElement!.parentElement!.parentElement!;
     const sidebar = screen.getByRole("complementary");
@@ -399,6 +399,7 @@ it("shares Admin and Owner header appearance and interactive states without chan
     const light = styles();
     fireEvent.change(search, { target: { value: "رزرو" } });
     expect((search as HTMLInputElement).value).toBe("رزرو");
+    fireEvent.pointerDown(within(header).getByRole("button", { name: "پیام‌ها" }));
     fireEvent.click(within(header).getByRole("button", { name: "پیام‌ها" }));
     const activeMessages = within(header).getByRole("button", { name: "پیام‌ها" }).className;
     fireEvent.click(within(header).getByRole("button", { name: "پیام‌ها" }));

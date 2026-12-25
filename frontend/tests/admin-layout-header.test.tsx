@@ -16,7 +16,7 @@ const auth = vi.hoisted(() => ({
   },
 }));
 
-const navigation = vi.hoisted(() => ({ replace: vi.fn() }));
+const navigation = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 const siteSettings = vi.hoisted(() => ({ fetch: vi.fn() }));
 
 vi.mock("@/lib/site-settings", async (importOriginal) => {
@@ -40,6 +40,7 @@ vi.mock("@/components/KoochUserMenu", () => ({
 
 beforeEach(() => {
   navigation.replace.mockReset();
+  navigation.push.mockReset();
   siteSettings.fetch.mockReset();
   siteSettings.fetch.mockResolvedValue({});
   auth.current = {
@@ -53,6 +54,17 @@ beforeEach(() => {
 });
 
 describe("Admin header layout", () => {
+  it("connects global search to an already-loaded authorized property without extra settings requests", async () => {
+    render(<AdminLayout searchProperty={{ id: 17, name: "خانه قاجاری" }}><div>محتوا</div></AdminLayout>);
+    await waitFor(() => expect(siteSettings.fetch).toHaveBeenCalledTimes(1));
+    const search = screen.getByRole("combobox", { name: "جست‌وجوی صفحات و تنظیمات" });
+    fireEvent.change(search, { target: { value: "نرخ کودک" } });
+    const result = screen.getByRole("option", { name: /^نرخ کودک/ });
+    expect(result.textContent).toContain("خانه قاجاری");
+    fireEvent.click(result);
+    expect(navigation.push).toHaveBeenCalledExactlyOnceWith("/admin/properties/17?step=8");
+    expect(siteSettings.fetch).toHaveBeenCalledTimes(1);
+  });
   it("exposes review moderation only to SuperAdmin, not a delegated ManageReviews permission", () => {
     auth.current.platformRole = "AdminAssistant";
     auth.current.platformPermissions = ["ManageReviews"];
@@ -108,7 +120,7 @@ describe("Admin header layout", () => {
     );
 
     const globalSearch = screen.getByPlaceholderText(
-      "جستجو در اقامتگاه، رزرو، کاربر...",
+      "جست‌وجوی صفحات و تنظیمات...",
     );
     expect(globalSearch.getAttribute("type")).toBe("search");
     expect(document.querySelector('[data-slot="page-breadcrumb"]')?.classList.contains(headerStyles.breadcrumb)).toBe(true);

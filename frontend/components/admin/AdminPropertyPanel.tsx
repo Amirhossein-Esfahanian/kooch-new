@@ -51,7 +51,7 @@ export function AdminPropertyPanel({
   }, [authenticated, loading, propertyId, showPricingWarnings, workspaces]);
 
   return (
-    <AdminLayout>
+    <AdminLayout searchProperty={property?.id === propertyId ? property : null}>
       <main className="mx-auto grid max-w-[1480px] gap-5 p-4 lg:p-6">
         <KoochPageHeader
           actions={actions}

@@ -27,7 +27,7 @@ type AnchoredPopoverOptions = {
 const activePopovers: HTMLElement[] = [];
 
 export function useAnchoredPopover(enabled: boolean,
-  triggerRef: RefObject<HTMLButtonElement | null>, panelRef: RefObject<HTMLDivElement | null>,
+  triggerRef: RefObject<HTMLElement | null>, panelRef: RefObject<HTMLDivElement | null>,
   matchTriggerWidth = false, options: AnchoredPopoverOptions = {}) {
   const optionsRef = useRef(options);
   optionsRef.current = options;

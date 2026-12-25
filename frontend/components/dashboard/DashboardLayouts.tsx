@@ -35,6 +35,8 @@ import {
 import { KoochIcon, type KoochIconName } from "../KoochIcon";
 import disclosureStyles from "@/components/KoochDisclosure.module.css";
 import { KoochDropdownChevron } from "@/components/KoochFormControls";
+import { DashboardGlobalSearch, type DashboardGlobalSearchProps } from "./DashboardGlobalSearch";
+import type { PropertyResponse } from "@/lib/owner-api";
 
 const menuIcons = {
   settings: "/svgs/cog-l.svg",
@@ -271,9 +273,11 @@ const chartBars = [34, 58, 44, 72, 63, 86, 51, 79, 92, 66, 74, 88];
 export function AdminLayout({
   children,
   requiredPlatformPermission,
+  searchProperty,
 }: {
   children: ReactNode | ((darkMode: boolean) => ReactNode);
   requiredPlatformPermission?: string;
+  searchProperty?: Pick<PropertyResponse, "id" | "name"> | null;
 }) {
   const router = useRouter();
   const refreshAttemptedRef = useRef(false);
@@ -346,7 +350,9 @@ export function AdminLayout({
 
   return (
     <KoochBreadcrumbAppearanceProvider value="admin">
-      <DashboardShell groupedAdminNavigation integratedHeader menuItems={visibleAdminMenuItems} enableAdminReservationLinks canManageAnnouncements={platformRole === "SuperAdmin" || platformPermissions.includes("ManageNotifications")} siteBranding={{ name: siteName, logoUrl }}>
+      <DashboardShell groupedAdminNavigation integratedHeader menuItems={visibleAdminMenuItems} enableAdminReservationLinks canManageAnnouncements={platformRole === "SuperAdmin" || platformPermissions.includes("ManageNotifications")} siteBranding={{ name: siteName, logoUrl }}
+        search={{ workspace: "admin", accountId: session.user?.userId, propertyName: searchProperty?.name,
+          context: { session, adminProperty: searchProperty ? { propertyId: searchProperty.id, properties: [searchProperty] } : undefined } }}>
         {children}
       </DashboardShell>
     </KoochBreadcrumbAppearanceProvider>
@@ -423,6 +429,7 @@ export function OwnerLayout({
 
   return (
     <DashboardShell
+      search={{ workspace: "owner", accountId: session.user?.userId, propertyName: propertyName ?? undefined, context: { session, ownerProperty } }}
       currentWorkspaceId={propertyId?.toString()}
       menuItems={getOwnerMenuItems(ownerProperty)}
       onWorkspaceChange={handlePropertySwitch}
@@ -497,6 +504,7 @@ export function DashboardHomeContent({
 
 function DashboardShell({
   children,
+  search,
   groupedAdminNavigation = false,
   canManageAnnouncements = false,
   currentWorkspaceId,
@@ -509,6 +517,7 @@ function DashboardShell({
   workspaceOptions = [],
 }: {
   children: ReactNode | ((darkMode: boolean) => ReactNode);
+  search: Omit<DashboardGlobalSearchProps, "darkMode">;
   groupedAdminNavigation?: boolean;
   canManageAnnouncements?: boolean;
   currentWorkspaceId?: string;
@@ -686,6 +695,7 @@ function DashboardShell({
         />
         <div className="flex min-w-0 flex-1 flex-col">
           <DashboardHeader
+            search={search}
             activeDrawer={drawerType}
             notificationUnreadCount={unreadCount}
             darkMode={darkMode}
@@ -897,6 +907,7 @@ function DashboardSidebar({
 }
 
 function DashboardHeader({
+  search,
   activeDrawer,
   notificationUnreadCount,
   darkMode,
@@ -904,6 +915,7 @@ function DashboardHeader({
   onThemeToggle,
   onSidebarToggle,
 }: {
+  search: Omit<DashboardGlobalSearchProps, "darkMode">;
   activeDrawer: "messages" | "notifications" | null;
   notificationUnreadCount: number | null;
   darkMode: boolean;
@@ -931,21 +943,7 @@ function DashboardHeader({
             ☰
           </button>
 
-          <div
-            className={`flex min-w-[220px] flex-1 items-center gap-2 rounded-xl border px-3 py-2 md:max-w-md ${
-              darkMode
-                ? "border-white/10 bg-white/5"
-                : "border-slate-200 bg-slate-50"
-            }`}
-          >
-            <span className={mutedText(darkMode)}>⌕</span>
-
-            <input
-              className="w-full border-0 bg-transparent p-0 text-sm font-normal outline-none placeholder:text-muted-foreground"
-              placeholder="جستجو در اقامتگاه، رزرو، کاربر..."
-              type="search"
-            />
-          </div>
+          <DashboardGlobalSearch {...search} darkMode={darkMode} />
         </div>
 
         {/* Left side: navbar actions */}
