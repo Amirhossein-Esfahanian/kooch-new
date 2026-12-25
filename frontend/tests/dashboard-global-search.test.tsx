@@ -156,21 +156,25 @@ describe("Shared dashboard global search", () => {
     expect(navigation.push).toHaveBeenCalledWith("/owner/properties/11/rooms");
   });
 
-  it("provides authorized property-selection guidance without guessing a scoped URL", () => {
+  it("shows an indirect settings destination with the full selection hierarchy and no guessed scope", () => {
     const value = props();
     delete value.context.adminProperty;
+    const fetcher = vi.spyOn(globalThis, "fetch");
     render(<DashboardGlobalSearch {...value} />);
     search("نرخ کودک");
-    expect(screen.queryByRole("option")).toBeNull();
-    expect(screen.getByText(/ابتدا اقامتگاه دارای دسترسی را انتخاب کنید/)).toBeTruthy();
+    const result = screen.getByRole("option", { name: /^نرخ کودک/ });
+    expect(result.textContent).toContain("پنل مدیریت / مدیریت اقامتگاه‌ها / انتخاب اقامتگاه / ویرایش اقامتگاه / نرخ کودک");
+    expect(result.textContent).toContain("مسیر غیرمستقیم");
+    expect(result.textContent).not.toContain("خانه سرو");
     expect(navigation.push).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "انتخاب اقامتگاه" }));
+    fireEvent.click(result);
     expect(navigation.push).toHaveBeenCalledExactlyOnceWith("/admin/properties");
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it("restores focus on Escape from a guidance action without reopening the popover", () => {
-    const value = props();
-    delete value.context.adminProperty;
+    const value = props("owner");
+    value.context.ownerProperty = { ...value.context.ownerProperty!, propertyId: null, routePropertyIsValid: false };
     render(<DashboardGlobalSearch {...value} />);
     search("نرخ کودک");
     act(() => screen.getByRole("button", { name: "انتخاب اقامتگاه" }).focus());
@@ -185,8 +189,70 @@ describe("Shared dashboard global search", () => {
     value.context.session.propertyMemberships = [];
     render(<DashboardGlobalSearch {...value} />);
     search("نرخ کودک");
+    expect(screen.queryByRole("option")).toBeNull();
     expect(screen.queryByText(/ابتدا اقامتگاه دارای دسترسی/)).toBeNull();
     expect(screen.queryByRole("button", { name: "انتخاب اقامتگاه" })).toBeNull();
+  });
+
+  it.each(["platform", "membership", "inactive", "management-page", "edit-only-target"])("does not expose indirect settings without all required permissions: %s", scenario => {
+    const value = props();
+    delete value.context.adminProperty;
+    let query = "نرخ کودک";
+    if (scenario === "platform") value.context.session.platformPermissions = [];
+    if (scenario === "membership") value.context.session.propertyMemberships![0].effectivePermissions.Properties.view = false;
+    if (scenario === "inactive") value.context.session.propertyMemberships![0].isActive = false;
+    if (scenario === "management-page") {
+      value.context.session.platformPermissions = ["ManagePricing"];
+      query = "قوانین قیمت مهمانان";
+    }
+    if (scenario === "edit-only-target") {
+      value.context.session.propertyMemberships![0].effectivePermissions.Pricing.edit = false;
+      query = "قوانین قیمت مهمانان";
+    }
+    const result = getDashboardSearchResults(query, "admin", value.context);
+    const items = result.groups.flatMap(group => group.items);
+    const deniedId = query === "نرخ کودک" ? "setting:admin.child-rate" : "setting:admin.guest-pricing-rules";
+    expect(items.some(item => item.id === deniedId)).toBe(false);
+    if (scenario === "membership") {
+      // Pricing remains independently authorized; denying Properties must not hide that destination.
+      expect(items.some(item => item.id === "setting:admin.guest-pricing-rules")).toBe(true);
+    } else expect(result.groups.find(group => group.id === "settings")).toBeUndefined();
+  });
+
+  it("keeps exact scoped links distinct from indirect links and never duplicates a target", () => {
+    const value = props();
+    const direct = getDashboardSearchResults("نرخ کودک", "admin", value.context, value.propertyName).groups
+      .flatMap(group => group.items).filter(item => item.id === "setting:admin.child-rate");
+    expect(direct).toHaveLength(1);
+    expect(direct[0].href).toBe("/admin/properties/11?step=8&setting=admin.child-rate&field=childPrice");
+    expect(direct[0].hierarchy).toBe("پنل مدیریت / مدیریت اقامتگاه‌ها / خانه سرو / نرخ کودک");
+    expect(direct[0].hint).toContain("رفتن به فیلد تنظیمات");
+    expect(direct[0].hierarchy).not.toContain("انتخاب اقامتگاه");
+    delete value.context.adminProperty;
+    const indirect = getDashboardSearchResults("نرخ کودک", "admin", value.context).groups.flatMap(group => group.items);
+    expect(indirect.filter(item => item.id === "setting:admin.child-rate")).toHaveLength(1);
+    expect(indirect[0].id).toBe("setting:admin.child-rate");
+    expect(indirect.every(item => item.href === "/admin/properties")).toBe(true);
+  });
+
+  it("includes room selection in indirect room journeys and permits SuperAdmin without guessed IDs", () => {
+    const value = props();
+    delete value.context.adminProperty;
+    value.context.session.platformRole = "SuperAdmin";
+    value.context.session.platformPermissions = [];
+    value.context.session.propertyMemberships = [];
+    const items = getDashboardSearchResults("تعداد واحد فیزیکی", "admin", value.context).groups.flatMap(group => group.items);
+    expect(items).toHaveLength(1);
+    expect(items[0].hierarchy).toBe("پنل مدیریت / مدیریت اقامتگاه‌ها / انتخاب اقامتگاه / اتاق‌ها / انتخاب اتاق / تعداد واحد فیزیکی");
+    expect(items[0].href).toBe("/admin/properties");
+  });
+
+  it("retains Owner selection guidance rather than introducing Admin indirect results", () => {
+    const value = props("owner");
+    value.context.ownerProperty = { ...value.context.ownerProperty!, propertyId: null, routePropertyIsValid: false };
+    const result = getDashboardSearchResults("نرخ کودک", "owner", value.context);
+    expect(result.groups).toEqual([]);
+    expect(result.guidance).toEqual([{ id: "property", message: "برای جست‌وجوی تنظیمات اقامتگاه، ابتدا اقامتگاه دارای دسترسی را انتخاب کنید.", href: "/owner/select-property", action: "انتخاب اقامتگاه" }]);
   });
 
   it("requires validated room context and otherwise guides to the existing room page", () => {

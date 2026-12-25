@@ -37,17 +37,19 @@ export function getDashboardSearchResults(query: string, workspace: "admin" | "o
   }).sort((left, right) => right.score - left.score);
   if (pages.length) groups.push({ id: "pages", title: "صفحات", items: pages });
   const settings = searchDashboardSettings(normalized, workspace, context).map(result => ({
+    score: result.match.score,
     id: `setting:${result.target.id}`, title: result.target.title, icon: result.parentDestination.icon, href: result.href,
     hierarchy: [workspaceLabel, result.propertyId !== null && workspace === "admin" ? result.parentDestination.label : undefined,
       result.propertyId !== null ? propertyName || "اقامتگاه فعال" : undefined,
       result.propertyId === null ? result.parentDestination.label : result.target.parent === "property" ? undefined
-        : dashboardNavigationRegistry.owner.find(item => item.routeTemplate === `/owner/properties/{propertyId}/${result.target.parent}`)?.label].filter(Boolean).join(" / "),
+        : dashboardNavigationRegistry.owner.find(item => item.routeTemplate === `/owner/properties/{propertyId}/${result.target.parent}`)?.label,
+      workspace === "admin" ? result.target.title : undefined].filter(Boolean).join(" / "),
     hint: `${result.navigationLevel === "field" ? "رفتن به فیلد تنظیمات" : "صفحهٔ والد؛ بدون بازکردن خودکار فیلد یا پنجره"}${result.editable ? "" : " · فقط مشاهده"}`,
   }));
-  if (settings.length) groups.push({ id: "settings", title: "تنظیمات", items: settings });
-
   for (const target of dashboardNavigationRegistry.settings) {
-    if (target.workspace !== workspace || !target.permission || !matchDashboardSearchText(normalized, target)) continue;
+    if (target.workspace !== workspace || !target.permission) continue;
+    const match = matchDashboardSearchText(normalized, target);
+    if (!match) continue;
     const scopedParent = resolveDashboardNavigationDestination(workspace, target.parentDestination, context, target.permission);
     if (scopedParent && scopedParent.propertyId !== null) {
       if (target.scope === "room" && !settings.some(item => item.id === `setting:${target.id}`) && !guidance.some(item => item.id === "room")) {
@@ -65,7 +67,18 @@ export function getDashboardSearchResults(query: string, workspace: "admin" | "o
     const selection = workspace === "owner" ? dashboardNavigationRegistry.owner[0].emptyPropertyHref
       : canViewAdminMenuItem({ href: "/admin/properties", label: "", icon: "", platformPermission: "ManageProperties" }, session.platformPermissions, session.platformRole)
         ? resolveDashboardNavigationDestination("admin", "/admin/properties", context)?.href : undefined;
+    if (workspace === "admin" && selection) {
+      // No property ID or unsupported deep link is inferred. This is intentionally a parent-page journey.
+      const section = target.parent === "property" ? "ویرایش اقامتگاه"
+        : dashboardNavigationRegistry.owner.find(item => item.routeTemplate === `/owner/properties/{propertyId}/${target.parent}`)?.label;
+      settings.push({ score: match.score, id: `setting:${target.id}`, title: target.title, icon: parent.icon, href: selection,
+        hierarchy: [workspaceLabel, parent.label, "انتخاب اقامتگاه", section, target.scope === "room" ? "انتخاب اتاق" : undefined, target.title].filter(Boolean).join(" / "),
+        hint: "مسیر غیرمستقیم؛ ابتدا اقامتگاه را در مدیریت اقامتگاه‌ها انتخاب کنید.",
+      });
+      continue;
+    }
     guidance.push({ id: "property", message: "برای جست‌وجوی تنظیمات اقامتگاه، ابتدا اقامتگاه دارای دسترسی را انتخاب کنید.", href: selection, action: selection ? "انتخاب اقامتگاه" : undefined });
   }
+  if (settings.length) groups.push({ id: "settings", title: "تنظیمات", items: settings.sort((left, right) => right.score - left.score) });
   return { groups, guidance };
 }
