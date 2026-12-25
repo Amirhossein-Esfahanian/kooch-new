@@ -20,7 +20,7 @@ function props(workspace: "admin" | "owner" = "admin"): DashboardGlobalSearchPro
     adminProperty: { propertyId: 11, properties: [{ id: 11 }] },
   } };
 }
-function input() { return screen.getByRole("combobox", { name: "جست‌وجوی صفحات و تنظیمات" }); }
+function input() { return screen.getByRole("combobox", { name: "جست‌وجوی صفحات، تنظیمات و اقامتگاه‌ها" }); }
 function search(query: string) { fireEvent.change(input(), { target: { value: query } }); }
 
 beforeEach(() => { navigation.pathname = "/admin"; navigation.push.mockReset(); });
@@ -40,7 +40,7 @@ describe("Shared dashboard global search", () => {
     expect(screen.queryByRole("group", { name: "رزروها" })).toBeNull();
     search("عنوان ناموجود");
     expect(screen.queryByRole("group")).toBeNull();
-    expect(screen.getByRole("status").textContent).toContain("نتیجه‌ای با دسترسی فعلی پیدا نشد");
+    expect(screen.getByRole("status").textContent).toContain("در حال جست‌وجوی اقامتگاه‌ها");
     expect(fetcher).not.toHaveBeenCalled();
   });
 

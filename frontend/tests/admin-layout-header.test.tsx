@@ -57,7 +57,7 @@ describe("Admin header layout", () => {
   it("connects global search to an already-loaded authorized property without extra settings requests", async () => {
     render(<AdminLayout searchProperty={{ id: 17, name: "خانه قاجاری" }}><div>محتوا</div></AdminLayout>);
     await waitFor(() => expect(siteSettings.fetch).toHaveBeenCalledTimes(1));
-    const search = screen.getByRole("combobox", { name: "جست‌وجوی صفحات و تنظیمات" });
+    const search = screen.getByRole("combobox", { name: "جست‌وجوی صفحات، تنظیمات و اقامتگاه‌ها" });
     fireEvent.change(search, { target: { value: "نرخ کودک" } });
     const result = screen.getByRole("option", { name: /^نرخ کودک/ });
     expect(result.textContent).toContain("خانه قاجاری");

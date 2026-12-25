@@ -8,6 +8,7 @@ import { KoochIcon, type KoochIconName } from "@/components/KoochIcon";
 import { KoochSvgIcon } from "@/components/KoochSvgIcon";
 import { useAnchoredPopover } from "@/lib/use-anchored-popover";
 import { getDashboardSearchResults } from "@/lib/dashboard-search";
+import { canLookupAdminProperties, lookupAdminProperties, propertySearchResults, type PropertyLookupItem } from "@/lib/dashboard-property-search";
 import type { SettingsSearchContext } from "@/lib/dashboard-settings-search";
 import styles from "./DashboardGlobalSearch.module.css";
 
@@ -30,7 +31,17 @@ export function DashboardGlobalSearch({ workspace, context, propertyName, accoun
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const { groups, guidance } = useMemo(() => getDashboardSearchResults(query, workspace, context, propertyName), [query, workspace, context, propertyName]);
+  const local = useMemo(() => getDashboardSearchResults(query, workspace, context, propertyName), [query, workspace, context, propertyName]);
+  // Semantic scope keys avoid refetching when parents recreate equivalent context objects.
+  const scopeKey = JSON.stringify([workspace, accountId, pathname, context]);
+  const term = query.trim();
+  const lookupKey = JSON.stringify([scopeKey, term]);
+  const lookupEnabled = workspace === "admin" && canLookupAdminProperties(context) && term.length >= 3 && term.length <= 200;
+  const [lookup, setLookup] = useState<{ key: string; items: PropertyLookupItem[]; status: "loading" | "ready" | "error" }>({ key: "", items: [], status: "ready" });
+  const currentLookup = open && lookup.key === lookupKey ? lookup : undefined;
+  const propertyItems = propertySearchResults(workspace, context, query, currentLookup?.items);
+  const groups = propertyItems.length ? [...local.groups, { id: "properties", title: "اقامتگاه‌ها", items: propertyItems }] : local.groups;
+  const guidance = local.guidance;
   const items = groups.flatMap(group => group.items);
   const activeIndex = Math.max(0, items.findIndex(item => item.id === activeId));
   const listId = `${prefix}-results`;
@@ -49,6 +60,20 @@ export function DashboardGlobalSearch({ workspace, context, propertyName, accoun
 
   useEffect(() => { setOpen(false); setQuery(""); setActiveId(null); }, [workspace, pathname, accountId, context.ownerProperty?.propertyId]);
   useEffect(() => {
+    if (!open || !lookupEnabled) return;
+    const controller = new AbortController();
+    let active = true;
+    setLookup({ key: lookupKey, items: [], status: "loading" });
+    const timer = window.setTimeout(() => {
+      void lookupAdminProperties(term, controller.signal).then(items => {
+        if (active) setLookup({ key: lookupKey, items, status: "ready" });
+      }).catch(() => {
+        if (active && !controller.signal.aborted) setLookup({ key: lookupKey, items: [], status: "error" });
+      });
+    }, 300);
+    return () => { active = false; controller.abort(); window.clearTimeout(timer); };
+  }, [open, lookupEnabled, lookupKey, term]);
+  useEffect(() => {
     function activate(event: KeyboardEvent) {
       if (!event.ctrlKey || event.altKey || (event.code !== "KeyK" && event.key.toLowerCase() !== "k") || event.isComposing ||
           document.querySelector('[role="dialog"][aria-modal="true"]') || context.session.loading ||
@@ -65,7 +90,8 @@ export function DashboardGlobalSearch({ workspace, context, propertyName, accoun
 
   function choose(id: string) {
     // Resolve again from the current scope/permissions; never use a previous scope's cached href.
-    const current = getDashboardSearchResults(query, workspace, context, propertyName).groups.flatMap(group => group.items).find(item => item.id === id);
+    const current = [...getDashboardSearchResults(query, workspace, context, propertyName).groups.flatMap(group => group.items),
+      ...propertySearchResults(workspace, context, query, currentLookup?.items)].find(item => item.id === id);
     if (!current) return;
     setOpen(false); router.push(current.href);
   }
@@ -74,7 +100,7 @@ export function DashboardGlobalSearch({ workspace, context, propertyName, accoun
   return <div ref={anchorRef} className={`${styles.search} flex min-w-0 flex-1 items-center gap-2 rounded-xl border px-3 py-2 md:max-w-md ${darkMode ? "border-white/10 bg-white/5" : "border-slate-200 bg-slate-50"}`}>
     <KoochSvgIcon src="/svgs/search-l.svg" size="sm" className="text-muted-foreground" />
     <KoochInput ref={inputRef} className={styles.input} type="search" role="combobox" autoComplete="off"
-      aria-label="جست‌وجوی صفحات و تنظیمات" aria-keyshortcuts="Control+k" aria-autocomplete="list" aria-haspopup="listbox"
+      aria-label="جست‌وجوی صفحات، تنظیمات و اقامتگاه‌ها" aria-keyshortcuts="Control+k" aria-autocomplete="list" aria-haspopup="listbox"
       aria-expanded={open} aria-controls={open ? listId : undefined} aria-activedescendant={activeOptionId}
       placeholder="جست‌وجوی صفحات و تنظیمات..." value={query}
       onFocus={() => { if (!restoringFocus.current) setOpen(true); }}
@@ -111,7 +137,12 @@ export function DashboardGlobalSearch({ workspace, context, propertyName, accoun
           })}
         </div>)}
       </div>
-      {!items.length && <p className={styles.message} role="status">{query.trim() ? "نتیجه‌ای با دسترسی فعلی پیدا نشد." : "نام صفحه یا تنظیم موردنظر را جست‌وجو کنید."}</p>}
+      {lookupEnabled && (!currentLookup || currentLookup.status !== "ready" || !propertyItems.length) && <p className={styles.message} role="status" aria-label="وضعیت جست‌وجوی اقامتگاه‌ها">
+        {!currentLookup || currentLookup.status === "loading" ? "در حال جست‌وجوی اقامتگاه‌ها…"
+          : currentLookup.status === "error" ? "جست‌وجوی اقامتگاه‌ها انجام نشد؛ دوباره تلاش کنید."
+          : !propertyItems.length ? "اقامتگاهی با دسترسی فعلی پیدا نشد." : null}
+      </p>}
+      {!items.length && !lookupEnabled && <p className={styles.message} role="status">{query.trim() ? "نتیجه‌ای با دسترسی فعلی پیدا نشد." : "نام صفحه یا تنظیم موردنظر را جست‌وجو کنید."}</p>}
       {guidance.map(item => <div key={item.id} className={styles.guidance}>
         <p role="status">{item.message}</p>
         {item.href && <KoochButton size="sm" variant="ghost" onClick={() => {
