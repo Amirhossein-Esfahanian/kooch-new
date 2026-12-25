@@ -471,3 +471,19 @@ Potential future extensions:
 - OTA / channel manager
 - cloud/local synchronization
 - multi-branch expansion
+
+## 13. Dashboard search verification — 6F-19E4 (2026-12-25)
+
+Admin/Owner search combines local navigation/settings with bounded entity lookups. Admin property lookup uses `/api/admin/properties/lookup`; reservation lookup uses `/api/admin/reservations/lookup` or the authorized active Owner property's `/api/owner/properties/{propertyId}/reservations/lookup`. Owner property search stays local to authorized memberships. Network lookups require 3 characters, debounce for 300ms, return at most 5 results, abort superseded work and discard stale responses. Existing shared permission and destination resolvers remain authoritative for navigation; backend authorization remains authoritative for reads.
+
+Typing uses the independent read-only lookup path, not the reservation list/detail paths that can expire unpaid reservations. `ReservationService.LookupAsync` is an `AsNoTracking` projection without expiry, audit, notification or financial processing. Explicit result selection is ordinary navigation: Admin keeps its detail page; Owner uses `reservations?reservationId=...` and the existing authorized detail API/dialog, including its established expiration behavior. Guest/Public do not consume dashboard global search.
+
+### Verification evidence and remaining runtime gap
+
+- Reused successful earlier evidence without rerunning suites: E3B's 73 frontend search tests; E3C's 25 reservation-search and 21 Owner deep-link tests; E2A's 36 property-lookup and E3A's 24 reservation-lookup backend tests. These runs overlap and are not an aggregate test count. Frontend evidence is simulated DOM, not browser E2E; backend tests are not live HTTP/database observations.
+- Known unrelated baseline failures remain unchanged: four reservation-settings tests predating D2 and one Owner date-filter test with an ambiguous clear-button selector predating E3C.
+- Current runtime check: frontend listens on `127.0.0.1:3000`, unauthenticated `/admin` returns HTTP 200. This does not verify authentication, hydration or search interactions. Backend listens on loopback port 5081; its Development OpenAPI document returns HTTP 200 with 269 paths but **none of the three lookup endpoints above**. The running backend needs an authorized restart with current code before runtime entity-search verification. No restart was performed.
+- Browser inventory returned no connected browser or tab. Actual keyboard/focus, Persian input, exact-field navigation, same-page/history navigation, request timing/cancellation and cross-account/property isolation remain **BLOCKED / not browser-verified**. No authenticated operational data was queried, and no reservation list/detail requests or database mutations were made in E4.
+- Completion requires a connected browser and non-operational test accounts/data after the backend restart: verify all four result groups, AdminAssistant restrictions, two-property Owner isolation, exact/fallback deep-links, network debounce/abort/stale responses, explicit reservation navigation, and unaffected Guest/Public. Runtime absence of expiration/audit/notifications while typing requires authorized observability in that test environment; source and earlier test evidence must not be presented as live observation.
+
+E4 remains **pending real-browser/runtime completion**, not a fully passed end-to-end verification. No application code changed in this verification pass.
