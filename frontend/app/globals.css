@@ -239,14 +239,8 @@
   color: var(--theme-primary-text);
 }
 
-:root[data-dashboard-workspace="admin"] :is(button.bg-primary, .ds-button-primary):enabled:active,
-:root[data-dashboard-workspace="admin"] aside nav a[aria-current="page"],
-:root[data-dashboard-workspace="admin"] aside nav a[aria-current="page"]:active {
+:root[data-dashboard-workspace="admin"] :is(button.bg-primary, .ds-button-primary):enabled:active {
   background-color: var(--primary-active);
-}
-
-:root[data-dashboard-workspace="admin"] aside nav a[aria-current="page"]:hover:not(:active) {
-  background-color: var(--primary-hover);
 }
 
 :root.dark[data-theme="ocean"] {

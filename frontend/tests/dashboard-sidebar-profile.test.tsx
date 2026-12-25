@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import postcss from "postcss";
+import tailwindcss from "tailwindcss";
+import tailwindConfig from "../tailwind.config";
 
 const mocks = vi.hoisted(() => ({
   pathname: "/admin",
@@ -45,6 +49,7 @@ vi.mock("@/components/KoochUserProfileDialog", () => ({
 import { AdminLayout, OwnerLayout } from "@/components/dashboard/DashboardLayouts";
 import { KoochUserMenu } from "@/components/KoochUserMenu";
 import { dashboardThemeStorageKey } from "@/lib/dashboard-theme";
+import adminSidebarStyles from "@/components/dashboard/AdminSidebar.module.css";
 
 function renderPanel(panel: "admin" | "owner", pathname?: string) {
   mocks.pathname = pathname ?? (panel === "admin" ? "/admin" : "/owner/properties/11");
@@ -55,6 +60,85 @@ function renderPanel(panel: "admin" | "owner", pathname?: string) {
 beforeEach(() => { vi.clearAllMocks(); mocks.authLoading = false; mocks.role = "SuperAdmin"; mocks.permissions = []; mocks.userId = 7; sessionStorage.clear(); });
 
 describe("Admin sidebar grouping", () => {
+  it.each(["light", "dark"])("keeps compiled CSS neutral at active parent/child rows in %s", async theme => {
+    window.history.replaceState(null, "", "/admin/site-settings");
+    localStorage.setItem(dashboardThemeStorageKey, theme);
+    renderPanel("admin", "/admin/site-settings");
+    const nav = within(screen.getByRole("complementary")).getByRole("navigation");
+    const parent = within(nav).getByText("تنظیمات سامانه").closest("summary")!;
+    const child = within(nav).getByRole("link", { name: "تنظیمات سایت" });
+    const compiled = await postcss([tailwindcss({ ...tailwindConfig,
+      content: [{ raw: nav.outerHTML, extension: "html" }],
+    })]).process(readFileSync("app/globals.css", "utf8"), { from: "app/globals.css" });
+    const style = document.createElement("style");
+    style.textContent = compiled.css;
+    document.head.append(style);
+    try {
+      // Real generated utilities and the full global stylesheet, in source order.
+      // JSDOM retains var() values: this checks cascade, not browser appearance.
+      expect(document.documentElement.dataset.dashboardWorkspace).toBe("admin");
+      expect(getComputedStyle(parent).backgroundColor).toBe("var(--muted)");
+      expect(getComputedStyle(child).backgroundColor).toBe("var(--card)");
+      for (const row of [parent, child]) {
+        expect(getComputedStyle(row).color).toBe("var(--foreground)");
+        expect(getComputedStyle(row).fontSize).toBe("13px");
+        expect(getComputedStyle(row).borderRadius).toBe("0.375rem");
+      }
+    } finally {
+      style.remove();
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("uses down for expanded and left for collapsed RTL submenus without changing the shared chevron", () => {
+    renderPanel("admin");
+    const summary = screen.getByText("کاربران و تعاملات").closest("summary")!;
+    const chevron = summary.lastElementChild!;
+    expect(chevron.className).toContain("rotate-90");
+    expect(chevron.querySelector("svg")!.classList.contains("rotate-180")).toBe(false);
+    expect(chevron.getAttribute("aria-hidden")).toBe("true");
+    fireEvent.click(summary);
+    expect(chevron.className).toContain("rotate-0");
+    expect(summary.getAttribute("aria-expanded")).toBe("true");
+    expect(chevron.className).toContain("motion-reduce:transition-none");
+    fireEvent.click(summary);
+    expect(chevron.className).toContain("rotate-90");
+  });
+
+  it("scopes stable hover/focus scrollbars to Admin without disabling native scrolling", () => {
+    const css = postcss.parse(readFileSync("components/dashboard/AdminSidebar.module.css", "utf8"));
+    const declarations = (selector: string) => {
+      const values: Record<string, string> = {};
+      css.walkRules(rule => {
+        if (rule.selector === selector && rule.parent?.type !== "atrule")
+          rule.walkDecls(declaration => { values[declaration.prop] = declaration.value; });
+      });
+      return values;
+    };
+    expect(declarations(".navigation")).toEqual({ "scrollbar-gutter": "stable", "scrollbar-width": "thin", "scrollbar-color": "transparent transparent" });
+    expect(declarations(".navigation:hover,\n.navigation:focus-within")["scrollbar-color"])
+      .toBe("color-mix(in srgb, var(--muted-foreground) 45%, transparent) transparent");
+    expect(declarations(".navigation::-webkit-scrollbar").width).toBe("6px");
+    expect(declarations(".navigation::-webkit-scrollbar-button")).toEqual({ display: "none", width: "0", height: "0" });
+    const webkit = css.nodes.find(node => node.type === "atrule" && node.params === "selector(::-webkit-scrollbar)") as postcss.AtRule;
+    const webkitRule = webkit.nodes![0] as postcss.Rule;
+    expect(webkitRule.selector.split(",").map(selector => selector.trim()))
+      .toEqual([".navigation", ".navigation:hover", ".navigation:focus-within"]);
+    expect(webkitRule.nodes.map(node => node.type === "decl" ? [node.prop, node.value] : []))
+      .toEqual([["scrollbar-width", "auto"], ["scrollbar-color", "auto"]]);
+    const view = renderPanel("admin");
+    let nav = within(screen.getByRole("complementary")).getByRole("navigation");
+    expect(nav.classList.contains(adminSidebarStyles.navigation)).toBe(true);
+    expect(nav.className).toContain("overflow-y-auto");
+    const link = within(nav).getByRole("link", { name: "داشبورد" });
+    link.focus(); expect(document.activeElement).toBe(link);
+    view.unmount();
+    renderPanel("owner");
+    nav = within(screen.getByRole("complementary")).getByRole("navigation");
+    expect(nav.classList.contains(adminSidebarStyles.navigation)).toBe(false);
+    expect(nav.className).toContain("overflow-y-auto");
+  });
+
   const expectedLightAssets: Record<string, string> = {
     "/admin": "gauge-high", "/admin/tasks": "tasks",
     "/admin/properties": "hotel", "/admin/property-members": "building-user", "/admin/amenities": "concierge-bell",

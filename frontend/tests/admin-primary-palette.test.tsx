@@ -63,7 +63,8 @@ describe("Admin-only primary palette", () => {
       expect(Object.keys(declarations(rule)).some(prop => /success|warning|danger|destructive|disabled|utility/.test(prop))).toBe(false);
       expect(Object.keys(declarations(rule)).some(prop => /padding|margin|font|radius|border-width|height|width/.test(prop))).toBe(false);
     }
-    expect(scoped.some(rule => rule.selector.includes('a[aria-current="page"]') && declarations(rule)["background-color"] === "var(--primary-active)")).toBe(true);
+    expect(scoped.some(rule => rule.selector.includes(":enabled:active") && declarations(rule)["background-color"] === "var(--primary-active)")).toBe(true);
+    expect(scoped.some(rule => rule.selector.includes('a[aria-current="page"]') && /primary/.test(declarations(rule)["background-color"] ?? ""))).toBe(false);
     expect(scoped.some(rule => rule.selector.includes(".text-primary") && declarations(rule).color === "var(--theme-primary-text)")).toBe(true);
     expect(rules.some(rule => rule.selector.includes(":enabled:not") && declarations(rule)["background-color"] === "var(--admin-button-hover)")).toBe(true);
   });

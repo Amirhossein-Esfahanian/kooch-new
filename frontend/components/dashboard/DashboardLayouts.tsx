@@ -34,6 +34,7 @@ import {
 } from "@/lib/account-notifications";
 import { KoochIcon, type KoochIconName } from "../KoochIcon";
 import disclosureStyles from "@/components/KoochDisclosure.module.css";
+import adminSidebarStyles from "./AdminSidebar.module.css";
 import { KoochDropdownChevron } from "@/components/KoochFormControls";
 import { DashboardGlobalSearch, type DashboardGlobalSearchProps } from "./DashboardGlobalSearch";
 import type { PropertyResponse } from "@/lib/owner-api";
@@ -109,11 +110,14 @@ function AdminNavigationGroups({ items, pathname, collapsed, renderItem }: {
         return <details key={group.id} open={open} className={disclosureStyles.animated}>
           <summary aria-expanded={open} aria-controls={`${prefix}-${group.id}`}
             onClick={event => { event.preventDefault(); toggle(group.id, !open); }}
-            className={`flex cursor-pointer list-none items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] leading-5 text-foreground transition outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden ${active
+            className={`flex cursor-pointer list-none items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] leading-5 text-foreground transition outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden ${active
               ? "bg-muted font-medium"
               : "font-normal hover:bg-muted"}`}>
             <KoochIcon name={group.icon} style={adminNavigationIconStyle} />
-            <span className="flex-1">{group.label}</span><KoochDropdownChevron open={open} />
+            <span className="flex-1">{group.label}</span>
+            <span aria-hidden="true" className={`inline-flex transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-0" : "rotate-90"}`}>
+              <KoochDropdownChevron open={false} />
+            </span>
           </summary>
           <div id={`${prefix}-${group.id}`} className="grid gap-1 ps-3">{children.map(item => renderItem(item, true))}</div>
         </details>;
@@ -844,7 +848,7 @@ function DashboardSidebar({
           </select>
         )}
 
-        <nav className="mt-6 grid min-h-0 flex-1 content-start gap-1 overflow-y-auto">
+        <nav className={`mt-6 grid min-h-0 flex-1 content-start gap-1 overflow-y-auto${groupedAdminNavigation ? ` ${adminSidebarStyles.navigation}` : ""}`}>
           {(() => {
             const renderItem = (item: DashboardMenuItem, child = false) => {
             const hrefPath = item.href.split("#")[0];
@@ -857,12 +861,12 @@ function DashboardSidebar({
 
             return (
               <Link
-                className={`group flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 transition ${
+                className={`group flex items-center gap-2.5 px-2.5 py-1.5 transition ${
                   groupedAdminNavigation
-                    ? `text-[13px] leading-5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary ${active
+                    ? `rounded-md text-[13px] leading-5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary ${active
                       ? `${child ? "bg-card" : "bg-muted"} font-medium`
                       : "font-normal hover:bg-muted"}`
-                    : `text-sm font-bold ${active
+                    : `rounded-lg text-sm font-bold ${active
                     ? "bg-[var(--theme-primary)] text-white shadow-lg shadow-blue-600/20"
                     : darkMode
                       ? "text-slate-300 hover:bg-white/10 hover:text-white"
