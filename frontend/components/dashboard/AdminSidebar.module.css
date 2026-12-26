@@ -1,3 +1,34 @@
+.sidebar {
+  --admin-sidebar-surface: color-mix(in srgb, var(--border) 95%, var(--background));
+  --admin-sidebar-active: color-mix(in srgb, var(--admin-sidebar-surface) 93%, var(--foreground));
+  --admin-sidebar-parent-active: color-mix(in srgb, var(--admin-sidebar-surface) 94%, var(--foreground));
+  --admin-sidebar-hover: color-mix(in srgb, var(--admin-sidebar-surface) 96%, var(--foreground));
+  background-color: var(--admin-sidebar-surface);
+}
+
+.darkSidebar {
+  --admin-sidebar-surface: var(--card);
+}
+
+.row:hover {
+  background-color: var(--admin-sidebar-hover);
+}
+
+.row.active,
+.row.active:hover {
+  background-color: var(--admin-sidebar-active);
+}
+
+.row.activeParent,
+.row.activeParent:hover {
+  background-color: var(--admin-sidebar-parent-active);
+}
+
+.chevron > svg {
+  width: 12px;
+  height: 12px;
+}
+
 .navigation {
   scrollbar-gutter: stable;
   scrollbar-width: thin;

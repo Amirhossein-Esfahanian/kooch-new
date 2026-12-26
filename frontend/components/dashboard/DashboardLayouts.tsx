@@ -60,7 +60,7 @@ function isMenuItemActive(item: DashboardMenuItem, pathname: string) {
   return !item.href.includes("#") && (item.exact ? pathname === path : pathname === path || pathname.startsWith(`${path}/`));
 }
 
-const adminNavigationIconStyle = { "--kooch-icon-size": "18px" } as CSSProperties;
+const adminNavigationIconStyle = { "--kooch-icon-size": "20px" } as CSSProperties;
 
 function AdminNavigationGroups({ items, pathname, collapsed, renderItem }: {
   items: DashboardMenuItem[]; pathname: string; collapsed: boolean;
@@ -110,12 +110,10 @@ function AdminNavigationGroups({ items, pathname, collapsed, renderItem }: {
         return <details key={group.id} open={open} className={disclosureStyles.animated}>
           <summary aria-expanded={open} aria-controls={`${prefix}-${group.id}`}
             onClick={event => { event.preventDefault(); toggle(group.id, !open); }}
-            className={`flex cursor-pointer list-none items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] leading-5 text-foreground transition outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden ${active
-              ? "bg-muted font-medium"
-              : "font-normal hover:bg-muted"}`}>
+            className={`flex cursor-pointer list-none items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium leading-5 text-foreground transition outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden ${adminSidebarStyles.row} ${active ? adminSidebarStyles.activeParent : ""}`}>
             <KoochIcon name={group.icon} style={adminNavigationIconStyle} />
             <span className="flex-1">{group.label}</span>
-            <span aria-hidden="true" className={`inline-flex transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-0" : "rotate-90"}`}>
+            <span aria-hidden="true" className={`${adminSidebarStyles.chevron} inline-flex transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-0" : "rotate-90"}`}>
               <KoochDropdownChevron open={false} />
             </span>
           </summary>
@@ -780,7 +778,9 @@ function DashboardSidebar({
       className={`fixed inset-y-0 right-0 z-50 h-full shrink-0 border-l transition-all duration-300 motion-reduce:transition-none md:static md:z-auto md:block ${
         mobileOpen ? "visible translate-x-0" : "invisible translate-x-full md:visible md:translate-x-0"
       } ${collapsed ? "md:w-24" : "md:w-72"} w-72 ${
-        darkMode
+        groupedAdminNavigation
+          ? `${adminSidebarStyles.sidebar} ${darkMode ? `${adminSidebarStyles.darkSidebar} border-white/10` : "border-slate-200"}`
+          : darkMode
           ? "border-white/10 bg-[#111720]"
           : "border-slate-200 bg-slate-200/95"
       }`}
@@ -863,9 +863,7 @@ function DashboardSidebar({
               <Link
                 className={`group flex items-center gap-2.5 px-2.5 py-1.5 transition ${
                   groupedAdminNavigation
-                    ? `rounded-md text-[13px] leading-5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary ${active
-                      ? `${child ? "bg-card" : "bg-muted"} font-medium`
-                      : "font-normal hover:bg-muted"}`
+                    ? `rounded-md text-[13px] font-medium leading-5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary ${adminSidebarStyles.row} ${active ? adminSidebarStyles.active : ""}`
                     : `rounded-lg text-sm font-bold ${active
                     ? "bg-[var(--theme-primary)] text-white shadow-lg shadow-blue-600/20"
                     : darkMode

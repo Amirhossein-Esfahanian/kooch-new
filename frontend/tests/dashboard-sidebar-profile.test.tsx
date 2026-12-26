@@ -67,27 +67,87 @@ describe("Admin sidebar grouping", () => {
     const nav = within(screen.getByRole("complementary")).getByRole("navigation");
     const parent = within(nav).getByText("تنظیمات سامانه").closest("summary")!;
     const child = within(nav).getByRole("link", { name: "تنظیمات سایت" });
+    const sibling = within(nav).getByRole("link", { name: "تنظیمات رزرو" });
     const compiled = await postcss([tailwindcss({ ...tailwindConfig,
       content: [{ raw: nav.outerHTML, extension: "html" }],
     })]).process(readFileSync("app/globals.css", "utf8"), { from: "app/globals.css" });
     const style = document.createElement("style");
-    style.textContent = compiled.css;
+    const moduleCss = postcss.parse(readFileSync("components/dashboard/AdminSidebar.module.css", "utf8"));
+    moduleCss.walkRules(rule => {
+      rule.selector = rule.selector.replace(/\.([a-zA-Z][\w-]*)/g, (_, name: string) => `.${adminSidebarStyles[name]}`);
+    });
     document.head.append(style);
     try {
       // Real generated utilities and the full global stylesheet, in source order.
       // JSDOM retains var() values: this checks cascade, not browser appearance.
       expect(document.documentElement.dataset.dashboardWorkspace).toBe("admin");
-      expect(getComputedStyle(parent).backgroundColor).toBe("var(--muted)");
-      expect(getComputedStyle(child).backgroundColor).toBe("var(--card)");
-      for (const row of [parent, child]) {
-        expect(getComputedStyle(row).color).toBe("var(--foreground)");
-        expect(getComputedStyle(row).fontSize).toBe("13px");
-        expect(getComputedStyle(row).borderRadius).toBe("0.375rem");
+      for (const moduleFirst of [true, false]) {
+        style.textContent = moduleFirst ? `${moduleCss}\n${compiled.css}` : `${compiled.css}\n${moduleCss}`;
+        expect(getComputedStyle(parent).backgroundColor).toBe("var(--admin-sidebar-parent-active)");
+        expect(getComputedStyle(child).backgroundColor).toBe("var(--admin-sidebar-active)");
+        const sidebar = screen.getByRole("complementary");
+        expect(getComputedStyle(sidebar).backgroundColor).toBe("var(--admin-sidebar-surface)");
+        expect(getComputedStyle(sidebar).getPropertyValue("--admin-sidebar-surface").replace(/,\s*/g, ",")).toBe(theme === "light"
+          ? "color-mix(in srgb,var(--border) 95%,var(--background))" : "var(--card)");
+        for (const row of [parent, child, sibling]) {
+          expect(getComputedStyle(row).color).toBe("var(--foreground)");
+          expect(getComputedStyle(row).fontSize).toBe("13px");
+          expect(getComputedStyle(row).fontWeight).toBe("500");
+          expect(getComputedStyle(row).borderRadius).toBe("0.375rem");
+        }
+        const chevron = parent.lastElementChild!.querySelector("svg")!;
+        expect(getComputedStyle(chevron).width).toBe("12px");
+        expect(getComputedStyle(chevron).height).toBe("12px");
       }
     } finally {
       style.remove();
       window.history.replaceState(null, "", "/");
     }
+  });
+
+  it("derives darker Light and readable Dark active shades from the actual sidebar/theme tokens", () => {
+    const moduleCss = postcss.parse(readFileSync("components/dashboard/AdminSidebar.module.css", "utf8"));
+    const globals = postcss.parse(readFileSync("app/globals.css", "utf8"));
+    const values = (root: postcss.Root, selector: string) => {
+      const result: Record<string, string> = {};
+      root.walkRules(rule => {
+        if (rule.selector.startsWith(selector)) rule.walkDecls(declaration => { result[declaration.prop] = declaration.value; });
+      });
+      return result;
+    };
+    const surface = values(moduleCss, ".sidebar");
+    expect(surface["--admin-sidebar-surface"]).toBe("color-mix(in srgb, var(--border) 95%, var(--background))");
+    expect(surface["--admin-sidebar-active"]).toBe("color-mix(in srgb, var(--admin-sidebar-surface) 93%, var(--foreground))");
+    expect(surface["--admin-sidebar-parent-active"]).toBe("color-mix(in srgb, var(--admin-sidebar-surface) 94%, var(--foreground))");
+    expect(values(moduleCss, ".darkSidebar")["--admin-sidebar-surface"]).toBe("var(--card)");
+    const rgb = (hex: string) => hex.slice(1).match(/../g)!.map(value => parseInt(value, 16));
+    const mix = (base: number[], tint: number[], weight: number) => base.map((value, i) => value * weight + tint[i] * (1 - weight));
+    const average = (channels: number[]) => channels.reduce((sum, value) => sum + value, 0) / 3;
+    const luminance = (channels: number[]) => channels.map(value => {
+      const channel = value / 255;
+      return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+    }).reduce((sum, value, i) => sum + value * [.2126, .7152, .0722][i], 0);
+    const lightRule = globals.nodes.find(node => node.type === "rule" && node.selector === ":root") as postcss.Rule;
+    const light = values(postcss.root({ nodes: [lightRule.clone()] }), ":root");
+    const dark = values(globals, ".dark,");
+    for (const theme of [light, dark]) {
+      const base = theme === light ? mix(rgb(light["--border"]), rgb(light["--background"]), .95) : rgb(dark["--card"]);
+      const foreground = rgb(theme["--foreground"]);
+      for (const weight of [.93, .94]) {
+        const selected = mix(base, foreground, weight);
+        if (theme === light) {
+          const shade = 1 - average(selected) / average(base);
+          expect(shade).toBeGreaterThanOrEqual(.05);
+          expect(shade).toBeLessThanOrEqual(.07);
+          expect(selected.every((channel, i) => channel < base[i])).toBe(true);
+        } else expect(selected.every((channel, i) => channel > base[i])).toBe(true);
+        const contrasts = [luminance(foreground), luminance(selected)].sort((a, b) => b - a);
+        expect((contrasts[0] + .05) / (contrasts[1] + .05)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    moduleCss.walkDecls(declaration => {
+      expect(["color", "font-weight"].includes(declaration.prop)).toBe(false);
+    });
   });
 
   it("uses down for expanded and left for collapsed RTL submenus without changing the shared chevron", () => {
@@ -161,7 +221,7 @@ describe("Admin sidebar grouping", () => {
       expect(expected).toBeTruthy();
       expect(link.hasAttribute("data-kooch-icon-draw-trigger")).toBe(true);
       const icon = link.firstElementChild as HTMLElement;
-      expect(icon.style.getPropertyValue("--kooch-icon-size")).toBe("18px");
+      expect(icon.style.getPropertyValue("--kooch-icon-size")).toBe("20px");
       expect(icon.style.getPropertyValue("--draw-time")).toBe("640ms");
       expect(icon.getAttribute("aria-hidden")).toBe("true");
       expect(icon.className).not.toContain("mirrorInRtl");
@@ -177,7 +237,7 @@ describe("Admin sidebar grouping", () => {
     dashboard.focus();
     expect(document.activeElement).toBe(dashboard);
     expect(dashboard.getAttribute("aria-current")).toBe("page");
-    expect(dashboard.className).toContain("bg-muted");
+    expect(dashboard.classList.contains(adminSidebarStyles.active)).toBe(true);
     expect(dashboard.className).toContain("font-medium");
     expect(dashboard.className).not.toContain("text-white");
   });
@@ -238,10 +298,9 @@ describe("Admin sidebar grouping", () => {
     expect(Array.from(settings.querySelectorAll("a"), link => link.textContent)).toEqual(["مدیریت امکانات", "تنظیمات سایت", "تنظیمات رزرو", "تنظیمات"]);
     for (const details of [users, settings]) {
       const summary = details.querySelector("summary")!;
-      expect((summary.firstElementChild as HTMLElement).style.getPropertyValue("--kooch-icon-size")).toBe("18px");
+      expect((summary.firstElementChild as HTMLElement).style.getPropertyValue("--kooch-icon-size")).toBe("20px");
       expect(summary.querySelector("svg")).toBeTruthy();
-      expect(summary.className).toContain("py-1.5 text-[13px] leading-5");
-      expect(summary.className).toContain("font-normal");
+      expect(summary.className).toContain("py-1.5 text-[13px] font-medium leading-5");
       expect(details.querySelector("div[id]")!.className).toContain("ps-3");
     }
   });
@@ -253,13 +312,14 @@ describe("Admin sidebar grouping", () => {
     const parent = within(nav).getByText("تنظیمات سامانه").closest("summary")!;
     const child = within(nav).getByRole("link", { name: "تنظیمات سایت" });
     const sibling = within(nav).getByRole("link", { name: "تنظیمات رزرو" });
-    expect(parent.className).toContain("bg-muted font-medium");
-    expect(child.className).toContain("bg-card font-medium");
+    expect(parent.classList.contains(adminSidebarStyles.activeParent)).toBe(true);
+    expect(child.classList.contains(adminSidebarStyles.active)).toBe(true);
     expect(child.getAttribute("aria-current")).toBe("page");
     expect(parent.getAttribute("aria-current")).toBeNull();
-    expect(sibling.className).toContain("font-normal");
+    expect(sibling.className).toContain("font-medium");
     for (const control of [parent, child, sibling]) {
       expect(control.className).toContain("text-[13px]");
+      expect(control.className).toContain("font-medium");
       expect(control.className).toContain("focus-visible:ring-2");
       expect(control.className).not.toMatch(/text-white|shadow-blue|bg-\[var\(--theme-primary\)\]/);
     }
@@ -270,14 +330,14 @@ describe("Admin sidebar grouping", () => {
     expect(child.querySelector("mask")).toBeNull();
     expect(sibling.firstElementChild?.className).toContain("text-muted-foreground");
     expect(within(nav).getByRole("link", { name: "داشبورد" }).firstElementChild?.getAttribute("style"))
-      .toContain("--kooch-icon-size: 18px");
+      .toContain("--kooch-icon-size: 20px");
     fireEvent.click(parent);
     expect(parent.getAttribute("aria-expanded")).toBe("false");
-    expect(parent.className).toContain("bg-muted font-medium");
+    expect(parent.classList.contains(adminSidebarStyles.activeParent)).toBe(true);
     expect(child.getAttribute("aria-current")).toBe("page");
     fireEvent.click(within(nav).getByText("کاربران و تعاملات"));
     expect(parent.getAttribute("aria-expanded")).toBe("false");
-    expect(parent.className).toContain("bg-muted font-medium");
+    expect(parent.classList.contains(adminSidebarStyles.activeParent)).toBe(true);
     expect(within(nav).getByRole("heading", { name: "مدیریت سامانه" }).className).toContain("text-primary");
   });
 
@@ -322,10 +382,10 @@ describe("Admin sidebar grouping", () => {
     const view = renderPanel("admin", pathname);
     const summary = screen.getByText("کاربران و تعاملات").closest("summary")!;
     expect(summary.getAttribute("aria-expanded")).toBe("true");
-    expect(summary.className).toContain("bg-muted font-medium");
+    expect(summary.classList.contains(adminSidebarStyles.activeParent)).toBe(true);
     const active = summary.closest("details")!.querySelector('a[aria-current="page"]')!;
     expect(active.getAttribute("href")).toBe(pathname);
-    expect(active.className).toContain("bg-card font-medium");
+    expect(active.classList.contains(adminSidebarStyles.active)).toBe(true);
     expect(active.querySelector(".h-1.w-1")).toBeTruthy();
     fireEvent.click(summary);
     expect(JSON.parse(sessionStorage.getItem("kooch:admin-navigation:7")!)).toEqual({ users: false });
