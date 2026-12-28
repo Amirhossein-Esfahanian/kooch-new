@@ -10,10 +10,10 @@ namespace Kooch.Api.Tests;
 
 public sealed partial class ReservationWalletFundingTests
 {
-    private static ReservationService CancellationService(Database db) => new(db.Context,
+    private static ReservationService CancellationService(Database db, bool allowed = true) => new(db.Context,
         new StubReservationAvailabilityService(), new StubReservationPricingService(), new StubReservationNumberGenerator(),
         new RecordingNotificationService(), new RecordingReservationNotificationDispatcher(), new RecordingAuditLogService(),
-        new StubPermissionService(true), new StubPropertyAuthorizationService(true), new ReservationStatusWorkflow(),
+        new StubPermissionService(allowed), new StubPropertyAuthorizationService(allowed), new ReservationStatusWorkflow(),
         new Availability(), new TestHostEnvironment(), new CancellationFinancialResolutionService(db.Context,
             new SettlementService(db.Context, TimeProvider.System), TimeProvider.System));
 
@@ -31,6 +31,106 @@ public sealed partial class ReservationWalletFundingTests
                 action == "forfeit" ? s.FundedAmount : 0)).ToList()
         }
     };
+
+    [Theory]
+    [InlineData(150)]
+    [InlineData(300)]
+    public async Task CancellationV2ResolvesGuestRequestAndRestoresOriginalFunding(decimal wallet)
+    {
+        using var db = new Database();
+        await db.Credit(300, promotional: true);
+        await db.Checkout(wallet);
+        if (wallet < 300) await db.Callback();
+        var reservation = await db.Context.Reservations.SingleAsync(r => r.Id == 10);
+        var requests = new ReservationCancellationRequestService(db.Context, new StubPermissionService(true),
+            new RecordingNotificationService());
+        await requests.CreateAsync(1, Assert.IsType<string>(reservation.ReservationNumber),
+            new() { Reason = ReservationCancellationReason.GuestRequest, Message = "Guest cancellation request" });
+        var originalLot = await db.Context.WalletLots.AsNoTracking().SingleAsync();
+        var service = CancellationService(db);
+        var funding = await service.GetCancellationFinancialStateAsync(10);
+        var request = FundingRequest(funding);
+
+        await service.CancelAsync(10, request, (1, UserRole.SuperAdmin));
+        Assert.True((await service.CancelAsync(10, request, (1, UserRole.SuperAdmin))).CancellationOutcome!.IdempotentReplay);
+        var reviewed = await db.Context.ReservationCancellationRequests.SingleAsync();
+        Assert.Equal(ReservationCancellationRequestStatus.Resolved, reviewed.Status);
+        Assert.Equal(ReservationCancellationRequestSource.GuestOnline, reviewed.RequestSource);
+        Assert.Equal("Guest cancellation request", reviewed.GuestMessage);
+        Assert.Equal(1, reviewed.ResolvedByUserId);
+        Assert.NotNull(reviewed.ResolvedAtUtc);
+        Assert.Equal(ReservationStatus.Cancelled, reservation.Status);
+        Assert.Equal(ReservationStatus.Confirmed, (await db.Context.Reservations.FindAsync(11))!.Status);
+        var restored = await db.Context.WalletLots.AsNoTracking().SingleAsync();
+        Assert.Equal(originalLot.Id, restored.Id);
+        Assert.Equal(originalLot.SourceType, restored.SourceType);
+        Assert.Equal(originalLot.IsWithdrawable, restored.IsWithdrawable);
+        Assert.Equal(originalLot.ExpiresAtUtc, restored.ExpiresAtUtc);
+        var dispositions = await db.Context.CancellationSourceDispositions.ToListAsync();
+        Assert.Equal(wallet / 3, dispositions.Sum(d => d.WalletRestoreAmount));
+        Assert.Equal(100 - wallet / 3, dispositions.Sum(d => d.CashRefundAmount));
+        Assert.Single(await db.Context.CancellationFinancialResolutions.ToListAsync());
+        var restoration = Assert.Single(dispositions, d => d.WalletRestoreAmount > 0);
+        Assert.NotNull(restoration.RestoreWalletEntryId);
+        var restoredEntry = await db.Context.WalletEntries.SingleAsync(e => e.Id == restoration.RestoreWalletEntryId);
+        Assert.Equal(originalLot.Id, restoredEntry.WalletLotId);
+        Assert.Equal(wallet / 3, restoredEntry.Amount);
+    }
+
+    [Theory]
+    [InlineData(150)]
+    [InlineData(300)]
+    public async Task CancellationV2GuestRequestRejectionPreservesReservationAndFunding(decimal wallet)
+    {
+        using var db = new Database();
+        await db.Credit(300, promotional: true);
+        await db.Checkout(wallet);
+        if (wallet < 300) await db.Callback();
+        var requests = new ReservationCancellationRequestService(db.Context, new StubPermissionService(true),
+            new RecordingNotificationService());
+        await requests.CreateAsync(1, "R-100010", new() { Reason = ReservationCancellationReason.GuestRequest });
+        var entries = await db.Context.WalletEntries.CountAsync();
+        var snapshots = await db.Context.ReservationFinancialSnapshots.CountAsync();
+        var balance = await db.Wallet.GetBalanceAsync(1, "IRR");
+
+        await requests.RejectAsync(10, 1, UserRole.SuperAdmin, "Keep the reservation");
+        var request = await db.Context.ReservationCancellationRequests.SingleAsync();
+        Assert.Equal(ReservationCancellationRequestStatus.Rejected, request.Status);
+        Assert.Equal("Keep the reservation", request.ResolutionNote);
+        Assert.Equal(1, request.ResolvedByUserId);
+        Assert.NotNull(request.ResolvedAtUtc);
+        Assert.Equal(ReservationStatus.Confirmed, (await db.Context.Reservations.FindAsync(10))!.Status);
+        Assert.Equal(entries, await db.Context.WalletEntries.CountAsync());
+        Assert.Equal(snapshots, await db.Context.ReservationFinancialSnapshots.CountAsync());
+        Assert.Equal(balance.Balance, (await db.Wallet.GetBalanceAsync(1, "IRR")).Balance);
+        Assert.Empty(await db.Context.CancellationFinancialResolutions.ToListAsync());
+        Assert.Empty(await db.Context.CancellationSourceDispositions.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(false, UserRole.SuperAdmin)]
+    [InlineData(true, UserRole.Client)]
+    public async Task CancellationV2GuestRequestReviewRequiresExistingAuthority(bool allowed, UserRole actorRole)
+    {
+        using var db = new Database();
+        await db.Credit(300, promotional: true);
+        await db.Checkout(300);
+        var requests = new ReservationCancellationRequestService(db.Context, new StubPermissionService(true),
+            new RecordingNotificationService());
+        await requests.CreateAsync(1, "R-100010", new() { Reason = ReservationCancellationReason.GuestRequest });
+        var state = await CancellationService(db).GetCancellationFinancialStateAsync(10);
+        var deniedRequests = new ReservationCancellationRequestService(db.Context, new StubPermissionService(allowed),
+            new RecordingNotificationService());
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => deniedRequests.RejectAsync(10, 1, actorRole, null));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            CancellationService(db, allowed).CancelAsync(10, FundingRequest(state), (1, actorRole)));
+        Assert.Equal(ReservationCancellationRequestStatus.Pending,
+            (await db.Context.ReservationCancellationRequests.SingleAsync()).Status);
+        Assert.Equal(ReservationStatus.Confirmed, (await db.Context.Reservations.FindAsync(10))!.Status);
+        Assert.Empty(await db.Context.CancellationFinancialResolutions.ToListAsync());
+        Assert.Empty(await db.Context.CancellationSourceDispositions.ToListAsync());
+    }
 
     [Theory]
     [InlineData(0, false)]

@@ -339,6 +339,39 @@ describe("Admin cancellation and refund API integration", () => {
     expect((current as { status: string }).status).toBe("Confirmed");
   });
 
+  it("does not supply cancellation or request mutation handlers without ManageReservations", async () => {
+    mocks.permissions = ["ManagePayments"];
+    current = { ...initial, cancellationRequest: { status: "Pending", reason: "GuestRequest" } };
+    await openPage();
+    expect(screen.getByText("Cancellation request: Pending")).toBeTruthy();
+    expect(mocks.detail?.onCancel).toBeUndefined();
+    expect(mocks.detail?.onRejectCancellationRequest).toBeUndefined();
+    expect(mocks.detail?.onCreateCancellationRequest).toBeUndefined();
+    expect(mocks.apiRequest.mock.calls.some(([, init]) => init?.method === "PUT" || init?.method === "POST")).toBe(false);
+  });
+
+  it("requires ManagePayments for a paid request's approval but still allows request rejection", async () => {
+    mocks.permissions = ["ManageReservations"];
+    current = { ...initial, paidAmount: 1000, cancellationFinancial: undefined,
+      cancellationRequest: { status: "Pending", reason: "GuestRequest" } };
+    await openPage();
+    expect(mocks.detail?.onCancel).toBeUndefined();
+    expect(mocks.detail?.onRejectCancellationRequest).toBeTypeOf("function");
+    fireEvent.click(screen.getByRole("button", { name: "Reject guest request" }));
+    await screen.findByText("Cancellation request: Rejected");
+    expect((current as { status: string }).status).toBe("Confirmed");
+    expect(mocks.apiRequest.mock.calls.some(([path]) => path === "/admin/reservations/12/cancel")).toBe(false);
+  });
+
+  it("preserves unpaid cancellation without ManagePayments", async () => {
+    mocks.permissions = ["ManageReservations"];
+    current = { ...initial, paidAmount: 0, cancellationFinancial: undefined,
+      cancellationRequest: { status: "Pending", reason: "GuestRequest" } };
+    await openPage();
+    expect(mocks.detail?.onCancel).toBeTypeOf("function");
+    expect(mocks.detail?.onRejectCancellationRequest).toBeTypeOf("function");
+  });
+
   it("posts only reason/message, then refetches authoritative Pending detail without cancelling", async () => {
     await openPage();
     fireEvent.click(screen.getByRole("button", { name: "Create support request" }));

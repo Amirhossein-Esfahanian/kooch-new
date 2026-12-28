@@ -204,6 +204,10 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
   useEffect(() => { setReviewPage(1); setPendingReviewCount(null); }, [filters.propertyId]);
   const canManageReservations =
     platformRole === "SuperAdmin" || platformPermissions.includes("ManageReservations");
+  const cancellationNeedsPaymentsPermission = selectedReservationState?.cancellationFinancial?.paidCancellation === true ||
+    (selectedReservationState?.paidAmount ?? 0) > 0;
+  const canCancelSelectedReservation = canManageReservations &&
+    (!cancellationNeedsPaymentsPermission || canManagePayments);
   const propertyOptions = useMemo(
     () =>
       properties.map((property) => ({
@@ -1409,9 +1413,9 @@ export function AdminReservationsWorkspace({ reservationId }: { reservationId?: 
           manualPayments={manualPayments}
           manualPaymentsLoading={detailsLoading && canManagePayments}
           onApproveManualPayment={canManagePayments ? approveManualPayment : undefined}
-          onCancel={cancelReservation}
-          onCreateCancellationRequest={createCancellationRequest}
-          onRejectCancellationRequest={rejectCancellationRequest}
+          onCancel={canCancelSelectedReservation ? cancelReservation : undefined}
+          onCreateCancellationRequest={canManageReservations ? createCancellationRequest : undefined}
+          onRejectCancellationRequest={canManageReservations ? rejectCancellationRequest : undefined}
           onRefund={canManagePayments ? refundReservation : undefined}
           onCreateManualPayment={canManagePayments ? createManualPayment : undefined}
           onEdit={editReservation}

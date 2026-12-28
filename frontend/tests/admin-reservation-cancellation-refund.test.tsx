@@ -862,18 +862,22 @@ describe("Admin guest cancellation request in reservation details", () => {
     expect(screen.queryByRole("region", { name: "درخواست لغو مهمان" })).toBeNull();
   });
 
-  it("shows Pending context, reason, message, date, and both request actions", async () => {
-    renderDialog({ reservation: reservation({ cancellationRequest: pendingRequest }),
+  it.each(["dialog", "page"] as const)("shows Pending context and distinct review actions in %s presentation", async (presentation) => {
+    renderDialog({ presentation, reservation: reservation({ cancellationRequest: pendingRequest }),
       onCancel: vi.fn(), onRejectCancellationRequest: vi.fn() });
-    await screen.findByRole("dialog", { name: "جزئیات رزرو" });
-    const section = screen.getByRole("region", { name: "درخواست لغو مهمان" });
+    const section = await screen.findByRole("region", { name: "درخواست لغو مهمان" });
     expect(within(section).getByText("درخواست لغو در انتظار بررسی")).toBeTruthy();
     expect(within(section).getByText("درخواست مهمان")).toBeTruthy();
     expect(within(section).getByText("لطفاً رزرو را لغو کنید.")).toBeTruthy();
     expect(within(section).getByText("زمان درخواست")).toBeTruthy();
     expect(within(section).getByRole("button", { name: "رد درخواست" })).toBeTruthy();
     expect(within(section).getByRole("button", { name: "بررسی و انجام لغو" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "لغو رزرو" })).toBeNull();
+    if (presentation === "dialog") expect(screen.queryByRole("button", { name: "لغو رزرو" })).toBeNull();
+    else {
+      fireEvent.click(screen.getByText("اقدامات بیشتر", { selector: "summary" }));
+      expect(within(screen.getByRole("group", { name: "اقدامات بیشتر" })).getByRole("button", { name: "لغو رزرو" })).toBeTruthy();
+      expect(within(section).getByRole("button", { name: "بررسی و انجام لغو" })).toBeTruthy();
+    }
   });
 
   it("confirms rejection with an optional note and does not submit on cancel", async () => {
@@ -914,15 +918,61 @@ describe("Admin guest cancellation request in reservation details", () => {
     expect(await screen.findByRole("alertdialog", { name: "رد درخواست لغو" })).toBeTruthy();
   });
 
-  it("opens the existing financial cancellation form without preselecting a decision", async () => {
-    renderDialog({ reservation: reservation({ cancellationRequest: pendingRequest }), onCancel: vi.fn() });
-    await screen.findByRole("dialog", { name: "جزئیات رزرو" });
-    fireEvent.click(screen.getByRole("button", { name: "بررسی و انجام لغو" }));
+  it.each(["dialog", "page"] as const)("opens the existing cancellation review without a default decision in %s presentation", async (presentation) => {
+    renderDialog({ presentation, reservation: reservation({ cancellationRequest: pendingRequest }), onCancel: vi.fn() });
+    fireEvent.click(await screen.findByRole("button", { name: "بررسی و انجام لغو" }));
     await screen.findByRole("dialog", { name: "لغو رزرو R-123456" });
     expect(screen.getByLabelText(/دلیل لغو/)).toHaveProperty("value", "");
     expect(screen.getByLabelText(/توضیحات لغو/)).toHaveProperty("value", "");
     expect(screen.getByRole("region", { name: "تسویه مالی لغو رزرو" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "ویرایش مبالغ" })).toBeTruthy();
+  });
+
+  it("keeps pending request details readable without mutation handlers", () => {
+    renderDialog({ presentation: "page", reservation: reservation({ cancellationRequest: pendingRequest }) });
+    const section = screen.getByRole("region", { name: "درخواست لغو مهمان" });
+    expect(within(section).getByText("لطفاً رزرو را لغو کنید.")).toBeTruthy();
+    expect(within(section).queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: "لغو رزرو" })).toBeNull();
+  });
+
+  it("preserves support request creation when paid cancellation itself is not permitted", async () => {
+    renderDialog({ presentation: "page", onCreateCancellationRequest: vi.fn(),
+      reservation: reservation({ cancellationRequest: null }) });
+    fireEvent.click(screen.getByText("اقدامات بیشتر", { selector: "summary" }));
+    fireEvent.click(screen.getByRole("button", { name: "ثبت درخواست لغو از طرف مهمان" }));
+    expect(await screen.findByRole("dialog", { name: "ثبت درخواست لغو از طرف مهمان" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "لغو رزرو" })).toBeNull();
+  });
+
+  it("does not offer review when the server omits the cancellation transition", () => {
+    renderDialog({ presentation: "page", onCancel: vi.fn(),
+      reservation: reservation({ cancellationRequest: pendingRequest, allowedStatusTransitions: [] }) });
+    expect(screen.getByRole("region", { name: "درخواست لغو مهمان" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "بررسی و انجام لغو" })).toBeNull();
+  });
+
+  it("reviews a pending mixed-funded request through the existing V2 source allocation and final confirmation", async () => {
+    const onCancel = vi.fn().mockResolvedValue(undefined);
+    renderDialog({ presentation: "page", onCancel,
+      reservation: reservation({ cancellationRequest: pendingRequest, cancellationFinancial: { ...financial, funding } }) });
+    fireEvent.click(screen.getByRole("button", { name: "بررسی و انجام لغو" }));
+    await screen.findByRole("dialog", { name: "لغو رزرو R-123456" });
+    fillCancellation();
+    expect((screen.getByRole("button", { name: "تأیید و لغو رزرو" }) as HTMLButtonElement).disabled).toBe(true);
+    fillFundingSplit();
+    fireEvent.click(screen.getByRole("button", { name: "اعمال مبالغ" }));
+    fireEvent.click(screen.getByRole("button", { name: "تأیید و لغو رزرو" }));
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("dialog", { name: "تأیید نهایی لغو رزرو" })).getByRole("button", { name: "لغو قطعی رزرو" }));
+    await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
+    expect(onCancel.mock.calls[0][1]).toEqual(expect.objectContaining({ reason: "GuestRequest", explanation: "درخواست مهمان",
+      financialResolution: { mode: "ManualFundingV2", finalPropertyShare: 100, finalKoochShare: 100, forfeitedAmount: 100,
+        sourceDispositions: [
+          { sourceToken: "external-handle", cashRefundAmount: 300, walletRestoreAmount: 0, notReturnedAmount: 100 },
+          { sourceToken: "cash-handle", cashRefundAmount: 100, walletRestoreAmount: 100, notReturnedAmount: 100 },
+          { sourceToken: "promo-handle", cashRefundAmount: 0, walletRestoreAmount: 200, notReturnedAmount: 100 },
+        ] } }));
   });
 
   it.each(["Rejected", "Resolved"] as const)("keeps %s request details read-only", async (status) => {

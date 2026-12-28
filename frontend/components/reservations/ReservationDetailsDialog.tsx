@@ -1663,7 +1663,7 @@ export function ReservationDetailsDialog({
     !isReadOnly && Boolean(onCancel) && statusActions.includes("Cancelled");
   const pendingCancellationRequest =
     reservation?.cancellationRequest?.status === "Pending";
-  const canCreateCancellationRequest = canCancel && Boolean(onCreateCancellationRequest) &&
+  const canCreateCancellationRequest = !isReadOnly && statusActions.includes("Cancelled") && Boolean(onCreateCancellationRequest) &&
     (!reservation?.cancellationRequest || reservation.cancellationRequest.status === "Rejected");
   const canRefund = reservation?.status === "Cancelled" &&
     reservation.cancellationFinancial?.refundPending === true && Boolean(onRefund);
@@ -1971,7 +1971,7 @@ export function ReservationDetailsDialog({
                         رد درخواست
                       </KoochButton>
                     )}
-                    {presentation === "dialog" && canCancel && (
+                    {canCancel && (
                       <KoochButton ref={cancellationTriggerRef} onClick={() => setCancellationOpen(true)} variant="destructive">
                         بررسی و انجام لغو
                       </KoochButton>
