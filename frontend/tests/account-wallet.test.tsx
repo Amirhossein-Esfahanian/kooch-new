@@ -9,7 +9,7 @@ vi.mock("@/lib/owner-api", () => ({ apiRequest: api }));
 vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
 vi.mock("@/components/auth/AuthSessionProvider", () => ({
   resolveSessionDestination: () => "/",
-  useAuthSession: () => ({ authenticated: true, loading: false, workspaces: ["account"] }),
+  useAuthSession: () => ({ authenticated: true, loading: false, workspaces: ["account"], user: { userId: 1 } }),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import Page from "@/app/account/wallet/page";
@@ -193,13 +193,53 @@ describe("Guest account wallet", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "ثبت درخواست" }));
     await waitFor(() => expect(postCalls()).toHaveLength(1));
     expect(postCalls()[0][0]).toBe("/account/wallet/withdrawals");
-    expect(JSON.parse(postCalls()[0][1].body)).toEqual({ currency: "IRR", amount: 3000000 });
+    expect(JSON.parse(postCalls()[0][1].body)).toEqual({ currency: "IRR", amount: 3000000, idempotencyKey: expect.any(String) });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "درخواست برداشت" })).toBeNull());
     expect(await screen.findByText(/برای تکمیل فرایند و هماهنگی اطلاعات پرداخت/)).not.toBeNull();
     await waitFor(() => expect(api.mock.calls.filter(([path]) => path === "/account/wallet?currency=IRR")).toHaveLength(2));
     await waitFor(() => expect(api.mock.calls.filter(([path]) => path.startsWith("/account/wallet/withdrawals?"))).toHaveLength(2));
     expect(screen.getByText(/۴٬۰۰۰٬۰۰۰/)).not.toBeNull();
     expect(within(screen.getByText("قابل برداشت").parentElement as HTMLElement).getByText(/۲٬۰۰۰٬۰۰۰/)).not.toBeNull();
+  });
+
+  it("retries a timeout with the same key even after the reserved balance becomes zero", async () => {
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        if (postCalls().length === 1) {
+          currentBalance = { ...balance, withdrawableBalance: 0 };
+          throw new Error("پاسخ دریافت نشد");
+        }
+        return { ...request, status: "Paid" };
+      }
+      return base(path, init);
+    });
+    const dialog = await openDialog();
+    fireEvent.change(within(dialog).getByRole("spinbutton", { name: /مبلغ درخواستی/ }), { target: { value: "5000000" } });
+    const submit = within(dialog).getByRole("button", { name: "ثبت درخواست" }) as HTMLButtonElement;
+    fireEvent.click(submit);
+    await within(dialog).findByText("پاسخ دریافت نشد");
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    fireEvent.click(submit);
+    await waitFor(() => expect(postCalls()).toHaveLength(2));
+    expect(postCalls()[1][1].body).toBe(postCalls()[0][1].body);
+    expect(JSON.parse(postCalls()[0][1].body).idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "درخواست برداشت" })).toBeNull());
+  });
+
+  it("uses a fresh key for a new intentional withdrawal after success", async () => {
+    const dialog = await openDialog();
+    fireEvent.change(within(dialog).getByRole("spinbutton", { name: /مبلغ درخواستی/ }), { target: { value: "1000000" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "ثبت درخواست" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "درخواست برداشت" })).toBeNull());
+    const open = screen.getByRole("button", { name: "درخواست برداشت" }) as HTMLButtonElement;
+    await waitFor(() => expect(open.disabled).toBe(false));
+    fireEvent.click(open);
+    const next = await screen.findByRole("dialog", { name: "درخواست برداشت" });
+    fireEvent.change(within(next).getByRole("spinbutton", { name: /مبلغ درخواستی/ }), { target: { value: "1000000" } });
+    fireEvent.click(within(next).getByRole("button", { name: "ثبت درخواست" }));
+    await waitFor(() => expect(postCalls()).toHaveLength(2));
+    expect(JSON.parse(postCalls()[1][1].body).idempotencyKey).not.toBe(JSON.parse(postCalls()[0][1].body).idempotencyKey);
   });
 
   it("prevents duplicate submission while POST is in flight", async () => {

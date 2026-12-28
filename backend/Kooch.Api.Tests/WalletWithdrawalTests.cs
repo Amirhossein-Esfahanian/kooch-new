@@ -12,6 +12,8 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
+using Microsoft.Extensions.DependencyInjection;
 using System.Security.Claims;
 using Xunit;
 
@@ -20,6 +22,163 @@ namespace Kooch.Api.Tests;
 public sealed class WalletWithdrawalTests
 {
     private static readonly DateTime Now = new(2026, 10, 2, 12, 0, 0, DateTimeKind.Utc);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MvcValidatesIdempotencyKeyOnBothCreateContracts(bool admin)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddControllers();
+        using var provider = services.BuildServiceProvider();
+        var validator = provider.GetRequiredService<IObjectModelValidator>();
+        foreach (var key in new[] { null, "", "   ", new string('x', 201) })
+        {
+            object request = admin ? new AdminCreateWalletWithdrawalRequest(1, "IRR", 10, key!)
+                : new CreateWalletWithdrawalRequest("IRR", 10, key!);
+            var action = new ActionContext { HttpContext = new DefaultHttpContext { RequestServices = provider } };
+            validator.Validate(action, null, string.Empty, request);
+            Assert.False(action.ModelState.IsValid);
+            Assert.Contains(nameof(CreateWalletWithdrawalRequest.IdempotencyKey), action.ModelState.Keys);
+        }
+    }
+
+    [Fact]
+    public void IdempotencyMigrationPreservesLegacyRowsAndAddsOnlyNullableFactsAndGuards()
+    {
+        var operations = new AddWalletWithdrawalIdempotency().UpOperations;
+        Assert.All(operations, operation => Assert.True(operation is AddColumnOperation or CreateIndexOperation or AddCheckConstraintOperation));
+        var columns = operations.OfType<AddColumnOperation>().ToArray();
+        Assert.Equal(2, columns.Length);
+        Assert.All(columns, column => { Assert.True(column.IsNullable); Assert.Equal("WalletWithdrawalRequests", column.Table); });
+        var index = Assert.Single(operations.OfType<CreateIndexOperation>());
+        Assert.True(index.IsUnique);
+        Assert.Equal(new[] { "WalletAccountId", "CreatedByUserId", "IdempotencyKey" }, index.Columns);
+        Assert.Equal("[IdempotencyKey] IS NOT NULL AND [CreatedByUserId] IS NOT NULL", index.Filter);
+    }
+
+    [Fact]
+    public async Task AccountCreateUsesClaimedUserAsActorAndReplaysSameKey()
+    {
+        using var db = new Database();
+        await db.Credit(100);
+        var controller = new AccountWalletController(db.Service)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity([
+                        new Claim(ClaimTypes.NameIdentifier, "1"), new Claim(ClaimTypes.Role, UserRole.Client.ToString())
+                    ], "test"))
+                }
+            }
+        };
+        var payload = new CreateWalletWithdrawalRequest("IRR", 100, "claims-retry");
+        var first = Assert.IsType<WalletWithdrawalResponse>(Assert.IsType<ObjectResult>((await controller.CreateWithdrawal(payload, default)).Result).Value);
+        var replay = Assert.IsType<WalletWithdrawalResponse>(Assert.IsType<ObjectResult>((await controller.CreateWithdrawal(payload, default)).Result).Value);
+        Assert.Equal(first.Id, replay.Id);
+        Assert.Equal(1, (await db.Context.WalletWithdrawalRequests.SingleAsync()).CreatedByUserId);
+        Assert.Single(await db.Context.WalletWithdrawalAllocations.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(WalletWithdrawalStatus.Pending)]
+    [InlineData(WalletWithdrawalStatus.Approved)]
+    [InlineData(WalletWithdrawalStatus.Rejected)]
+    [InlineData(WalletWithdrawalStatus.Paid)]
+    public async Task IdempotentRetryReturnsPersistedRequestAndLatestStatusWithoutAllocatingAgain(WalletWithdrawalStatus status)
+    {
+        using var db = new Database();
+        await db.Credit(100);
+        var first = await db.Service.CreateWithdrawalAsync(1, " irr ", 100, "retry");
+        if (status == WalletWithdrawalStatus.Rejected)
+            await db.Service.RejectWithdrawalAsync(first.Id, 2);
+        else if (status is WalletWithdrawalStatus.Approved or WalletWithdrawalStatus.Paid)
+            await db.Service.ApproveWithdrawalAsync(first.Id, 2);
+        if (status == WalletWithdrawalStatus.Paid)
+            await db.Service.PayWithdrawalAsync(first.Id, 2, new()
+            {
+                PayoutMethod = SettlementPaymentMethod.BankTransfer, ReferenceNumber = "paid",
+                PaidAtUtc = new DateTimeOffset(Now)
+            });
+        var entryCount = await db.Context.WalletEntries.CountAsync();
+        // A fresh context demonstrates persisted replay, not an in-memory cache.
+        await using var fresh = db.NewContext();
+        var replay = await new WalletService(fresh, db.Clock).CreateWithdrawalAsync(1, "IRR", 100.00m, "retry");
+        Assert.Equal(first.Id, replay.Id);
+        Assert.Equal(first.RequestedAtUtc, replay.RequestedAtUtc);
+        Assert.Equal(status, replay.Status);
+        Assert.Single(await fresh.WalletWithdrawalRequests.ToListAsync());
+        Assert.Single(await fresh.WalletWithdrawalAllocations.ToListAsync());
+        Assert.Equal(entryCount, await fresh.WalletEntries.CountAsync());
+        var stored = await fresh.WalletWithdrawalRequests.SingleAsync();
+        Assert.Equal(1, stored.CreatedByUserId);
+        Assert.Equal(64, stored.RequestHash!.Length);
+    }
+
+    [Fact]
+    public async Task IdempotencyRejectsPayloadConflictButDistinctKeysAllowSeparateWithdrawals()
+    {
+        using var db = new Database();
+        await db.Credit(100);
+        var first = await db.Service.CreateWithdrawalAsync(1, "IRR", 20, "first");
+        var conflict = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            db.Service.CreateWithdrawalAsync(1, "IRR", 21, "first"));
+        Assert.Contains("کلید", conflict.Message);
+        var second = await db.Service.CreateWithdrawalAsync(1, "IRR", 20, "second");
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Equal(60, (await db.Balance()).WithdrawableBalance);
+        Assert.Equal(2, await db.Context.WalletWithdrawalAllocations.CountAsync());
+    }
+
+    [Fact]
+    public async Task IdempotencyIsIsolatedByAuthenticatedActorAndWallet()
+    {
+        using var db = new Database();
+        await db.Credit(100);
+        await db.Credit(100, userId: 2);
+        await db.Service.CreateCreditAsync(new(1, "USD", 100, WalletSourceType.CashReceived));
+        var self = await db.Service.CreateWithdrawalAsync(1, "IRR", 10, "shared");
+        var admin = await db.Service.CreateAdminWithdrawalAsync(1, 2, "IRR", 20, "shared");
+        var otherUser = await db.Service.CreateWithdrawalAsync(2, "IRR", 30, "shared");
+        var otherWallet = await db.Service.CreateWithdrawalAsync(1, "USD", 40, "shared");
+        Assert.Equal(4, new[] { self.Id, admin.Id, otherUser.Id, otherWallet.Id }.Distinct().Count());
+        Assert.Equal(admin.Id, (await db.Service.CreateAdminWithdrawalAsync(1, 2, "IRR", 20, "shared")).Id);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            db.Service.CreateAdminWithdrawalAsync(1, 2, "IRR", 10, "shared"));
+        Assert.Equal(70, (await db.Balance()).WithdrawableBalance);
+    }
+
+    [Fact]
+    public async Task FailedCreationDoesNotConsumeKeyAndCallerRollbackAllowsRetry()
+    {
+        using var db = new Database();
+        await db.Credit(100);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => db.Service.CreateWithdrawalAsync(1, "IRR", 101, "failed"));
+        await using (var transaction = await db.Context.Database.BeginTransactionAsync())
+        {
+            await db.Service.CreateWithdrawalAsync(1, "IRR", 50, "failed");
+            await transaction.RollbackAsync();
+        }
+        await using var fresh = db.NewContext();
+        Assert.Empty(await fresh.WalletWithdrawalRequests.ToListAsync());
+        await new WalletService(fresh, db.Clock).CreateWithdrawalAsync(1, "IRR", 50, "failed");
+        Assert.Single(await fresh.WalletWithdrawalRequests.ToListAsync());
+        Assert.Single(await fresh.WalletWithdrawalAllocations.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task MissingIdempotencyKeyCannotCreateWithdrawal(string key)
+    {
+        using var db = new Database();
+        await db.Credit(100);
+        await Assert.ThrowsAsync<ArgumentException>(() => db.Service.CreateWithdrawalAsync(1, "IRR", 10, key));
+        Assert.Empty(await db.Context.WalletWithdrawalRequests.ToListAsync());
+    }
 
     [Fact]
     public void AdminCreationAndLookupKeepManagePaymentsAuthorization()
@@ -56,7 +215,7 @@ public sealed class WalletWithdrawalTests
         await db.Credit(100, userId: 1);
         await db.Credit(40, promotional: true, userId: 1);
         var entriesBefore = await db.Context.WalletEntries.CountAsync();
-        var created = await db.Service.CreateAdminWithdrawalAsync(1, 2, "IRR", 70);
+        var created = await db.Service.CreateAdminWithdrawalAsync(1, 2, "IRR", 70, Guid.NewGuid().ToString());
         var request = await db.Context.WalletWithdrawalRequests.SingleAsync();
         Assert.Equal(WalletWithdrawalStatus.Pending, created.Status);
         Assert.Equal(2, request.CreatedByUserId);
@@ -64,9 +223,9 @@ public sealed class WalletWithdrawalTests
         Assert.Equal(entriesBefore, await db.Context.WalletEntries.CountAsync());
         Assert.Equal(30, (await db.Service.GetBalanceAsync(1, "IRR")).WithdrawableBalance);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            db.Service.CreateAdminWithdrawalAsync(1, 2, "IRR", 31));
+            db.Service.CreateAdminWithdrawalAsync(1, 2, "IRR", 31, Guid.NewGuid().ToString()));
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            db.Service.CreateAdminWithdrawalAsync(1, 2, "IRR", 0));
+            db.Service.CreateAdminWithdrawalAsync(1, 2, "IRR", 0, Guid.NewGuid().ToString()));
         Assert.Single(await db.Context.WalletWithdrawalRequests.ToListAsync());
     }
 
@@ -88,7 +247,7 @@ public sealed class WalletWithdrawalTests
                 }
             }
         };
-        var response = await controller.Create(new AdminCreateWalletWithdrawalRequest(1, "IRR", 25), default);
+        var response = await controller.Create(new AdminCreateWalletWithdrawalRequest(1, "IRR", 25, "admin-create"), default);
         var created = Assert.IsType<ObjectResult>(response.Result);
         Assert.Equal(StatusCodes.Status201Created, created.StatusCode);
         var withdrawal = Assert.IsType<AdminWalletWithdrawalResponse>(created.Value);
@@ -111,7 +270,7 @@ public sealed class WalletWithdrawalTests
         var balance = Assert.Single(await db.Service.GetAdminUserBalancesAsync(user.Id));
         Assert.Equal("IRR", balance.Currency);
         Assert.Equal(100, balance.WithdrawableBalance);
-        await db.Service.CreateAdminWithdrawalAsync(user.Id, 2, "IRR", 30);
+        await db.Service.CreateAdminWithdrawalAsync(user.Id, 2, "IRR", 30, Guid.NewGuid().ToString());
         Assert.Equal(70, Assert.Single(await db.Service.GetAdminUserBalancesAsync(user.Id)).WithdrawableBalance);
         Assert.Empty(await db.Service.SearchWithdrawalUsersAsync("missing"));
     }
@@ -235,7 +394,7 @@ public sealed class WalletWithdrawalTests
         using var db = new Database();
         await db.Credit(100, userId: 2);
         await Assert.ThrowsAsync<InvalidOperationException>(() => db.Withdraw(1));
-        var other = await db.Service.CreateWithdrawalAsync(2, "IRR", 30);
+        var other = await db.Service.CreateWithdrawalAsync(2, "IRR", 30, Guid.NewGuid().ToString());
         Assert.Empty((await db.Service.ListWithdrawalsAsync(1)).Items);
         var listed = Assert.Single((await db.Service.ListWithdrawalsAsync(2)).Items);
         Assert.Equal(other.Id, listed.Id);
@@ -291,7 +450,7 @@ public sealed class WalletWithdrawalTests
             gate.Wait();
             try
             {
-                if (withdrawal) await service.CreateWithdrawalAsync(1, "IRR", 70);
+                if (withdrawal) await service.CreateWithdrawalAsync(1, "IRR", 70, Guid.NewGuid().ToString());
                 else await service.CreateHoldAsync(1, "IRR", 70, Now.AddMinutes(10));
                 return true;
             }
@@ -315,7 +474,7 @@ public sealed class WalletWithdrawalTests
         {
             await using var context = db.NewContext();
             gate.Wait();
-            try { await new WalletService(context, db.Clock).CreateWithdrawalAsync(1, "IRR", 70); return true; }
+            try { await new WalletService(context, db.Clock).CreateWithdrawalAsync(1, "IRR", 70, Guid.NewGuid().ToString()); return true; }
             catch (Exception error) when (error is InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { return false; }
         });
         var first = Attempt(); var second = Attempt(); gate.Set();
@@ -382,7 +541,7 @@ public sealed class WalletWithdrawalTests
                 promotional ? WalletSourceType.PromotionalCredit : WalletSourceType.CashReceived, expiry));
         public Task<int> Hold(decimal amount) => Service.CreateHoldAsync(1, "IRR", amount, Now.AddMinutes(10));
         public Task<Kooch.Api.Dtos.Wallet.WalletWithdrawalResponse> Withdraw(decimal amount) =>
-            Service.CreateWithdrawalAsync(1, "IRR", amount);
+            Service.CreateWithdrawalAsync(1, "IRR", amount, Guid.NewGuid().ToString());
         public Task<Kooch.Api.Dtos.Wallet.WalletBalanceResponse> Balance() => Service.GetBalanceAsync(1, "IRR");
         public void Dispose() { Context.Dispose(); File.Delete(path); }
     }
@@ -392,6 +551,9 @@ public sealed class WalletWithdrawalTests
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
+            foreach (var property in builder.Model.GetEntityTypes().SelectMany(type => type.GetProperties())
+                         .Where(property => property.GetColumnType() == "nvarchar(max)"))
+                property.SetColumnType("TEXT");
             builder.Entity<WalletAccount>().Property(a => a.RowVersion).ValueGeneratedNever();
         }
     }

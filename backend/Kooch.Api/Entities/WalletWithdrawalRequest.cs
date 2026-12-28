@@ -12,6 +12,8 @@ public enum WalletWithdrawalStatus
 public sealed class WalletWithdrawalRequest : BaseEntity
 {
     public int WalletAccountId { get; set; }
+    public string? IdempotencyKey { get; set; }
+    public string? RequestHash { get; set; }
     public decimal Amount { get; set; }
     public WalletWithdrawalStatus Status { get; set; }
     public DateTime RequestedAtUtc { get; set; }

@@ -23,12 +23,55 @@ public sealed class SqlServerWalletFactAttribute : FactAttribute
 public sealed class WalletSqlServerConcurrencyTests(SqlServerWalletDatabase database) : IClassFixture<SqlServerWalletDatabase>
 {
     [SqlServerWalletFact]
+    public async Task ConcurrentDuplicateWithdrawalsReturnOnePersistedRequest()
+    {
+        var userId = await database.CreateFundedUserAsync(100);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<WalletWithdrawalResponse> Start()
+        {
+            await gate.Task;
+            return await database.WithServiceAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 80, "duplicate"));
+        }
+        var first = Task.Run(Start);
+        var second = Task.Run(Start);
+        gate.SetResult();
+        var results = await Task.WhenAll(first, second);
+        Assert.Equal(results[0].Id, results[1].Id);
+        await using var context = database.NewContext();
+        Assert.Single(await context.WalletWithdrawalRequests.Where(r => r.WalletAccount.UserId == userId).ToListAsync());
+        Assert.Equal(80, await ActiveWithdrawalAmount(context, userId));
+        Assert.Equal(20, (await database.WithServiceAsync(service => service.GetBalanceAsync(userId, "IRR"))).WithdrawableBalance);
+        await database.AssertLotInvariantAsync(userId);
+    }
+
+    [SqlServerWalletFact]
+    public async Task ConcurrentConflictingPayloadCannotReuseWithdrawalKey()
+    {
+        var userId = await database.CreateFundedUserAsync(200);
+        async Task<bool> Attempt(decimal amount)
+        {
+            try
+            {
+                await database.WithServiceAsync(service => service.CreateWithdrawalAsync(userId, "IRR", amount, "conflict"));
+                return true;
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("کلید")) { return false; }
+        }
+        var results = await Race(() => Attempt(60), () => Attempt(80));
+        Assert.Single(results, success => success);
+        await using var context = database.NewContext();
+        var request = Assert.Single(await context.WalletWithdrawalRequests.Where(r => r.WalletAccount.UserId == userId).ToListAsync());
+        Assert.Equal(request.Amount, await ActiveWithdrawalAmount(context, userId));
+        await database.AssertLotInvariantAsync(userId);
+    }
+
+    [SqlServerWalletFact]
     public async Task TwoWithdrawalsCannotReserveTheSameFunds()
     {
         var userId = await database.CreateFundedUserAsync(100);
         var outcomes = await Race(
-            () => database.AttemptAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 80)),
-            () => database.AttemptAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 80)));
+            () => database.AttemptAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 80, Guid.NewGuid().ToString())),
+            () => database.AttemptAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 80, Guid.NewGuid().ToString())));
 
         Assert.Single(outcomes, outcome => outcome);
         await using var context = database.NewContext();
@@ -47,7 +90,7 @@ public sealed class WalletSqlServerConcurrencyTests(SqlServerWalletDatabase data
     {
         var userId = await database.CreateFundedUserAsync(100);
         var outcomes = await Race(
-            () => database.AttemptAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 80)),
+            () => database.AttemptAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 80, Guid.NewGuid().ToString())),
             () => database.AttemptAsync(service => service.CreateHoldAsync(userId, "IRR", 80, DateTime.UtcNow.AddHours(1))));
 
         Assert.Single(outcomes, outcome => outcome);
@@ -76,7 +119,7 @@ public sealed class WalletSqlServerConcurrencyTests(SqlServerWalletDatabase data
     public async Task ConcurrentApproveAndRejectHaveOneWinner()
     {
         var userId = await database.CreateFundedUserAsync(100);
-        var request = await database.WithServiceAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 60));
+        var request = await database.WithServiceAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 60, Guid.NewGuid().ToString()));
         var requestId = request.Id;
         var outcomes = await Race(
             () => database.AttemptAsync(service => service.ApproveWithdrawalAsync(requestId, database.AdminUserId)),
@@ -102,7 +145,7 @@ public sealed class WalletSqlServerConcurrencyTests(SqlServerWalletDatabase data
         var userId = await database.CreateFundedUserAsync(30);
         await database.WithServiceAsync(service => service.CreateCreditAsync(
             new(userId, "IRR", 70, WalletSourceType.CashReceived)));
-        var request = await database.WithServiceAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 80));
+        var request = await database.WithServiceAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 80, Guid.NewGuid().ToString()));
         await database.WithServiceAsync(service => service.ApproveWithdrawalAsync(request.Id, database.AdminUserId));
         var outcomes = await Race(
             () => database.AttemptAsync(service => service.PayWithdrawalAsync(request.Id, database.AdminUserId, Payment("FIRST"))),
@@ -135,7 +178,7 @@ public sealed class WalletSqlServerConcurrencyTests(SqlServerWalletDatabase data
     public async Task PaidFailureBeforeCallerCommitRollsBackPayoutAndDebits()
     {
         var userId = await database.CreateFundedUserAsync(100);
-        var request = await database.WithServiceAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 40));
+        var request = await database.WithServiceAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 40, Guid.NewGuid().ToString()));
         await database.WithServiceAsync(service => service.ApproveWithdrawalAsync(request.Id, database.AdminUserId));
 
         await using (var context = database.NewContext())
@@ -165,7 +208,7 @@ public sealed class WalletSqlServerConcurrencyTests(SqlServerWalletDatabase data
     public async Task PaidCannotRaceWithRejectedAfterApproval()
     {
         var userId = await database.CreateFundedUserAsync(100);
-        var request = await database.WithServiceAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 40));
+        var request = await database.WithServiceAsync(service => service.CreateWithdrawalAsync(userId, "IRR", 40, Guid.NewGuid().ToString()));
         await database.WithServiceAsync(service => service.ApproveWithdrawalAsync(request.Id, database.AdminUserId));
         var outcomes = await Race(
             () => database.AttemptAsync(service => service.PayWithdrawalAsync(request.Id, database.AdminUserId, Payment("PAID"))),

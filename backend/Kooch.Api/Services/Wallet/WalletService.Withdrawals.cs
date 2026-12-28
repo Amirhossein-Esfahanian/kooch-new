@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Kooch.Api.Dtos.Reservations;
 using Kooch.Api.Dtos.Wallet;
 using Kooch.Api.Entities;
@@ -8,15 +11,15 @@ namespace Kooch.Api.Services.Wallet;
 public sealed partial class WalletService
 {
     public Task<WalletWithdrawalResponse> CreateWithdrawalAsync(int userId, string currency, decimal amount,
-        CancellationToken cancellationToken = default)
-        => CreateWithdrawalCoreAsync(userId, currency, amount, null, cancellationToken);
+        string idempotencyKey, CancellationToken cancellationToken = default)
+        => CreateWithdrawalCoreAsync(userId, currency, amount, userId, idempotencyKey, cancellationToken);
 
     public async Task<AdminWalletWithdrawalResponse> CreateAdminWithdrawalAsync(int userId, int actorUserId,
-        string currency, decimal amount, CancellationToken cancellationToken = default)
+        string currency, decimal amount, string idempotencyKey, CancellationToken cancellationToken = default)
     {
         if (actorUserId <= 0 || !await context.Users.AnyAsync(user => user.Id == actorUserId, cancellationToken))
             throw new KeyNotFoundException("Withdrawal creator was not found.");
-        var created = await CreateWithdrawalCoreAsync(userId, currency, amount, actorUserId, cancellationToken);
+        var created = await CreateWithdrawalCoreAsync(userId, currency, amount, actorUserId, idempotencyKey, cancellationToken);
         return await GetAdminWithdrawalAsync(created.Id, cancellationToken);
     }
 
@@ -78,12 +81,29 @@ public sealed partial class WalletService
     }
 
     private Task<WalletWithdrawalResponse> CreateWithdrawalCoreAsync(int userId, string currency, decimal amount,
-        int? actorUserId, CancellationToken cancellationToken)
+        int actorUserId, string idempotencyKey, CancellationToken cancellationToken)
     {
+        idempotencyKey = idempotencyKey?.Trim() ?? string.Empty;
+        if (idempotencyKey.Length is < 1 or > 200)
+            throw new ArgumentException("کلید درخواست برداشت باید بین ۱ تا ۲۰۰ کاراکتر باشد.");
         if (amount <= 0 || amount > 9999999999999999.99m || amount != decimal.Round(amount, 2))
             throw new ArgumentException("Wallet withdrawal must have a positive decimal(18,2) amount.");
         return WithWalletReservationTransactionAsync(userId, currency, async (account, now) =>
         {
+            var requestHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+                FormattableString.Invariant($"withdrawal:v1|{actorUserId}|{userId}|{account.Id}|{account.Currency}|{amount.ToString("0.00", CultureInfo.InvariantCulture)}"))));
+            // Read persisted facts under the wallet lock, before checking spendable funds.
+            // A successful retry must also work after review, payout, or lot expiry.
+            var prior = await context.WalletWithdrawalRequests.AsNoTracking().SingleOrDefaultAsync(request =>
+                request.WalletAccountId == account.Id && request.CreatedByUserId == actorUserId &&
+                request.IdempotencyKey == idempotencyKey, cancellationToken);
+            if (prior is not null)
+            {
+                if (prior.RequestHash != requestHash)
+                    throw new InvalidOperationException("این کلید برداشت قبلاً برای درخواست دیگری استفاده شده است.");
+                return new WalletWithdrawalResponse(prior.Id, account.Currency, prior.Amount,
+                    prior.Status, prior.RequestedAtUtc);
+            }
             var lots = await AvailableLots(userId, account.Currency, now).ToListAsync(cancellationToken);
             var ordered = lots.Where(lot => lot.IsWithdrawable && lot.Available > 0)
                 .OrderBy(lot => lot.ExpiresAtUtc ?? DateTime.MaxValue)
@@ -95,7 +115,7 @@ public sealed partial class WalletService
             {
                 WalletAccountId = account.Id, Amount = amount,
                 Status = WalletWithdrawalStatus.Pending, RequestedAtUtc = now,
-                CreatedByUserId = actorUserId
+                CreatedByUserId = actorUserId, IdempotencyKey = idempotencyKey, RequestHash = requestHash
             };
             var remaining = amount;
             foreach (var lot in ordered)

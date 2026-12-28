@@ -16,6 +16,8 @@ import { KoochTable, KoochTableBody, KoochTableCell, KoochTableEmpty, KoochTable
 import { formatDateTime, formatNumber } from "@/lib/account-reservations";
 import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
 import { apiRequest } from "@/lib/owner-api";
+import { createUuid } from "@/lib/uuid";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 
 type WithdrawalStatus = "Pending" | "Approved" | "Paid" | "Rejected" | "Cancelled";
 type PayoutMethod = "BankTransfer" | "CardToCard" | "Other";
@@ -50,6 +52,7 @@ const localDateTimeValue = (date: Date) =>
 const errorText = (error: unknown) => error instanceof Error ? error.message : "عملیات انجام نشد؛ دوباره تلاش کنید.";
 
 function WithdrawalManagement() {
+  const session = useAuthSession();
   const currencyLabel = useSiteCurrencyLabel();
   const searchParams = useSearchParams();
   const linkedUserId = searchParams.get("userId");
@@ -88,6 +91,7 @@ function WithdrawalManagement() {
   const [createError, setCreateError] = useState("");
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
+  const withdrawalAttemptRef = useRef<{ actorUserId: number | undefined; userId: number; currency: string; amount: number; idempotencyKey: string } | null>(null);
   const balanceRequestRef = useRef(0);
   const preselectionRequestRef = useRef(0);
   const [preselectionLoading, setPreselectionLoading] = useState(false);
@@ -116,8 +120,10 @@ function WithdrawalManagement() {
     setSelectedUser(user);
     setUsers([]);
     setBalances([]);
-    setCurrency("");
-    setAmount("");
+    if (!preserveError) {
+      setCurrency("");
+      setAmount("");
+    }
     setBalanceError("");
     if (!preserveError) setCreateError("");
     setBalanceLoading(true);
@@ -125,7 +131,7 @@ function WithdrawalManagement() {
       const result = await apiRequest<WalletBalance[]>(`/admin/wallet/withdrawals/users/${user.id}/balances`);
       if (requestId !== balanceRequestRef.current) return;
       setBalances(result);
-      setCurrency(result[0]?.currency ?? "");
+      if (!preserveError) setCurrency(result[0]?.currency ?? "");
     } catch (error) {
       if (requestId === balanceRequestRef.current) setBalanceError(errorText(error));
     } finally {
@@ -163,8 +169,11 @@ function WithdrawalManagement() {
     if (creatingRef.current || !selectedUser || balanceLoading || balanceError) return;
     const available = balances.find(balance => balance.currency === currency)?.withdrawableBalance ?? 0;
     const parsedAmount = Number(amount);
+    const prior = withdrawalAttemptRef.current;
+    const isRetry = prior?.actorUserId === session.user?.userId && prior?.userId === selectedUser.id &&
+      prior?.currency === currency && prior?.amount === parsedAmount;
     if (!/^\d+(?:\.\d{1,2})?$/.test(amount.trim()) || !Number.isFinite(parsedAmount) ||
-        parsedAmount <= 0 || parsedAmount > available || parsedAmount > 9999999999999999.99) {
+        parsedAmount <= 0 || (!isRetry && parsedAmount > available) || parsedAmount > 9999999999999999.99) {
       setCreateError("مبلغ باید مثبت، حداکثر با دو رقم اعشار و حداکثر برابر موجودی قابل برداشت باشد.");
       return;
     }
@@ -172,10 +181,14 @@ function WithdrawalManagement() {
     setCreating(true);
     setCreateError("");
     try {
+      const attempt = isRetry && prior ? prior : { actorUserId: session.user?.userId, userId: selectedUser.id,
+        currency, amount: parsedAmount, idempotencyKey: createUuid() };
+      withdrawalAttemptRef.current = attempt;
       const created = await apiRequest<Withdrawal>("/admin/wallet/withdrawals", {
         method: "POST",
-        body: JSON.stringify({ userId: selectedUser.id, currency, amount: parsedAmount }),
+        body: JSON.stringify({ userId: selectedUser.id, currency, amount: parsedAmount, idempotencyKey: attempt.idempotencyKey }),
       });
+      withdrawalAttemptRef.current = null;
       toast.success("درخواست برداشت در وضعیت انتظار بررسی ثبت شد.");
       setCreateOpen(false);
       setPage(1);
@@ -304,7 +317,7 @@ function WithdrawalManagement() {
         </KoochField>
         <div className="flex items-center gap-3">
           <span className="text-sm text-muted-foreground">{formatNumber(list?.totalCount ?? 0)} درخواست</span>
-          <KoochButton onClick={() => { preselectionRequestRef.current += 1; setPreselectionLoading(false); setUserQuery(""); setSelectedUser(null); setBalances([]); setCurrency(""); setAmount(""); setCreateError(""); setCreateOpen(true); }}>ثبت درخواست برای کاربر</KoochButton>
+          <KoochButton onClick={() => { withdrawalAttemptRef.current = null; preselectionRequestRef.current += 1; setPreselectionLoading(false); setUserQuery(""); setSelectedUser(null); setBalances([]); setCurrency(""); setAmount(""); setCreateError(""); setCreateOpen(true); }}>ثبت درخواست برای کاربر</KoochButton>
         </div>
       </div>
       {listError && <p role="alert" className="text-sm text-destructive">{listError} <KoochButton size="sm" variant="outline" onClick={() => setRefresh(value => value + 1)}>تلاش دوباره</KoochButton></p>}

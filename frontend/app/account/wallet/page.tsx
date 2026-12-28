@@ -18,6 +18,7 @@ import { AccountSkeleton } from "@/components/account/AccountSkeleton";
 import { formatDateTime, formatNumber } from "@/lib/account-reservations";
 import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
 import { apiRequest } from "@/lib/owner-api";
+import { createUuid } from "@/lib/uuid";
 import styles from "./page.module.css";
 
 type Balance = { currency: string; balance: number; withdrawableBalance: number; nonWithdrawableBalance: number };
@@ -78,12 +79,16 @@ export default function AccountWalletPage() {
   const [submitError, setSubmitError] = useState("");
   const [supportVisible, setSupportVisible] = useState(false);
   const submittingRef = useRef(false);
+  const withdrawalAttemptRef = useRef<{ userId: number | undefined; currency: string; amount: number; idempotencyKey: string } | null>(null);
 
   const requestSchema = useMemo(() => z.object({
     amount: z.number({ error: "مبلغ درخواست را وارد کنید." })
       .positive("مبلغ باید بیشتر از صفر باشد.")
-      .max(balance?.withdrawableBalance ?? 0, "مبلغ از موجودی قابل برداشت بیشتر است."),
-  }), [balance?.withdrawableBalance]);
+      .refine(amount => amount <= (balance?.withdrawableBalance ?? 0) ||
+        (withdrawalAttemptRef.current?.userId === session.user?.userId &&
+         withdrawalAttemptRef.current?.currency === balance?.currency &&
+         withdrawalAttemptRef.current?.amount === amount), "مبلغ از موجودی قابل برداشت بیشتر است."),
+  }), [balance?.withdrawableBalance, balance?.currency, session.user?.userId]);
   const form = useForm<RequestForm>({
     resolver: zodResolver(requestSchema),
     defaultValues: { amount: undefined },
@@ -181,6 +186,7 @@ export default function AccountWalletPage() {
   };
 
   const openRequest = () => {
+    withdrawalAttemptRef.current = null;
     form.reset({ amount: undefined });
     setSubmitError("");
     setDialogOpen(true);
@@ -191,10 +197,15 @@ export default function AccountWalletPage() {
     submittingRef.current = true;
     setSubmitError("");
     try {
+      const prior = withdrawalAttemptRef.current;
+      const attempt = prior?.userId === session.user?.userId && prior?.currency === balance.currency && prior?.amount === amount
+        ? prior : { userId: session.user?.userId, currency: balance.currency, amount, idempotencyKey: createUuid() };
+      withdrawalAttemptRef.current = attempt;
       await apiRequest<Withdrawal>("/account/wallet/withdrawals", {
         method: "POST",
-        body: JSON.stringify({ currency: balance.currency, amount }),
+        body: JSON.stringify({ currency: balance.currency, amount, idempotencyKey: attempt.idempotencyKey }),
       });
+      withdrawalAttemptRef.current = null;
       setDialogOpen(false);
       setSupportVisible(true);
       toast.success("درخواست برداشت شما ثبت شد.");

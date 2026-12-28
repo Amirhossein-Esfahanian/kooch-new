@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { api, navigation } = vi.hoisted(() => ({ api: vi.fn(), navigation: { query: "" } }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(navigation.query) }));
 vi.mock("@/lib/owner-api", () => ({ apiRequest: api }));
+vi.mock("@/components/auth/AuthSessionProvider", () => ({ useAuthSession: () => ({ user: { userId: 2 } }) }));
 vi.mock("@/components/dashboard/DashboardLayouts", () => ({
   AdminLayout: ({ children, requiredPlatformPermission }: { children: ReactNode; requiredPlatformPermission: string }) =>
     <div data-permission={requiredPlatformPermission}>{children}</div>,
@@ -56,6 +57,63 @@ async function openDetails() {
 }
 
 describe("Admin wallet withdrawals", () => {
+  it("preserves amount and idempotency key on timeout retry after funds have been reserved", async () => {
+    navigation.query = "userId=7";
+    const base = api.getMockImplementation()!;
+    let remaining = 100;
+    const posts = () => api.mock.calls.filter(([, init]) => init?.method === "POST");
+    api.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/admin/wallet/withdrawals/users/7/balances")
+        return [{ currency: "IRR", withdrawableBalance: remaining }];
+      if (init?.method === "POST" && posts().length === 1) {
+        remaining = 0;
+        throw new Error("پاسخ دریافت نشد");
+      }
+      return base(path, init);
+    });
+    render(<Page />);
+    const dialog = await screen.findByRole("dialog", { name: "ثبت درخواست برداشت برای کاربر" });
+    const amount = await within(dialog).findByRole("spinbutton", { name: /مبلغ درخواستی/ }) as HTMLInputElement;
+    fireEvent.change(amount, { target: { value: "100" } });
+    const submit = within(dialog).getByRole("button", { name: "ثبت درخواست" }) as HTMLButtonElement;
+    fireEvent.click(submit);
+    await within(dialog).findByText("پاسخ دریافت نشد");
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    expect(amount.value).toBe("100");
+    fireEvent.click(submit);
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1][1].body).toBe(posts()[0][1].body);
+    expect(JSON.parse(posts()[0][1].body).idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await screen.findByRole("dialog", { name: "جزئیات درخواست برداشت" })).not.toBeNull();
+  });
+
+  it("blocks concurrent create clicks and uses a fresh key for a changed intentional request", async () => {
+    navigation.query = "userId=7";
+    const base = api.getMockImplementation()!;
+    let reject!: (error: Error) => void;
+    const pending = new Promise((_, fail) => { reject = fail; });
+    const posts = () => api.mock.calls.filter(([, init]) => init?.method === "POST");
+    api.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === "POST" && posts().length === 1) return pending;
+      return base(path, init);
+    });
+    render(<Page />);
+    const dialog = await screen.findByRole("dialog", { name: "ثبت درخواست برداشت برای کاربر" });
+    const amount = await within(dialog).findByRole("spinbutton", { name: /مبلغ درخواستی/ });
+    fireEvent.change(amount, { target: { value: "70" } });
+    const submit = within(dialog).getByRole("button", { name: "ثبت درخواست" }) as HTMLButtonElement;
+    fireEvent.click(submit);
+    fireEvent.submit(dialog.querySelector("form")!);
+    expect(posts()).toHaveLength(1);
+    reject(new Error("پاسخ دریافت نشد"));
+    await within(dialog).findByText("پاسخ دریافت نشد");
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    fireEvent.change(amount, { target: { value: "60" } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(JSON.parse(posts()[1][1].body).idempotencyKey).not.toBe(JSON.parse(posts()[0][1].body).idempotencyKey);
+  });
+
   it("preserves local initialization and precise time across date edits without bypassing final review", async () => {
     current = { ...pending, status: "Approved" };
     const dialog = await openDetails();
@@ -94,9 +152,10 @@ describe("Admin wallet withdrawals", () => {
     expect(api).toHaveBeenCalledWith("/admin/wallet/withdrawals/users/7/balances");
     fireEvent.change(within(dialog).getByRole("spinbutton", { name: /مبلغ درخواستی/ }), { target: { value: "70" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "ثبت درخواست" }));
-    await waitFor(() => expect(api).toHaveBeenCalledWith("/admin/wallet/withdrawals", {
-      method: "POST", body: JSON.stringify({ userId: 7, currency: "IRR", amount: 70 }),
-    }));
+    await waitFor(() => expect(api.mock.calls.some(([path, init]) => path === "/admin/wallet/withdrawals" && init?.method === "POST")).toBe(true));
+    expect(JSON.parse(api.mock.calls.find(([, init]) => init?.method === "POST")![1].body)).toEqual({
+      userId: 7, currency: "IRR", amount: 70, idempotencyKey: expect.any(String),
+    });
   });
 
   it("ignores malformed deep-link IDs instead of selecting a User", async () => {
@@ -117,9 +176,10 @@ describe("Admin wallet withdrawals", () => {
     expect(within(dialog).queryByText(/۱۵۰/)).toBeNull();
     fireEvent.change(within(dialog).getByRole("spinbutton", { name: /مبلغ درخواستی/ }), { target: { value: "70" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "ثبت درخواست" }));
-    await waitFor(() => expect(api).toHaveBeenCalledWith("/admin/wallet/withdrawals", {
-      method: "POST", body: JSON.stringify({ userId: 7, currency: "IRR", amount: 70 }),
-    }));
+    await waitFor(() => expect(api.mock.calls.some(([path, init]) => path === "/admin/wallet/withdrawals" && init?.method === "POST")).toBe(true));
+    expect(JSON.parse(api.mock.calls.find(([, init]) => init?.method === "POST")![1].body)).toEqual({
+      userId: 7, currency: "IRR", amount: 70, idempotencyKey: expect.any(String),
+    });
     expect(await screen.findByRole("dialog", { name: "جزئیات درخواست برداشت" })).not.toBeNull();
   });
 

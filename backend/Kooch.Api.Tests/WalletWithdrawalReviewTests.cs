@@ -246,7 +246,7 @@ public sealed class WalletWithdrawalReviewTests
             Service.CreateCreditAsync(new(userId, "IRR", amount, WalletSourceType.CashReceived, expiry));
         public Task<int> Hold(decimal amount) => Service.CreateHoldAsync(1, "IRR", amount, Clock.UtcNow.AddMinutes(10));
         public Task<Kooch.Api.Dtos.Wallet.WalletWithdrawalResponse> Withdraw(decimal amount) =>
-            Service.CreateWithdrawalAsync(1, "IRR", amount);
+            Service.CreateWithdrawalAsync(1, "IRR", amount, Guid.NewGuid().ToString());
         public Task<Kooch.Api.Dtos.Wallet.WalletBalanceResponse> Balance() => Service.GetBalanceAsync(1, "IRR");
         public void Dispose() { Context.Dispose(); File.Delete(path); }
     }
@@ -256,6 +256,9 @@ public sealed class WalletWithdrawalReviewTests
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
+            foreach (var property in builder.Model.GetEntityTypes().SelectMany(type => type.GetProperties())
+                         .Where(property => property.GetColumnType() == "nvarchar(max)"))
+                property.SetColumnType("TEXT");
             builder.Entity<WalletAccount>().Property(account => account.RowVersion).ValueGeneratedNever();
         }
     }

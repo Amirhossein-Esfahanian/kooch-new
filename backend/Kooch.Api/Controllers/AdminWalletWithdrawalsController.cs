@@ -42,7 +42,7 @@ public sealed class AdminWalletWithdrawalsController(WalletService walletService
         AdminCreateWalletWithdrawalRequest request, CancellationToken cancellationToken)
     {
         var created = await walletService.CreateAdminWithdrawalAsync(
-            request.UserId, GetCurrentUser().UserId, request.Currency, request.Amount, cancellationToken);
+            request.UserId, GetCurrentUser().UserId, request.Currency, request.Amount, request.IdempotencyKey, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, created);
     }
 

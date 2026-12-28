@@ -3,9 +3,11 @@ using Kooch.Api.Entities;
 
 namespace Kooch.Api.Dtos.Wallet;
 
-public sealed record CreateWalletWithdrawalRequest(string Currency, decimal Amount);
+public sealed record CreateWalletWithdrawalRequest(string Currency, decimal Amount,
+    [Required, StringLength(200, MinimumLength = 1)] string IdempotencyKey);
 
-public sealed record AdminCreateWalletWithdrawalRequest(int UserId, string Currency, decimal Amount);
+public sealed record AdminCreateWalletWithdrawalRequest(int UserId, string Currency, decimal Amount,
+    [Required, StringLength(200, MinimumLength = 1)] string IdempotencyKey);
 
 public sealed record WalletWithdrawalUserOption(int Id, string Name, string? Email, string? PhoneNumber);
 

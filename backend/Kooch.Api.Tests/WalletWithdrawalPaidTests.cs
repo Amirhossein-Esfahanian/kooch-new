@@ -272,7 +272,7 @@ public sealed class WalletWithdrawalPaidTests
             .AddInterceptors(SqliteTestFunctions.LenInterceptor).Options);
         public Task<int> Credit(decimal amount, DateTime? expiry = null) =>
             Service.CreateCreditAsync(new(1, "IRR", amount, WalletSourceType.CashReceived, expiry));
-        public Task<WalletWithdrawalResponse> Withdraw(decimal amount) => Service.CreateWithdrawalAsync(1, "IRR", amount);
+        public Task<WalletWithdrawalResponse> Withdraw(decimal amount) => Service.CreateWithdrawalAsync(1, "IRR", amount, Guid.NewGuid().ToString());
         public Task<AdminWalletWithdrawalResponse> Approve(int id) => Service.ApproveWithdrawalAsync(id, 3);
         public Task<AdminWalletWithdrawalResponse> Pay(int id) => Service.PayWithdrawalAsync(id, 3, Payment());
         public Task<WalletBalanceResponse> Balance() => Service.GetBalanceAsync(1, "IRR");
@@ -284,6 +284,9 @@ public sealed class WalletWithdrawalPaidTests
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
+            foreach (var property in builder.Model.GetEntityTypes().SelectMany(type => type.GetProperties())
+                         .Where(property => property.GetColumnType() == "nvarchar(max)"))
+                property.SetColumnType("TEXT");
             builder.Entity<WalletAccount>().Property(account => account.RowVersion).ValueGeneratedNever();
         }
     }

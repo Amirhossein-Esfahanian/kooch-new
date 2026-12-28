@@ -25,7 +25,7 @@ public sealed class AccountWalletController(WalletService walletService) : Authe
         CreateWalletWithdrawalRequest request, CancellationToken cancellationToken)
     {
         var created = await walletService.CreateWithdrawalAsync(
-            GetCurrentUser().UserId, request.Currency, request.Amount, cancellationToken);
+            GetCurrentUser().UserId, request.Currency, request.Amount, request.IdempotencyKey, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, created);
     }
 

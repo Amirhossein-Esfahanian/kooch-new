@@ -6815,6 +6815,10 @@ namespace Kooch.Api.Migrations
                     b.Property<int?>("DeletedByUserId")
                         .HasColumnType("int");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
@@ -6834,6 +6838,10 @@ namespace Kooch.Api.Migrations
                     b.Property<string>("PayoutReferenceNumber")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("RequestHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<DateTime>("RequestedAtUtc")
                         .HasColumnType("datetime2");
@@ -6855,11 +6863,17 @@ namespace Kooch.Api.Migrations
 
                     b.HasIndex("PaidByUserId");
 
+                    b.HasIndex("WalletAccountId", "CreatedByUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("[IdempotencyKey] IS NOT NULL AND [CreatedByUserId] IS NOT NULL");
+
                     b.HasIndex("WalletAccountId", "Status", "RequestedAtUtc");
 
                     b.ToTable("WalletWithdrawalRequests", null, t =>
                         {
                             t.HasCheckConstraint("CK_WalletWithdrawalRequests_Amount", "[Amount] > 0");
+
+                            t.HasCheckConstraint("CK_WalletWithdrawalRequests_Idempotency", "([IdempotencyKey] IS NULL AND [RequestHash] IS NULL) OR ([IdempotencyKey] IS NOT NULL AND [RequestHash] IS NOT NULL AND [CreatedByUserId] IS NOT NULL AND [CreatedByUserId] > 0)");
 
                             t.HasCheckConstraint("CK_WalletWithdrawalRequests_NotDeleted", "[IsDeleted] = 0 AND [DeletedAtUtc] IS NULL");
 

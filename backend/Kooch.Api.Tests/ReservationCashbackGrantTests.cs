@@ -154,7 +154,7 @@ public sealed class ReservationCashbackGrantTests
         await database.Service.GrantAsync(1, GrantTime);
         database.Context.ChangeTracker.Clear();
         var wallet = new WalletService(database.Context, TimeProvider.System);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => wallet.CreateWithdrawalAsync(1, "IRR", 1m));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => wallet.CreateWithdrawalAsync(1, "IRR", 1m, Guid.NewGuid().ToString()));
         Assert.Empty(await database.Context.WalletWithdrawalRequests.ToListAsync());
     }
 

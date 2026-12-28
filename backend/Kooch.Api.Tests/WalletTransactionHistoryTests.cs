@@ -149,7 +149,7 @@ public sealed class WalletTransactionHistoryTests
         using var db = new Database();
         await db.Credit(30m);
         await db.Credit(70m);
-        var request = await db.Service.CreateWithdrawalAsync(1, "IRR", 80m);
+        var request = await db.Service.CreateWithdrawalAsync(1, "IRR", 80m, Guid.NewGuid().ToString());
         Assert.Equal(2, (await db.Service.ListTransactionsAsync(1)).TotalCount);
         await db.Service.ApproveWithdrawalAsync(request.Id, 3);
         Assert.Equal(2, (await db.Service.ListTransactionsAsync(1)).TotalCount);
@@ -224,6 +224,9 @@ public sealed class WalletTransactionHistoryTests
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
+            foreach (var property in builder.Model.GetEntityTypes().SelectMany(type => type.GetProperties())
+                         .Where(property => property.GetColumnType() == "nvarchar(max)"))
+                property.SetColumnType("TEXT");
             builder.Entity<WalletAccount>().Property(account => account.RowVersion).ValueGeneratedNever();
         }
     }

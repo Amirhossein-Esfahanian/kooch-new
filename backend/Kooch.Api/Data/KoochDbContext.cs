@@ -793,6 +793,11 @@ public class KoochDbContext(DbContextOptions<KoochDbContext> options) : DbContex
             }
             if (entry.State != EntityState.Added) continue;
             var request = entry.Entity;
+            if ((request.IdempotencyKey is null) != (request.RequestHash is null) ||
+                (request.IdempotencyKey is not null &&
+                 (string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200 ||
+                  request.RequestHash!.Length != 64 || request.CreatedByUserId is null or <= 0)))
+                throw new InvalidOperationException("Withdrawal idempotency requires a key, hash and authenticated creator.");
             if (!ValidWalletAmount(request.Amount) || request.Status != WalletWithdrawalStatus.Pending ||
                 request.RequestedAtUtc == default || request.RequestedAtUtc.Kind != DateTimeKind.Utc ||
                 request.PaidAtUtc.HasValue || request.PaidByUserId.HasValue || request.PayoutMethod.HasValue ||
@@ -812,6 +817,10 @@ public class KoochDbContext(DbContextOptions<KoochDbContext> options) : DbContex
             entity.Property(request => request.Status).IsConcurrencyToken();
             entity.Property(request => request.PayoutReferenceNumber).HasMaxLength(200);
             entity.Property(request => request.PayoutNote).HasMaxLength(2000);
+            entity.Property(request => request.IdempotencyKey).HasMaxLength(200);
+            entity.Property(request => request.RequestHash).HasMaxLength(64);
+            entity.HasIndex(request => new { request.WalletAccountId, request.CreatedByUserId, request.IdempotencyKey })
+                .IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL AND [CreatedByUserId] IS NOT NULL");
             entity.HasAlternateKey(request => new { request.Id, request.WalletAccountId });
             entity.HasIndex(request => new { request.WalletAccountId, request.Status, request.RequestedAtUtc });
             entity.HasOne(request => request.WalletAccount).WithMany()
@@ -821,6 +830,8 @@ public class KoochDbContext(DbContextOptions<KoochDbContext> options) : DbContex
             entity.ToTable("WalletWithdrawalRequests", table =>
             {
                 table.HasCheckConstraint("CK_WalletWithdrawalRequests_Amount", "[Amount] > 0");
+                table.HasCheckConstraint("CK_WalletWithdrawalRequests_Idempotency",
+                    "([IdempotencyKey] IS NULL AND [RequestHash] IS NULL) OR ([IdempotencyKey] IS NOT NULL AND [RequestHash] IS NOT NULL AND [CreatedByUserId] IS NOT NULL AND [CreatedByUserId] > 0)");
                 table.HasCheckConstraint("CK_WalletWithdrawalRequests_Status", "[Status] IN (0, 1, 2, 3, 4)");
                 table.HasCheckConstraint("CK_WalletWithdrawalRequests_PayoutFacts",
                     "([Status] = 2 AND [PaidAtUtc] IS NOT NULL AND [PaidByUserId] IS NOT NULL AND [PayoutMethod] IN (0, 1, 2) AND [PayoutReferenceNumber] IS NOT NULL) OR ([Status] <> 2 AND [PaidAtUtc] IS NULL AND [PaidByUserId] IS NULL AND [PayoutMethod] IS NULL AND [PayoutReferenceNumber] IS NULL AND [PayoutNote] IS NULL)");
