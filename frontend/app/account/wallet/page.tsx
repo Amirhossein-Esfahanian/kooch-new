@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -54,10 +54,30 @@ function WalletSkeleton({ kind }: { kind: "balance" | "transactions" | "withdraw
 }
 
 export default function AccountWalletPage() {
-  const currencyLabel = useSiteCurrencyLabel();
   const router = useRouter();
   const session = useAuthSession();
   const hasAccountWorkspace = session.workspaces.includes("account");
+
+  useEffect(() => {
+    if (session.loading) return;
+    if (!session.authenticated) {
+      router.replace(`/login?returnTo=${encodeURIComponent("/account/wallet")}`);
+    } else if (!hasAccountWorkspace) {
+      router.replace(resolveSessionDestination(session));
+    }
+  }, [hasAccountWorkspace, router, session]);
+
+  const userId = session.authenticated && hasAccountWorkspace ? session.user?.userId : null;
+  if (!userId) {
+    return <div role="status" className="grid min-h-[50vh] place-items-center px-5 text-sm font-semibold text-muted-foreground">در حال آماده‌سازی کیف پول...</div>;
+  }
+  // Match other account pages: identity changes discard all data, drafts and request refs.
+  // A refresh of the same identity only pauses the existing scope, preserving retry keys.
+  return <AccountWalletContent key={userId} userId={userId} ready={!session.loading} />;
+}
+
+function AccountWalletContent({ userId, ready }: { userId: number; ready: boolean }) {
+  const currencyLabel = useSiteCurrencyLabel();
   const [balance, setBalance] = useState<Balance | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(true);
   const [balanceError, setBalanceError] = useState("");
@@ -79,62 +99,70 @@ export default function AccountWalletPage() {
   const [submitError, setSubmitError] = useState("");
   const [supportVisible, setSupportVisible] = useState(false);
   const submittingRef = useRef(false);
-  const withdrawalAttemptRef = useRef<{ userId: number | undefined; currency: string; amount: number; idempotencyKey: string } | null>(null);
+  const withdrawalAttemptRef = useRef<{ userId: number; currency: string; amount: number; idempotencyKey: string } | null>(null);
+  const scopeActiveRef = useRef(false);
+  const balanceRequestEpoch = useRef(0);
+
+  useLayoutEffect(() => {
+    scopeActiveRef.current = ready;
+    return () => {
+      scopeActiveRef.current = false;
+      balanceRequestEpoch.current += 1;
+      transactionRequestEpoch.current += 1;
+      loadingMoreRef.current = null;
+    };
+  }, [ready]);
 
   const requestSchema = useMemo(() => z.object({
     amount: z.number({ error: "مبلغ درخواست را وارد کنید." })
       .positive("مبلغ باید بیشتر از صفر باشد.")
       .refine(amount => amount <= (balance?.withdrawableBalance ?? 0) ||
-        (withdrawalAttemptRef.current?.userId === session.user?.userId &&
+        (withdrawalAttemptRef.current?.userId === userId &&
          withdrawalAttemptRef.current?.currency === balance?.currency &&
          withdrawalAttemptRef.current?.amount === amount), "مبلغ از موجودی قابل برداشت بیشتر است."),
-  }), [balance?.withdrawableBalance, balance?.currency, session.user?.userId]);
+  }), [balance?.withdrawableBalance, balance?.currency, userId]);
   const form = useForm<RequestForm>({
     resolver: zodResolver(requestSchema),
     defaultValues: { amount: undefined },
   });
 
-  useEffect(() => {
-    if (session.loading) return;
-    if (!session.authenticated) {
-      router.replace(`/login?returnTo=${encodeURIComponent("/account/wallet")}`);
-    } else if (!hasAccountWorkspace) {
-      router.replace(resolveSessionDestination(session));
-    }
-  }, [hasAccountWorkspace, router, session]);
-
   const loadBalance = useCallback(async () => {
+    if (!scopeActiveRef.current) return;
+    const epoch = ++balanceRequestEpoch.current;
     setBalanceLoading(true);
     setBalanceError("");
     try {
-      setBalance(await apiRequest<Balance>("/account/wallet?currency=IRR"));
+      const result = await apiRequest<Balance>("/account/wallet?currency=IRR");
+      if (!scopeActiveRef.current || epoch !== balanceRequestEpoch.current) return;
+      setBalance(result);
     } catch (error) {
+      if (!scopeActiveRef.current || epoch !== balanceRequestEpoch.current) return;
       setBalance(null);
       setBalanceError(errorText(error));
     } finally {
-      setBalanceLoading(false);
+      if (scopeActiveRef.current && epoch === balanceRequestEpoch.current) setBalanceLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (session.loading || !session.authenticated || !hasAccountWorkspace) return;
+    if (!ready) return;
     void loadBalance();
-  }, [hasAccountWorkspace, loadBalance, refresh, session.authenticated, session.loading]);
+  }, [loadBalance, refresh, ready]);
 
   useEffect(() => {
-    if (session.loading || !session.authenticated || !hasAccountWorkspace) return;
+    if (!ready) return;
     let active = true;
     setHistoryLoading(true);
     setHistoryError("");
     void apiRequest<Page<Withdrawal>>(`/account/wallet/withdrawals?page=${page}&pageSize=${pageSize}`)
-      .then(result => { if (active) setHistory(result); })
-      .catch(error => { if (active) { setHistory(null); setHistoryError(errorText(error)); } })
-      .finally(() => { if (active) setHistoryLoading(false); });
+      .then(result => { if (active && scopeActiveRef.current) setHistory(result); })
+      .catch(error => { if (active && scopeActiveRef.current) { setHistory(null); setHistoryError(errorText(error)); } })
+      .finally(() => { if (active && scopeActiveRef.current) setHistoryLoading(false); });
     return () => { active = false; };
-  }, [hasAccountWorkspace, page, refresh, session.authenticated, session.loading]);
+  }, [page, refresh, ready]);
 
   useEffect(() => {
-    if (session.loading || !session.authenticated || !hasAccountWorkspace || !balance?.currency) return;
+    if (!ready || !balance?.currency) return;
     const epoch = ++transactionRequestEpoch.current;
     loadingMoreRef.current = null;
     setMoreTransactionsLoading(false);
@@ -145,22 +173,22 @@ export default function AccountWalletPage() {
     setTransactionsError("");
     void apiRequest<Page<WalletTransaction>>(`/account/wallet/transactions?currency=${encodeURIComponent(balance.currency)}&page=1&pageSize=${transactionPageSize}`)
       .then(result => {
-        if (epoch !== transactionRequestEpoch.current) return;
+        if (!scopeActiveRef.current || epoch !== transactionRequestEpoch.current) return;
         setTransactions(result.items);
         setTransactionPage(result.page);
         setTransactionTotalPages(result.totalPages);
       })
       .catch(error => {
-        if (epoch === transactionRequestEpoch.current) setTransactionsError(errorText(error));
+        if (scopeActiveRef.current && epoch === transactionRequestEpoch.current) setTransactionsError(errorText(error));
       })
       .finally(() => {
-        if (epoch === transactionRequestEpoch.current) setTransactionsLoading(false);
+        if (scopeActiveRef.current && epoch === transactionRequestEpoch.current) setTransactionsLoading(false);
       });
     return () => { transactionRequestEpoch.current += 1; };
-  }, [balance?.currency, hasAccountWorkspace, session.authenticated, session.loading, transactionRefresh]);
+  }, [balance?.currency, ready, transactionRefresh]);
 
   const loadMoreTransactions = async () => {
-    if (loadingMoreRef.current !== null || transactionsLoading || !balance?.currency || transactionPage >= transactionTotalPages) return;
+    if (!scopeActiveRef.current || loadingMoreRef.current !== null || transactionsLoading || !balance?.currency || transactionPage >= transactionTotalPages) return;
     const epoch = transactionRequestEpoch.current;
     loadingMoreRef.current = epoch;
     const nextPage = transactionPage + 1;
@@ -168,7 +196,7 @@ export default function AccountWalletPage() {
     setTransactionsError("");
     try {
       const result = await apiRequest<Page<WalletTransaction>>(`/account/wallet/transactions?currency=${encodeURIComponent(balance.currency)}&page=${nextPage}&pageSize=${transactionPageSize}`);
-      if (epoch !== transactionRequestEpoch.current) return;
+      if (!scopeActiveRef.current || epoch !== transactionRequestEpoch.current) return;
       setTransactions(current => {
         const existingIds = new Set(current.map(item => item.id));
         return [...current, ...result.items.filter(item => !existingIds.has(item.id))];
@@ -176,9 +204,9 @@ export default function AccountWalletPage() {
       setTransactionPage(result.page);
       setTransactionTotalPages(result.totalPages);
     } catch (error) {
-      if (epoch === transactionRequestEpoch.current) setTransactionsError(errorText(error));
+      if (scopeActiveRef.current && epoch === transactionRequestEpoch.current) setTransactionsError(errorText(error));
     } finally {
-      if (loadingMoreRef.current === epoch) {
+      if (scopeActiveRef.current && loadingMoreRef.current === epoch) {
         loadingMoreRef.current = null;
         setMoreTransactionsLoading(false);
       }
@@ -186,6 +214,7 @@ export default function AccountWalletPage() {
   };
 
   const openRequest = () => {
+    if (!scopeActiveRef.current) return;
     withdrawalAttemptRef.current = null;
     form.reset({ amount: undefined });
     setSubmitError("");
@@ -193,18 +222,19 @@ export default function AccountWalletPage() {
   };
 
   const submitRequest = form.handleSubmit(async ({ amount }) => {
-    if (submittingRef.current || !balance) return;
+    if (!scopeActiveRef.current || submittingRef.current || !balance) return;
     submittingRef.current = true;
     setSubmitError("");
     try {
       const prior = withdrawalAttemptRef.current;
-      const attempt = prior?.userId === session.user?.userId && prior?.currency === balance.currency && prior?.amount === amount
-        ? prior : { userId: session.user?.userId, currency: balance.currency, amount, idempotencyKey: createUuid() };
+      const attempt = prior?.userId === userId && prior?.currency === balance.currency && prior?.amount === amount
+        ? prior : { userId, currency: balance.currency, amount, idempotencyKey: createUuid() };
       withdrawalAttemptRef.current = attempt;
       await apiRequest<Withdrawal>("/account/wallet/withdrawals", {
         method: "POST",
         body: JSON.stringify({ currency: balance.currency, amount, idempotencyKey: attempt.idempotencyKey }),
       });
+      if (!scopeActiveRef.current) return;
       withdrawalAttemptRef.current = null;
       setDialogOpen(false);
       setSupportVisible(true);
@@ -212,6 +242,7 @@ export default function AccountWalletPage() {
       setPage(1);
       setRefresh(value => value + 1);
     } catch (error) {
+      if (!scopeActiveRef.current) return;
       setSubmitError(errorText(error));
       // Availability may have changed since the form opened; the server is authoritative.
       void loadBalance();
@@ -220,7 +251,7 @@ export default function AccountWalletPage() {
     }
   });
 
-  if (session.loading || !session.authenticated || !hasAccountWorkspace) {
+  if (!ready) {
     return <div role="status" className="grid min-h-[50vh] place-items-center px-5 text-sm font-semibold text-muted-foreground">در حال آماده‌سازی کیف پول...</div>;
   }
 
