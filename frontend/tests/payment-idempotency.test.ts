@@ -2,11 +2,35 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   bindPaymentProviderForCurrentAttempt, getBoundPaymentFundingForCurrentAttempt,
   getBoundPaymentProviderForCurrentAttempt, getPaymentIdempotencyKeyForCurrentAttempt,
+  paymentAttemptScope, restoreAuthorizedPaymentAttemptScope,
 } from "@/lib/payment-idempotency";
 
 beforeEach(() => sessionStorage.clear());
 
 describe("booking funding attempt binding", () => {
+  it("keeps reviewed payable and currency immutable with the retry payload", () => {
+    const first = bindPaymentProviderForCurrentAttempt("order", null, "bank", 80, { payableAmount: 300, currency: "IRR" });
+    expect(bindPaymentProviderForCurrentAttempt("order", null, "", 400, { payableAmount: 400, currency: "USD" })).toEqual(first);
+    expect(getBoundPaymentFundingForCurrentAttempt("order", null)).toEqual({ ...first, payableAmount: 300, currency: "IRR" });
+  });
+
+  it("isolates accounts for the same booking code and restores each account's own attempt", () => {
+    const first = bindPaymentProviderForCurrentAttempt(paymentAttemptScope("order", 1), null, "bank", 80);
+    expect(getBoundPaymentFundingForCurrentAttempt(paymentAttemptScope("order", 2), null)).toBeNull();
+    const other = bindPaymentProviderForCurrentAttempt(paymentAttemptScope("order", 2), null, "", 300);
+    expect(other.idempotencyKey).not.toBe(first.idempotencyKey);
+    expect(getBoundPaymentFundingForCurrentAttempt(paymentAttemptScope("order", 1), null)).toEqual(first);
+  });
+
+  it("adopts legacy retries only after an authorized session read without rotating the key or failed marker", () => {
+    const legacy = bindPaymentProviderForCurrentAttempt("order", 42, "bank", 80);
+    const scope = restoreAuthorizedPaymentAttemptScope("order", 1);
+    expect(getBoundPaymentFundingForCurrentAttempt(scope, 42)).toEqual(legacy);
+    const next = bindPaymentProviderForCurrentAttempt(scope, 43, "", 300);
+    restoreAuthorizedPaymentAttemptScope("order", 1);
+    expect(getBoundPaymentFundingForCurrentAttempt(scope, 43)).toEqual(next);
+  });
+
   it.each([["bank", 0], ["", 300], ["bank", 100.25]] as const)("persists provider '%s' and wallet amount %s as the same retry payload", (provider, amount) => {
     const first = bindPaymentProviderForCurrentAttempt("order", null, provider, amount);
     expect(first).toEqual({ idempotencyKey: expect.any(String), providerKey: provider, walletAmount: amount });

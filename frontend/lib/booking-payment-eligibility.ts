@@ -6,6 +6,16 @@ export interface BookingSessionPaymentEligibility {
   isContinuation: boolean;
 }
 
+// Wallet-only completion has no external Payment. Use the same authoritative
+// confirmed reservation states as the existing order detail, including rejected siblings.
+export function isBookingSessionFundingConfirmed(session: AccountBookingSession) {
+  if (session.payment?.status === "Successful") return true;
+  if (session.payment && session.payment.status !== "Failed") return false;
+  const confirmed = ["Confirmed", "Paid", "Completed"];
+  return session.reservations.some(reservation => confirmed.includes(reservation.status)) &&
+    session.reservations.every(reservation => confirmed.includes(reservation.status) || reservation.status === "Rejected");
+}
+
 export function getBookingSessionPaymentEligibility(
   session: AccountBookingSession,
   now = Date.now(),

@@ -13,7 +13,7 @@ import {
   fetchAccountBookingSession,
   type AccountBookingSession,
 } from "@/lib/booking-sessions";
-import { getBookingSessionPaymentEligibility } from "@/lib/booking-payment-eligibility";
+import { getBookingSessionPaymentEligibility, isBookingSessionFundingConfirmed } from "@/lib/booking-payment-eligibility";
 import {
   formatDate,
   statusLabels,
@@ -22,15 +22,18 @@ import {
 import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
 import { directSessionHref, isDirectSessionForProperty, type DirectSessionProperty } from "@/lib/property-booking-session";
 
-export function BookingPaymentResult({
+type PaymentResultProps = { sessionCode: string; mode: "success" | "failure"; directProperty?: DirectSessionProperty };
+
+export function BookingPaymentResult(props: PaymentResultProps) {
+  const auth = useAuthSession();
+  return <BookingPaymentResultContent key={`${props.sessionCode}:${props.mode}:${auth.user?.userId}:${auth.authenticated}:${props.directProperty?.id}:${props.directProperty?.slug}`} {...props} />;
+}
+
+function BookingPaymentResultContent({
   sessionCode,
   mode,
   directProperty,
-}: {
-  sessionCode: string;
-  mode: "success" | "failure";
-  directProperty?: DirectSessionProperty;
-}) {
+}: PaymentResultProps) {
   const router = useRouter();
   const auth = useAuthSession();
   const siteCurrencyLabel = useSiteCurrencyLabel();
@@ -55,7 +58,7 @@ export function BookingPaymentResult({
         attempts += 1;
         const value = await fetchAccountBookingSession(sessionCode);
         if (!active) return;
-        if (directProperty && !isDirectSessionForProperty(value, sessionCode, directProperty)) {
+        if (value.sessionCode !== sessionCode || (directProperty && !isDirectSessionForProperty(value, sessionCode, directProperty))) {
           setSession(null);
           setError("سفارش رزرو پیدا نشد.");
           setLoading(false);
@@ -63,7 +66,7 @@ export function BookingPaymentResult({
         }
         setSession(value);
         setLoading(false);
-        if (directProperty ? attempts < 15 && value.payment?.status !== "Successful" && value.payment?.status !== "Failed" : mode === "success" && value.payment?.status !== "Successful") {
+        if (directProperty ? attempts < 15 && value.payment?.status !== "Successful" && value.payment?.status !== "Failed" : mode === "success" && !isBookingSessionFundingConfirmed(value)) {
           timer = window.setTimeout(load, 2000);
         }
       } catch {
@@ -85,7 +88,7 @@ export function BookingPaymentResult({
   if (!session)
     return <StateAlert error>{error || "سفارش رزرو پیدا نشد."}</StateAlert>;
 
-  const successful = session.payment?.status === "Successful";
+  const successful = directProperty ? session.payment?.status === "Successful" : isBookingSessionFundingConfirmed(session);
   const resultMode = directProperty ? successful ? "success" : session.payment?.status === "Failed" ? "failure" : "pending" : mode;
   const detailHref = directProperty ? directSessionHref(directProperty, sessionCode) : `/account/booking-sessions/${encodeURIComponent(sessionCode)}`;
   const mixedOutcome = session.summary.hasRejectedReservations;
@@ -139,7 +142,9 @@ export function BookingPaymentResult({
             <Summary
               label={successful ? "مبلغ پرداخت‌شده" : "مبلغ قابل پرداخت"}
               value={formatCurrency(
-                session.payment?.amount ?? session.summary.payableAmount,
+                (session.payment?.status === "Successful" ? session.payment.amount : null) ?? (successful
+                  ? session.reservations.filter(reservation => ["Confirmed", "Paid", "Completed"].includes(reservation.status)).reduce((sum, reservation) => sum + reservation.finalAmount, 0)
+                  : session.summary.payableAmount),
                 { currencyLabel },
               )}
             />
@@ -152,7 +157,7 @@ export function BookingPaymentResult({
         )}
         <Summary
           label="وضعیت پرداخت"
-          value={session.payment?.status ?? "ثبت نشده"}
+          value={successful && session.payment?.status !== "Successful" ? "پرداخت تأییدشده" : session.payment?.status ?? "ثبت نشده"}
         />
         <Summary
           label="تعداد رزرو"

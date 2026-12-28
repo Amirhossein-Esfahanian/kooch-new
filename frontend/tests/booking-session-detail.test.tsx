@@ -108,6 +108,8 @@ function readyResponse(deadline = new Date(Date.now() + 10 * 60 * 1000).toISOStr
   const ready = response();
   ready.summary.hasPendingApprovals = false;
   ready.summary.isPaymentReady = true;
+  ready.summary.payableAmount = ready.totalAmount;
+  ready.summary.payableReservationCount = ready.reservations.length;
   ready.summary.earliestApprovalDeadlineUtc = null;
   ready.summary.earliestPaymentDeadlineUtc = deadline;
   ready.commonPaymentDeadlineUtc = deadline;
@@ -199,7 +201,7 @@ describe("account booking session detail", () => {
     view.unmount();
     render(<BookingSessionDetail directProperty={property} />);
     expect(await screen.findByRole("heading", { name: "جزئیات اقامت" })).toBeTruthy();
-    expect(bookingApi.fetch).toHaveBeenCalledTimes(2);
+    expect(bookingApi.fetch).toHaveBeenCalledTimes(3); // Initial load, pre-submit review and reload.
   });
 
   it("Direct preserves backend ownership denial without exposing session data", async () => {
@@ -681,7 +683,7 @@ describe("account booking session detail", () => {
     const buttons = await screen.findAllByRole("button", { name: "پرداخت آزمایشی" });
     fireEvent.click(buttons[0]);
     fireEvent.click(buttons[1]);
-    expect(bookingApi.initiate).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(bookingApi.initiate).toHaveBeenCalledOnce());
     expect(buttons.every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
     expect(navigation.router.push).not.toHaveBeenCalled();
   });

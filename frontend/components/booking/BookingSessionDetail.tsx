@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { KoochAlert } from "@/components/KoochAlert";
 import { KoochBadge } from "@/components/KoochBadge";
 import { KoochButton } from "@/components/KoochButton";
@@ -31,9 +31,12 @@ import { statusLabels, statusVariant } from "@/lib/account-reservations";
 import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
 import {
   bindPaymentProviderForCurrentAttempt,
-  getBoundPaymentProviderForCurrentAttempt,
+  getBoundPaymentFundingForCurrentAttempt,
+  paymentAttemptScope,
+  restoreAuthorizedPaymentAttemptScope,
 } from "@/lib/payment-idempotency";
-import { getBookingSessionPaymentEligibility } from "@/lib/booking-payment-eligibility";
+import { apiRequest } from "@/lib/owner-api";
+import { getBookingSessionPaymentEligibility, isBookingSessionFundingConfirmed } from "@/lib/booking-payment-eligibility";
 import { useReservationPaymentCountdown } from "@/lib/reservation-countdown";
 import { CheckoutIdentityStep } from "@/components/booking/CheckoutIdentityStep";
 import { isDirectSessionForProperty, type DirectSessionProperty } from "@/lib/property-booking-session";
@@ -51,13 +54,22 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
   const auth = useAuthSession();
   const siteCurrencyLabel = useSiteCurrencyLabel();
   const support = useBookingSupportPhone();
+  const paymentLock = useRef(false);
+  const scopeVersion = useRef(0);
+  const scopeActive = useRef(false);
+  useLayoutEffect(() => {
+    scopeActive.current = auth.authenticated && !auth.loading;
+    scopeVersion.current += 1;
+    setInitiatingPayment(paymentLock.current);
+    return () => { scopeActive.current = false; scopeVersion.current += 1; };
+  }, [auth.authenticated, auth.loading]);
   const acknowledgementLock = useRef(false);
   const [coordinationChecked, setCoordinationChecked] = useState(false);
   const [savingCoordination, setSavingCoordination] = useState(false);
   const [coordinationError, setCoordinationError] = useState("");
   const [loadedSession, setSession] = useState<AccountBookingSession | null>(null);
   // Missing attribution (including an older API response) must fail closed.
-  const session = loadedSession && (!directProperty ||
+  const session = loadedSession?.sessionCode === sessionCode && (!directProperty ||
     isDirectSessionForProperty(loadedSession, sessionCode, directProperty)) ? loadedSession : null;
   const currencyLabel = session?.currencyLabel?.trim() || siteCurrencyLabel;
   const [loading, setLoading] = useState(true);
@@ -69,7 +81,16 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
   const [providersLoading, setProvidersLoading] = useState(true);
   const [providersError, setProvidersError] = useState("");
   const [selectedProviderKey, setSelectedProviderKey] = useState("");
-  const [boundProviderKey, setBoundProviderKey] = useState<string | null>(null);
+  const [boundFunding, setBoundFunding] = useState<ReturnType<typeof getBoundPaymentFundingForCurrentAttempt>>(null);
+  const boundProviderKey = boundFunding?.providerKey ?? null;
+  const attemptScope = paymentAttemptScope(sessionCode, auth.user?.userId);
+  const [useWallet, setUseWallet] = useState(false);
+  const [walletBalance, setWalletBalance] = useState<CheckoutWalletBalance | null>(null);
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [walletError, setWalletError] = useState("");
+  const [walletRefresh, setWalletRefresh] = useState(0);
+  const [fundingNotice, setFundingNotice] = useState("");
+  const walletEligible = session?.isWalletPaymentEligible === true;
   const coordinationPending = Boolean(session?.receptionCoordinationRequired &&
     !session.receptionCoordinationAcknowledgedAtUtc);
   const paymentEligibility = session
@@ -108,11 +129,20 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
     (session?.summary.isPaymentReady || canInitiateContinuation) &&
     !paymentDeadlineReached,
   );
-  const payableAmount = isContinuationAvailable
-    ? (session?.summary.payableAmount ?? 0)
-    : (session?.totalAmount ?? 0);
+  const payableAmount = session?.summary.payableAmount ?? 0;
+  const walletAmount = boundFunding?.walletAmount ??
+    (walletEligible && useWallet && walletBalance?.currency === session?.currency
+      ? Math.min(walletBalance.balance, payableAmount) : 0);
+  const reviewedPayable = boundFunding?.payableAmount ?? payableAmount;
+  const gatewayAmount = reviewedPayable - walletAmount;
+  const walletOnly = walletAmount > 0 && gatewayAmount === 0;
+  const canRetryFunding = Boolean(boundFunding && session && !isBookingSessionFundingConfirmed(session));
+  const paymentActionAvailable = canInitiatePayment || canRetryFunding;
+  const fundingDisabled = !canRetryFunding && (coordinationPending ||
+    !Number.isFinite(payableAmount) || payableAmount <= 0 ||
+    (useWallet && walletEligible && (walletLoading || !walletBalance || Boolean(walletError))));
   const paymentActionLabel =
-    selectedProviderKey === "internal-test"
+    walletOnly ? "پرداخت از کیف پول" : selectedProviderKey === "internal-test"
       ? "پرداخت آزمایشی"
       : session?.payment?.status === "Failed"
       ? "تلاش مجدد برای پرداخت"
@@ -126,6 +156,7 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
     boundProviderKey &&
     !paymentProviders.some((provider) => provider.value === boundProviderKey),
   );
+  const paymentActionDisabled = fundingDisabled || (!walletOnly && !canRetryFunding && !selectedProviderAvailable);
   const hasExpiredPaymentWindow = Boolean(
     session &&
     !canInitiatePayment &&
@@ -138,15 +169,15 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
         ))),
   );
   const canRenderPaymentAction = Boolean(
-    !providersLoading &&
+    walletOnly || canRetryFunding || (!providersLoading &&
     !providersError &&
     paymentProviders.length > 0 &&
-    !boundProviderUnavailable,
+    !boundProviderUnavailable),
   );
-  const paymentProviderSelector = canInitiatePayment ? (
+  const paymentProviderSelector = paymentActionAvailable && !walletOnly ? (
     <PaymentProviderSelector
       boundProviderUnavailable={boundProviderUnavailable}
-      disabled={initiatingPayment || Boolean(boundProviderKey)}
+      disabled={initiatingPayment || boundProviderKey !== null}
       error={providersError}
       loading={providersLoading}
       onChange={setSelectedProviderKey}
@@ -158,38 +189,85 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
   async function beginPayment() {
     if (
       !session ||
-      initiatingPayment ||
-      coordinationPending ||
-      !canInitiatePayment ||
-      !selectedProviderAvailable
+      !scopeActive.current || paymentLock.current || fundingDisabled ||
+      !paymentActionAvailable ||
+      (!canRetryFunding && !walletOnly && !selectedProviderAvailable)
     ) {
       return;
     }
+    paymentLock.current = true;
+    const version = scopeVersion.current;
+    const isCurrent = () => scopeActive.current && scopeVersion.current === version;
     setInitiatingPayment(true);
     setError("");
+    setFundingNotice("");
     try {
+      // Check the reviewed totals before binding a new attempt. A retry retains its
+      // original funding even when a pending hold changes balance or eligibility.
+      {
+        const latest = await fetchAccountBookingSession(session.sessionCode);
+        if (!isCurrent()) return;
+        if (latest.sessionCode !== session.sessionCode || (directProperty &&
+          !isDirectSessionForProperty(latest, sessionCode, directProperty))) throw new Error("سفارش رزرو پیدا نشد.");
+        const latestPayable = latest.summary.payableAmount;
+        if (boundFunding) {
+          if (!directProperty && isBookingSessionFundingConfirmed(latest)) {
+            router.push(`/booking/sessions/${encodeURIComponent(sessionCode)}/success`);
+            return;
+          }
+          if (boundFunding.currency !== undefined && (latest.currency !== boundFunding.currency ||
+            latestPayable !== boundFunding.payableAmount)) {
+            throw new Error("مبلغ سفارش تغییر کرده است. برای جلوگیری از تغییر مبلغ تلاش قبلی، وضعیت آن را با پشتیبانی بررسی کنید.");
+          }
+        } else {
+          const balance = useWallet && latest.isWalletPaymentEligible === true
+            ? await fetchCheckoutWalletBalance(latest.currency) : walletBalance;
+          if (!isCurrent()) return;
+          setSession(latest);
+          setWalletBalance(balance);
+          if (latestPayable !== payableAmount || latest.currency !== session.currency ||
+            latest.isWalletPaymentEligible !== session.isWalletPaymentEligible ||
+            (useWallet && balance?.balance !== walletBalance?.balance)) {
+            setFundingNotice("موجودی کیف پول یا مبلغ قابل پرداخت تغییر کرده است. مقادیر جدید را بررسی و پرداخت را دوباره تأیید کنید.");
+            return;
+          }
+          if (!getBookingSessionPaymentEligibility(latest).canPay ||
+            (latest.receptionCoordinationRequired && !latest.receptionCoordinationAcknowledgedAtUtc)) {
+            throw new Error("سفارش در حال حاضر آمادهٔ پرداخت نیست.");
+          }
+        }
+      }
       const attempt = bindPaymentProviderForCurrentAttempt(
-        session.sessionCode,
+        attemptScope,
         session.payment?.status === "Failed" ? session.payment.paymentId : null,
-        selectedProviderKey,
+        walletOnly ? "" : selectedProviderKey,
+        walletAmount,
+        { payableAmount: reviewedPayable, currency: session.currency },
       );
-      setBoundProviderKey(attempt.providerKey);
+      setBoundFunding(attempt);
       setSelectedProviderKey(attempt.providerKey);
-      const result = await initiateAccountBookingSessionPayment(
-        session.sessionCode,
-        attempt.idempotencyKey,
-        attempt.providerKey,
-      );
+      const result = attempt.walletAmount > 0
+        ? await initiateAccountBookingSessionPayment(session.sessionCode, attempt.idempotencyKey, attempt.providerKey, attempt.walletAmount)
+        : await initiateAccountBookingSessionPayment(session.sessionCode, attempt.idempotencyKey, attempt.providerKey);
+      if (!isCurrent()) return;
+      if (result.fundingCompleted) {
+        router.push(directProperty
+          ? `/book/${encodeURIComponent(directProperty.slug)}/reservations/${encodeURIComponent(sessionCode)}/success`
+          : `/booking/sessions/${encodeURIComponent(sessionCode)}/success`);
+        return;
+      }
       if (!result.checkoutDestination.startsWith("/") || (directProperty && result.checkoutDestination.startsWith("//"))) {
         throw new Error("مسیر پرداخت در دسترس نیست.");
       }
       router.push(result.checkoutDestination);
     } catch (caught) {
+      if (!isCurrent()) return;
       setError(
         caught instanceof Error ? caught.message : "شروع پرداخت انجام نشد.",
       );
     } finally {
-      setInitiatingPayment(false);
+      paymentLock.current = false;
+      if (scopeActive.current) setInitiatingPayment(false);
     }
   }
 
@@ -275,18 +353,18 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
     };
   }, [auth.authenticated, auth.loading, canInitiatePayment]);
 
-  useEffect(() => {
-    if (!session || providersLoading || !canInitiatePayment) return;
+  useLayoutEffect(() => {
+    if (!session) return;
 
-    const boundProvider = getBoundPaymentProviderForCurrentAttempt(
-      session.sessionCode,
+    const funding = getBoundPaymentFundingForCurrentAttempt(
+      restoreAuthorizedPaymentAttemptScope(sessionCode, auth.user?.userId),
       session.payment?.status === "Failed" ? session.payment.paymentId : null,
     );
-    setBoundProviderKey(boundProvider);
+    const boundProvider = funding?.providerKey;
+    setBoundFunding(funding);
     setSelectedProviderKey((current) => {
       if (
-        boundProvider &&
-        paymentProviders.some((provider) => provider.value === boundProvider)
+        boundProvider !== undefined
       ) {
         return boundProvider;
       }
@@ -295,7 +373,27 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
       }
       return paymentProviders.length === 1 ? paymentProviders[0].value : "";
     });
-  }, [canInitiatePayment, paymentProviders, providersLoading, session]);
+  }, [attemptScope, auth.user?.userId, paymentProviders, session, sessionCode]);
+
+  useEffect(() => {
+    if (!scopeActive.current || !walletEligible || !session) {
+      setWalletBalance(null);
+      setUseWallet(false);
+      return;
+    }
+    const controller = new AbortController();
+    setWalletLoading(true);
+    setWalletError("");
+    fetchCheckoutWalletBalance(session.currency, controller.signal).then(balance => {
+      if (!controller.signal.aborted) setWalletBalance(balance);
+    }).catch(caught => {
+      if (!controller.signal.aborted) {
+        setWalletBalance(null);
+        setWalletError(caught instanceof Error ? caught.message : "موجودی کیف پول دریافت نشد.");
+      }
+    }).finally(() => { if (!controller.signal.aborted) setWalletLoading(false); });
+    return () => controller.abort();
+  }, [auth.loading, auth.authenticated, walletEligible, session?.currency, walletRefresh]);
 
   useEffect(() => {
     if (
@@ -492,6 +590,38 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
       />
 
       {error && <KoochAlert variant="destructive">{error}</KoochAlert>}
+      {fundingNotice && <KoochAlert variant="warning" role="alert">{fundingNotice}</KoochAlert>}
+
+      {(walletEligible || walletAmount > 0) && canInitiatePayment && (
+        <section aria-label="پرداخت با کیف پول" className="grid gap-3 rounded-lg border border-border bg-card p-4">
+          {walletEligible && <>
+          <KoochCheckbox
+            label="استفاده از موجودی کیف پول"
+            checked={boundFunding ? boundFunding.walletAmount > 0 : useWallet}
+            disabled={initiatingPayment || Boolean(boundFunding) || walletLoading || !walletBalance || walletBalance.balance === 0}
+            containerClassName="min-h-11 items-center"
+            onChange={event => { setUseWallet(event.target.checked); setFundingNotice(""); }}
+          />
+          {walletLoading ? <p role="status" className="text-sm text-muted-foreground">در حال دریافت موجودی کیف پول...</p>
+            : walletBalance && <p className="text-sm text-muted-foreground">موجودی قابل استفاده: {formatCurrency(walletBalance.balance, { currencyLabel })} <span dir="ltr">({walletBalance.currency})</span></p>}
+          {walletError && <div className="flex flex-wrap items-center gap-2">
+            <p role="alert" className="text-sm text-destructive">{walletError}</p>
+            <KoochButton variant="ghost" size="sm" disabled={initiatingPayment} onClick={() => setWalletRefresh(value => value + 1)}>دریافت دوباره موجودی</KoochButton>
+          </div>}
+          </>}
+          {walletAmount > 0 && <div aria-live="polite" className="grid gap-2 text-sm sm:grid-cols-2">
+            <p>سهم کیف پول: <strong>{formatCurrency(walletAmount, { currencyLabel })}</strong></p>
+            <p>باقی‌مانده درگاه: <strong>{formatCurrency(gatewayAmount, { currencyLabel })}</strong></p>
+          </div>}
+        </section>
+      )}
+      {canRetryFunding && !canInitiatePayment && <KoochAlert variant="info" title="بررسی تلاش قبلی پرداخت">
+        <div className="grid justify-items-start gap-3">
+          <p>با همان مبلغ و کلید تلاش قبلی ادامه دهید؛ مبلغ انتخاب‌شده تغییر نمی‌کند.</p>
+          <p>سهم کیف پول: {formatCurrency(walletAmount, { currencyLabel })} · باقی‌مانده درگاه: {formatCurrency(gatewayAmount, { currencyLabel })}</p>
+          <KoochButton loading={initiatingPayment} onClick={beginPayment}>بررسی مجدد پرداخت</KoochButton>
+        </div>
+      </KoochAlert>}
 
       {session.receptionCoordinationRequired && (
         <KoochAlert title="هماهنگی ورود با پشتیبانی کوچ" variant={coordinationPending ? "warning" : "success"} role="status">
@@ -561,7 +691,7 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
             {canRenderPaymentAction && canInitiateContinuation && (
               <KoochButton
                 className="hidden sm:inline-flex"
-                disabled={!selectedProviderAvailable || coordinationPending}
+                disabled={paymentActionDisabled}
                 loading={initiatingPayment}
                 onClick={beginPayment}
               >
@@ -638,7 +768,7 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
             {canRenderPaymentAction && (
               <KoochButton
                 className="hidden shrink-0 sm:inline-flex"
-                disabled={!selectedProviderAvailable || coordinationPending}
+                disabled={paymentActionDisabled}
                 loading={initiatingPayment}
                 onClick={beginPayment}
               >
@@ -944,7 +1074,7 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
               )}
             </div>
             <KoochButton
-              disabled={!selectedProviderAvailable || coordinationPending}
+              disabled={paymentActionDisabled}
               loading={initiatingPayment}
               onClick={beginPayment}
             >
@@ -955,6 +1085,16 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
       )}
     </main>
   );
+}
+
+type CheckoutWalletBalance = { currency: string; balance: number };
+
+async function fetchCheckoutWalletBalance(currency: string, signal?: AbortSignal) {
+  const balance = await apiRequest<CheckoutWalletBalance>(`/account/wallet?currency=${encodeURIComponent(currency)}`, { signal });
+  if (balance.currency !== currency || !Number.isFinite(balance.balance) || balance.balance < 0) {
+    throw new Error("موجودی معتبر کیف پول برای ارز سفارش دریافت نشد.");
+  }
+  return balance;
 }
 
 function PaymentProviderSelector({
