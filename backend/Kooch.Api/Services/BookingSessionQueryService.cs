@@ -211,6 +211,7 @@ public sealed class BookingSessionQueryService : IBookingSessionQueryService
             .Select(session => new AccountBookingSessionResponse
             {
                 UsesIndividualReservationPayments = session.Reservations.Any(reservation => reservation.Source == ReservationSource.AdminCreated),
+                HasPendingPayment = session.Payments.Any(payment => payment.Status == PaymentStatus.Pending),
                 SessionCode = session.SessionCode,
                 CommissionType = session.CommissionType,
                 ExpectedArrivalTime = session.ExpectedArrivalTime,
@@ -395,6 +396,13 @@ public sealed class BookingSessionQueryService : IBookingSessionQueryService
 
     private void CompleteAccountSummary(AccountBookingSessionResponse response)
     {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        response.IsWalletPaymentEligible = PaymentService.IsWalletPaymentEligible(
+            response.Currency, response.CommissionType, response.UsesIndividualReservationPayments,
+            response.ReceptionCoordinationRequired, response.ReceptionCoordinationAcknowledgedAtUtc,
+            response.HasPendingPayment, response.Reservations.Select((reservation, index) => new BookingSessionPayableChild(
+                index + 1, reservation.Status, reservation.FinalAmount, reservation.Currency, reservation.PaymentExpiresAtUtc)).ToArray(),
+            payableScopeResolver, now);
         var summaryReservations = response.Reservations
             .Select(reservation => new BookingSessionReservationDetailsResponse
             {
@@ -421,7 +429,7 @@ public sealed class BookingSessionQueryService : IBookingSessionQueryService
             summaryReservations,
             response.Currency,
             payableScopeResolver,
-            timeProvider.GetUtcNow().UtcDateTime);
+            now);
         response.TotalAmount = response.Summary.TotalAmount;
         response.SpecialRequest = ResolveSharedSpecialRequest(
             response.Reservations.Select(reservation => reservation.GuestNote));

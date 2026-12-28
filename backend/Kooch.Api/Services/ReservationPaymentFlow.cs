@@ -10,8 +10,11 @@ public static class ReservationPaymentFlow
         reservation.BookingSessionId.HasValue && reservation.Source != ReservationSource.AdminCreated;
 
     public static void EnsureOnlineOrder(IEnumerable<Reservation> reservations)
+        => EnsureOnlineOrder(reservations.Any(reservation => reservation.Source == ReservationSource.AdminCreated));
+
+    public static void EnsureOnlineOrder(bool hasManualReservations)
     {
-        if (reservations.Any(reservation => reservation.Source == ReservationSource.AdminCreated))
+        if (hasManualReservations)
             throw new InvalidOperationException("Manual orders must use individual reservation payments.");
     }
 }

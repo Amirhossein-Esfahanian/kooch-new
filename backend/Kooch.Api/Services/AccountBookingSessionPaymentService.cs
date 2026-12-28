@@ -78,8 +78,8 @@ public sealed class AccountBookingSessionPaymentService : IAccountBookingSession
                     attempt.BookingSessionId == session.Id && attempt.IdempotencyKey == key,
                     cancellationToken);
             if (!existingAttempt)
-                throw new InvalidOperationException(
-                    "پیش از پرداخت، هماهنگی ورود با پشتیبانی کوچ را ثبت کنید.");
+                BookingWalletFunding.EnsureReceptionCoordinationAcknowledged(
+                    session.ReceptionCoordinationRequired, session.ReceptionCoordinationAcknowledgedAtUtc);
         }
         var result = await paymentService.InitiateBookingSessionPaymentAsync(
             new BookingSessionPaymentInitiationRequest

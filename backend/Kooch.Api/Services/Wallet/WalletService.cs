@@ -90,7 +90,7 @@ public sealed partial class WalletService(KoochDbContext context, TimeProvider t
         }
     }
 
-    private static string NormalizeCurrency(string currency)
+    internal static string NormalizeCurrency(string currency)
     {
         var normalized = currency?.Trim().ToUpperInvariant();
         if (normalized is null || normalized.Length != 3 || normalized.Any(c => c is < 'A' or > 'Z'))

@@ -111,6 +111,10 @@ public sealed class AccountBookingSessionResponse
 {
     [JsonIgnore]
     public bool UsesIndividualReservationPayments { get; set; }
+    [JsonIgnore]
+    public bool HasPendingPayment { get; set; }
+    // New funding only; independent of balance and existing-attempt replay.
+    public bool IsWalletPaymentEligible { get; set; }
     public string SessionCode { get; set; } = string.Empty;
     [JsonConverter(typeof(JsonNumberEnumConverter<CommissionType>))]
     public CommissionType? CommissionType { get; set; }

@@ -7,6 +7,25 @@ namespace Kooch.Api.Services;
 
 internal static class BookingWalletFunding
 {
+    internal static void EnsureChannelAllowed(CommissionType? commissionType)
+    {
+        if (commissionType == CommissionType.PropertyReferralCode)
+            throw new InvalidOperationException(
+                "PropertyDirectWalletFundingNotAllowed: Property Direct bookings require gateway-only funding.");
+    }
+
+    internal static void EnsureReceptionCoordinationAcknowledged(bool required, DateTime? acknowledgedAtUtc)
+    {
+        if (required && acknowledgedAtUtc is null)
+            throw new InvalidOperationException("پیش از پرداخت، هماهنگی ورود با پشتیبانی کوچ را ثبت کنید.");
+    }
+
+    internal static void EnsurePayableAmounts(IEnumerable<decimal> amounts)
+    {
+        if (amounts.Any(amount => amount <= 0 || amount != decimal.Round(amount, 2)))
+            throw new ArgumentException("Wallet funding must be a positive monetary amount within the authoritative payable.");
+    }
+
     public static async Task EnsureCashCancellationSupportedAsync(KoochDbContext context, int reservationId, CancellationToken ct)
     {
         if (await context.ReservationFinancialSnapshots.IgnoreQueryFilters().AnyAsync(s =>
@@ -17,9 +36,9 @@ internal static class BookingWalletFunding
     public static IReadOnlyList<BookingFundingItem> Allocate(IReadOnlyList<Reservation> reservations, decimal walletAmount)
     {
         var total = reservations.Sum(r => r.FinalAmount);
-        if (walletAmount <= 0 || walletAmount > total || walletAmount != decimal.Round(walletAmount, 2) ||
-            reservations.Any(r => r.FinalAmount <= 0 || r.FinalAmount != decimal.Round(r.FinalAmount, 2)))
+        if (walletAmount <= 0 || walletAmount > total || walletAmount != decimal.Round(walletAmount, 2))
             throw new ArgumentException("Wallet funding must be a positive monetary amount within the authoritative payable.");
+        EnsurePayableAmounts(reservations.Select(reservation => reservation.FinalAmount));
         // Floor each proportional share at the persisted 2-decimal scale, then assign the
         // residual in Reservation.Id order, bounded by each reservation's remaining payable.
         var items = reservations.OrderBy(r => r.Id).Select(r => new BookingFundingItem

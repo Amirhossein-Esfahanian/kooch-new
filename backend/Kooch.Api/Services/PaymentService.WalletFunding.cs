@@ -34,15 +34,14 @@ public partial class PaymentService
         // Existing attempts replay above, so historical callbacks and funding remain recoverable.
         var commissionType = await dbContext.BookingSessions.Where(s => s.Id == session.Id)
             .Select(s => s.CommissionType).SingleAsync(ct);
-        if (commissionType == CommissionType.PropertyReferralCode)
-            throw new InvalidOperationException(
-                "PropertyDirectWalletFundingNotAllowed: Property Direct bookings require gateway-only funding.");
+        BookingWalletFunding.EnsureChannelAllowed(commissionType);
         await EnsureNoOtherPendingPaymentAsync(session.Id, ct);
         var handler = new PaymentDomainApplicationHandler(dbContext, effectiveAvailabilityService, paymentFinancializationService, reservationVoucherService);
         await handler.LockSessionCapacityAsync(session.Id, ct);
         var reservations = await LockSessionReservationsAsync(session.Id, ct);
         var candidate = BuildInitiationCandidate(session, reservations, request.Provider, request.IdempotencyKey, DateTime.UtcNow);
-        ValidateNewPaymentReadiness(reservations, candidate, DateTime.UtcNow);
+        ValidateNewPaymentReadiness(reservations.Select(reservation => reservation.Status),
+            candidate.IsMixedContinuation, candidate.PaymentDeadlineUtc, DateTime.UtcNow);
         var payableIds = candidate.Items.Select(i => i.ReservationId).ToHashSet();
         var plan = BookingWalletFunding.Allocate(reservations.Where(r => payableIds.Contains(r.Id)).ToArray(), request.WalletAmount);
         var externalAmount = candidate.Amount - request.WalletAmount;

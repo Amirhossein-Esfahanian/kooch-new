@@ -223,6 +223,9 @@ export interface AccountBookingSessionSummary {
 
 export interface AccountBookingSession {
   sessionCode: string;
+  // Server eligibility for new wallet funding, not balance sufficiency or retry validity.
+  // Older APIs may omit it; absence must not imply eligibility.
+  isWalletPaymentEligible?: boolean;
   // Older deployed APIs may omit attribution; Direct consumers must fail closed.
   commissionType?: 0 | 1 | 2 | null;
   displayCodeLabel: string;

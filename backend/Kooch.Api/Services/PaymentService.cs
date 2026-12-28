@@ -6,6 +6,7 @@ using System.Text.Json;
 using Kooch.Api.Data;
 using Kooch.Api.Dtos.Payments;
 using Kooch.Api.Entities;
+using Kooch.Api.Services.Wallet;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kooch.Api.Services;
@@ -180,7 +181,8 @@ public partial class PaymentService : IPaymentService
         }
 
         await EnsureNoOtherPendingPaymentAsync(bookingSessionId, cancellationToken);
-        ValidateNewPaymentReadiness(reservations, candidate, now);
+        ValidateNewPaymentReadiness(reservations.Select(reservation => reservation.Status),
+            candidate.IsMixedContinuation, candidate.PaymentDeadlineUtc, now);
         var payment = CreatePendingPayment(bookingSessionId, candidate);
         dbContext.Payments.Add(payment);
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -439,10 +441,15 @@ public partial class PaymentService : IPaymentService
         int bookingSessionId,
         CancellationToken cancellationToken)
     {
-        if (await dbContext.Payments.AnyAsync(payment =>
+        EnsureNoPendingPayment(await dbContext.Payments.AnyAsync(payment =>
                 payment.BookingSessionId == bookingSessionId &&
                 payment.Status == PaymentStatus.Pending,
-                cancellationToken))
+                cancellationToken));
+    }
+
+    private static void EnsureNoPendingPayment(bool hasPendingPayment)
+    {
+        if (hasPendingPayment)
         {
             throw new InvalidOperationException(
                 "The booking session already has an active pending payment.");
@@ -505,11 +512,28 @@ public partial class PaymentService : IPaymentService
         string idempotencyKey,
         DateTime utcNow)
     {
-        var currency = NormalizeCurrency(session.Currency);
+        var scope = PreparePaymentScope(session.Currency,
+            reservations.Select(reservation => new BookingSessionPayableChild(reservation.Id, reservation.Status,
+                reservation.FinalAmount, reservation.Currency, reservation.PaymentExpiresAtUtc)).ToArray(),
+            utcNow, payableScopeResolver);
+        return new PaymentInitiationCandidate(provider, idempotencyKey, scope.Currency,
+            scope.Items.Sum(item => item.AllocatedAmount), scope.PaymentDeadlineUtc,
+            ComputeInitiationRequestHash(session.Id, provider, scope.PaymentDeadlineUtc, scope.Items),
+            scope.Items, scope.IsMixedContinuation);
+    }
+
+    private sealed record PreparedPaymentScope(string Currency, DateTime PaymentDeadlineUtc,
+        IReadOnlyList<PaymentInitiationAllocation> Items, bool IsMixedContinuation);
+
+    private static PreparedPaymentScope PreparePaymentScope(
+        string sessionCurrency, IReadOnlyList<BookingSessionPayableChild> reservations,
+        DateTime utcNow, IBookingSessionPayableScopeResolver payableScopeResolver)
+    {
+        var currency = NormalizeCurrency(sessionCurrency);
         var isFullSessionPayment = reservations.Count > 0 &&
             reservations.All(reservation =>
                 reservation.Status == ReservationStatus.ApprovedAwaitingPayment);
-        IReadOnlyList<Reservation> payableReservations;
+        IReadOnlyList<BookingSessionPayableChild> payableReservations;
         DateTime deadline;
 
         if (isFullSessionPayment)
@@ -521,41 +545,21 @@ public partial class PaymentService : IPaymentService
         {
             var payableScope = payableScopeResolver.Resolve(
                 currency,
-                reservations.Select(reservation => new BookingSessionPayableChild(
-                    reservation.Id,
-                    reservation.Status,
-                    reservation.FinalAmount,
-                    reservation.Currency,
-                    reservation.PaymentExpiresAtUtc))
-                    .ToArray(),
+                reservations,
                 utcNow);
             EnsureMixedContinuationIsEligible(payableScope);
             var payableIds = payableScope.PayableChildren
                 .Select(child => child.ReservationId)
                 .ToHashSet();
             payableReservations = reservations
-                .Where(reservation => payableIds.Contains(reservation.Id))
-                .OrderBy(reservation => reservation.Id)
+                .Where(reservation => payableIds.Contains(reservation.ReservationId))
+                .OrderBy(reservation => reservation.ReservationId)
                 .ToArray();
             deadline = payableScope.EarliestPayableDeadlineUtc!.Value;
         }
 
         var allocations = BuildAllocations(payableReservations, currency);
-        var amount = allocations.Sum(item => item.AllocatedAmount);
-        var requestHash = ComputeInitiationRequestHash(
-            session.Id,
-            provider,
-            deadline,
-            allocations);
-        return new PaymentInitiationCandidate(
-            provider,
-            idempotencyKey,
-            currency,
-            amount,
-            deadline,
-            requestHash,
-            allocations,
-            !isFullSessionPayment);
+        return new PreparedPaymentScope(currency, deadline, allocations, !isFullSessionPayment);
     }
 
     private static void EnsureMixedContinuationIsEligible(
@@ -580,7 +584,7 @@ public partial class PaymentService : IPaymentService
     }
 
     private static DateTime GetCanonicalPaymentDeadline(
-        IReadOnlyList<Reservation> reservations)
+        IReadOnlyList<BookingSessionPayableChild> reservations)
     {
         if (reservations.Count == 0)
         {
@@ -606,48 +610,49 @@ public partial class PaymentService : IPaymentService
     }
 
     private static void ValidateNewPaymentReadiness(
-        IReadOnlyList<Reservation> reservations,
-        PaymentInitiationCandidate candidate,
+        IEnumerable<ReservationStatus> statuses,
+        bool isMixedContinuation,
+        DateTime paymentDeadlineUtc,
         DateTime now)
     {
-        if (!candidate.IsMixedContinuation)
+        if (!isMixedContinuation)
         {
-            ValidatePaymentStatuses(reservations);
+            ValidatePaymentStatuses(statuses);
         }
 
-        if (candidate.PaymentDeadlineUtc <= now)
+        if (paymentDeadlineUtc <= now)
         {
             throw new InvalidOperationException("The booking session payment deadline has expired.");
         }
     }
 
-    private static void ValidatePaymentStatuses(IReadOnlyList<Reservation> reservations)
+    private static void ValidatePaymentStatuses(IEnumerable<ReservationStatus> statuses)
     {
-        if (reservations.Any(x => x.Status == ReservationStatus.PendingApproval))
+        if (statuses.Any(status => status == ReservationStatus.PendingApproval))
         {
             throw new InvalidOperationException("The booking session still has pending approvals.");
         }
 
-        if (reservations.Any(x => x.Status == ReservationStatus.Rejected))
+        if (statuses.Any(status => status == ReservationStatus.Rejected))
         {
             throw new InvalidOperationException("A rejected reservation prevents payment initiation.");
         }
 
-        if (reservations.Any(x => x.Status != ReservationStatus.ApprovedAwaitingPayment))
+        if (statuses.Any(status => status != ReservationStatus.ApprovedAwaitingPayment))
         {
             throw new InvalidOperationException("The booking session is not ready for payment.");
         }
     }
 
     private static IReadOnlyList<PaymentInitiationAllocation> BuildAllocations(
-        IReadOnlyList<Reservation> reservations,
+        IReadOnlyList<BookingSessionPayableChild> reservations,
         string currency) =>
-        reservations.OrderBy(reservation => reservation.Id)
+        reservations.OrderBy(reservation => reservation.ReservationId)
             .Select(reservation => CreateAllocation(reservation, currency))
             .ToArray();
 
     private static PaymentInitiationAllocation CreateAllocation(
-        Reservation reservation,
+        BookingSessionPayableChild reservation,
         string currency)
     {
         if (!string.Equals(NormalizeCurrency(reservation.Currency), currency, StringComparison.Ordinal))
@@ -661,7 +666,33 @@ public partial class PaymentService : IPaymentService
             throw new InvalidOperationException("Every payment allocation must have a positive amount.");
         }
 
-        return new PaymentInitiationAllocation(reservation.Id, reservation.FinalAmount, currency);
+        return new PaymentInitiationAllocation(reservation.ReservationId, reservation.FinalAmount, currency);
+    }
+
+    // Eligibility for a new wallet funding attempt, not balance sufficiency or replay validity.
+    // Read responses use the same preparation and guards as initiation, without taking locks or writing.
+    internal static bool IsWalletPaymentEligible(string currency, CommissionType? commissionType,
+        bool hasManualReservations, bool coordinationRequired, DateTime? coordinationAcknowledgedAtUtc,
+        bool hasPendingPayment, IReadOnlyList<BookingSessionPayableChild> reservations,
+        IBookingSessionPayableScopeResolver payableScopeResolver, DateTime utcNow)
+    {
+        try
+        {
+            ReservationPaymentFlow.EnsureOnlineOrder(hasManualReservations);
+            BookingWalletFunding.EnsureChannelAllowed(commissionType);
+            BookingWalletFunding.EnsureReceptionCoordinationAcknowledged(coordinationRequired, coordinationAcknowledgedAtUtc);
+            EnsureNoPendingPayment(hasPendingPayment);
+            WalletService.NormalizeCurrency(currency);
+            var scope = PreparePaymentScope(currency, reservations, utcNow, payableScopeResolver);
+            ValidateNewPaymentReadiness(reservations.Select(reservation => reservation.Status),
+                scope.IsMixedContinuation, scope.PaymentDeadlineUtc, utcNow);
+            BookingWalletFunding.EnsurePayableAmounts(scope.Items.Select(item => item.AllocatedAmount));
+            return true;
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or OverflowException)
+        {
+            return false;
+        }
     }
 
     private static Payment CreatePendingPayment(
