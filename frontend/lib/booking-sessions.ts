@@ -289,11 +289,24 @@ export interface PagedAccountBookingSessions {
   totalPages: number;
 }
 
+export interface AccountBookingSessionPaymentRequest {
+  // Empty only for wallet-only funding; the backend validates any required provider.
+  providerKey: string;
+  idempotencyKey: string;
+  // Omission preserves the backend's gateway-only default of zero.
+  walletAmount?: number;
+}
+
 export interface AccountBookingSessionPaymentInitiation {
-  paymentId: number;
-  status: string;
+  paymentId: number | null;
+  status: string | null;
+  walletAmount: number;
+  // Authoritative completion, including wallet-only success without an external Payment.
+  fundingCompleted: boolean;
+  // External portion, not the full reservation payable amount.
   amount: number;
   currency: string;
+  // May be the booking detail page after completion, not a gateway redirect.
   checkoutDestination: string;
   isReplay: boolean;
 }
@@ -446,12 +459,14 @@ export function initiateAccountBookingSessionPayment(
   sessionCode: string,
   idempotencyKey: string,
   providerKey: string,
+  walletAmount?: number,
 ) {
+  const request: AccountBookingSessionPaymentRequest = { providerKey, idempotencyKey, walletAmount };
   return apiRequest<AccountBookingSessionPaymentInitiation>(
     `/account/booking-sessions/${encodeURIComponent(sessionCode)}/payments`,
     {
       method: "POST",
-      body: JSON.stringify({ providerKey, idempotencyKey }),
+      body: JSON.stringify(request),
     },
   );
 }
