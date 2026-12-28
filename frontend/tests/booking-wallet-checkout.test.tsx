@@ -49,6 +49,10 @@ function session(overrides: Partial<AccountBookingSession> = {}): AccountBooking
   };
 }
 function balance(value: number, currency = "IRR") { return { balance: value, currency }; }
+function mixedPayment(wallet = 80, payable = 300, currency = "IRR") {
+  return { paymentId: 1, status: "Pending", amount: payable - wallet, walletAmount: wallet,
+    fundingCompleted: false, currency, isReplay: false, checkoutDestination: "/gateway" };
+}
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: Error) => void;
@@ -71,8 +75,7 @@ beforeEach(() => {
   api.session.mockReset().mockImplementation(async () => session());
   api.providers.mockReset().mockResolvedValue([{ value: "bank", label: "درگاه بانک" }]);
   api.wallet.mockReset().mockResolvedValue(balance(80));
-  api.initiate.mockReset().mockResolvedValue({ paymentId: 1, status: "Pending", amount: 220,
-    walletAmount: 80, fundingCompleted: false, currency: "IRR", isReplay: false, checkoutDestination: "/gateway" });
+  api.initiate.mockReset().mockResolvedValue(mixedPayment());
 });
 
 describe("guest checkout wallet funding", () => {
@@ -127,15 +130,18 @@ describe("guest checkout wallet funding", () => {
     mixed.summary = { ...mixed.summary, isPaymentReady: false, canContinueWithApprovedReservations: true,
       continuationPaymentDeadlineUtc: mixed.commonPaymentDeadlineUtc, payableAmount: 100, hasRejectedReservations: true };
     api.session.mockResolvedValue(mixed);
+    api.initiate.mockResolvedValue(mixedPayment(80, 100));
     render(<BookingSessionDetail />);
     await chooseWallet();
     expect(screen.getByText("باقی‌مانده درگاه:").textContent).toContain("20 IRR");
     await pay("ادامه با رزروهای تأییدشده");
     await vi.waitFor(() => expect(api.initiate).toHaveBeenCalledWith("ORDER-1", expect.any(String), "bank", 80));
+    expect(router.push).toHaveBeenCalledWith("/gateway");
   });
 
   it.each([50, 120])("requires another explicit confirmation after balance changes to %s", async updated => {
     api.wallet.mockResolvedValueOnce(balance(80)).mockResolvedValue(balance(updated));
+    api.initiate.mockResolvedValue(mixedPayment(updated));
     render(<BookingSessionDetail />);
     await chooseWallet();
     await pay();
@@ -145,11 +151,13 @@ describe("guest checkout wallet funding", () => {
     expect(screen.getByText("سهم کیف پول:").textContent).toContain(`${updated} IRR`);
     await pay();
     await vi.waitFor(() => expect(api.initiate).toHaveBeenCalledWith("ORDER-1", expect.any(String), "bank", updated));
+    expect(router.push).toHaveBeenCalledWith("/gateway");
   });
 
   it("requires renewed confirmation after the payable amount changes", async () => {
     const latest = session({ totalAmount: 400 }); latest.summary.payableAmount = 400;
     api.session.mockResolvedValueOnce(session()).mockResolvedValue(latest);
+    api.initiate.mockResolvedValue(mixedPayment(80, 400));
     render(<BookingSessionDetail />);
     await chooseWallet(); await pay();
     await screen.findByText(/مقادیر جدید را بررسی/);
@@ -157,6 +165,7 @@ describe("guest checkout wallet funding", () => {
     expect(screen.getByText("باقی‌مانده درگاه:").textContent).toContain("320 IRR");
     await pay();
     await vi.waitFor(() => expect(api.initiate).toHaveBeenCalledOnce());
+    expect(router.push).toHaveBeenCalledWith("/gateway");
   });
 
   it("does not charge a new wallet contribution after eligibility is revoked during preflight", async () => {
@@ -185,11 +194,13 @@ describe("guest checkout wallet funding", () => {
   it("requests the balance in the session currency without converting its amount", async () => {
     api.session.mockResolvedValue(session({ currency: "USD" }));
     api.wallet.mockResolvedValue(balance(80, "USD"));
+    api.initiate.mockResolvedValue(mixedPayment(80, 300, "USD"));
     render(<BookingSessionDetail />);
     await chooseWallet(); await pay();
     await vi.waitFor(() => expect(api.initiate).toHaveBeenCalledWith("ORDER-1", expect.any(String), "bank", 80));
     expect(api.wallet.mock.calls.every(call => call[0] === "/account/wallet?currency=USD")).toBe(true);
     expect(screen.getByText("(USD)")).toBeTruthy();
+    expect(router.push).toHaveBeenCalledWith("/gateway");
   });
 
   it("preserves bound amounts and key after timeout, refresh and new-payment eligibility/balance changes", async () => {
@@ -232,8 +243,9 @@ describe("guest checkout wallet funding", () => {
     fireEvent.click(button); fireEvent.click(button);
     await vi.waitFor(() => expect(api.initiate).toHaveBeenCalledOnce());
     expect((button as HTMLButtonElement).disabled).toBe(true);
-    await act(async () => pending.resolve({ fundingCompleted: false, checkoutDestination: "/gateway" }));
+    await act(async () => pending.resolve(mixedPayment()));
     expect(api.initiate).toHaveBeenCalledOnce();
+    expect(router.push).toHaveBeenCalledWith("/gateway");
   });
 
   it("keeps the original retry usable after a same-account authentication refresh", async () => {

@@ -120,6 +120,10 @@ export function MockPaymentCheckout({ sessionCode, directProperty }: { sessionCo
     return <PageState>این تلاش پرداخت فعال نیست. نتیجه را در جزئیات سفارش بررسی کنید.</PageState>;
   if (!testProviderAvailable)
     return <PageState>در حال حاضر روش پرداخت فعالی در دسترس نیست. وضعیت سفارش محفوظ می‌ماند.</PageState>;
+  const payment = session.payment;
+  if (!payment || !Number.isFinite(payment.amount) || payment.amount <= 0 ||
+    payment.currency !== session.currency || payment.provider !== "internal-test")
+    return <PageState error>مبلغ معتبر پرداخت درگاه در دسترس نیست. به جزئیات سفارش برگردید و وضعیت تلاش قبلی را بررسی کنید.</PageState>;
 
   return (
     <main className="mx-auto grid max-w-3xl gap-5 px-4 py-8 sm:px-6" dir="rtl">
@@ -136,8 +140,8 @@ export function MockPaymentCheckout({ sessionCode, directProperty }: { sessionCo
       <KoochCard className="grid gap-4">
         <Detail label="کد سفارش" value={session.sessionCode} ltr />
         <Detail
-          label="مبلغ کل"
-          value={formatCurrency(session.totalAmount, { currencyLabel })}
+          label="مبلغ پرداخت در درگاه"
+          value={formatCurrency(payment.amount, { currencyLabel: payment.currencyLabel?.trim() || currencyLabel })}
         />
         <div>
           <p className="text-xs font-bold text-muted-foreground">

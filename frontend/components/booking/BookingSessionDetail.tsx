@@ -136,6 +136,8 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
   const reviewedPayable = boundFunding?.payableAmount ?? payableAmount;
   const gatewayAmount = reviewedPayable - walletAmount;
   const walletOnly = walletAmount > 0 && gatewayAmount === 0;
+  const paymentDueAmount = walletOnly ? walletAmount : gatewayAmount;
+  const paymentDueLabel = walletOnly ? "مبلغ پرداخت از کیف پول" : walletAmount > 0 ? "مبلغ پرداخت در درگاه" : "مبلغ قابل پرداخت";
   const canRetryFunding = Boolean(boundFunding && session && !isBookingSessionFundingConfirmed(session));
   const paymentActionAvailable = canInitiatePayment || canRetryFunding;
   const fundingDisabled = !canRetryFunding && (coordinationPending ||
@@ -250,6 +252,15 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
         ? await initiateAccountBookingSessionPayment(session.sessionCode, attempt.idempotencyKey, attempt.providerKey, attempt.walletAmount)
         : await initiateAccountBookingSessionPayment(session.sessionCode, attempt.idempotencyKey, attempt.providerKey);
       if (!isCurrent()) return;
+      // Do not redirect a mixed attempt to a gateway quoting the full order or a
+      // different funding plan. Keep the existing key for investigation/replay.
+      // Compare at the backend's monetary scale without IEEE subtraction noise.
+      if (attempt.walletAmount > 0 && gatewayAmount > 0 &&
+        (!Number.isFinite(result.amount) || result.amount < 0 || result.amount !== Number(result.amount.toFixed(2)) ||
+          result.amount.toFixed(2) !== gatewayAmount.toFixed(2) || result.walletAmount !== attempt.walletAmount ||
+          result.currency !== session.currency)) {
+        throw new Error("مبلغ پرداخت درگاه با سهم کیف پول تأییدشده مطابقت ندارد. برای بررسی تلاش قبلی دوباره اقدام کنید؛ پرداخت کامل جایگزین نمی‌شود.");
+      }
       if (result.fundingCompleted) {
         router.push(directProperty
           ? `/book/${encodeURIComponent(directProperty.slug)}/reservations/${encodeURIComponent(sessionCode)}/success`
@@ -752,8 +763,8 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
                   : "ظرفیت این رزرو تا پایان مهلت پرداخت برای شما نگه داشته شده است."}
               </span>
               <strong className="text-sm text-foreground">
-                مبلغ قابل پرداخت:{" "}
-                {formatCurrency(payableAmount, { currencyLabel })}
+                {paymentDueLabel}:{" "}
+                {formatCurrency(paymentDueAmount, { currencyLabel })}
               </strong>
               {paymentDeadlineUtc && remainingPaymentSeconds !== null && (
                 <ReservationDeadline
@@ -1059,10 +1070,10 @@ function BookingSessionDetailContent({ directProperty }: { directProperty?: Dire
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-bold text-muted-foreground">
-                مبلغ قابل پرداخت
+                {paymentDueLabel}
               </p>
               <p className="truncate font-bold text-foreground">
-                {formatCurrency(payableAmount, { currencyLabel })}
+                {formatCurrency(paymentDueAmount, { currencyLabel })}
               </p>
               {remainingPaymentSeconds !== null && (
                 <p className="text-xs font-bold text-primary">
