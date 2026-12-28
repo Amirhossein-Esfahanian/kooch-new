@@ -81,6 +81,7 @@ import {
   BookingCartProvider,
 } from "@/components/booking/BookingCartProvider";
 import { PropertyDirectCheckoutDialog } from "@/components/booking/PropertyDirectCheckoutDialog";
+import * as bookingCart from "@/components/booking/BookingCartProvider";
 import {
   checkoutStayDetailsStorageKey,
   emptyCheckoutStayDetailsDraft,
@@ -328,6 +329,59 @@ describe("multi-step booking checkout skeleton", () => {
     expect(screen.queryByRole("button", { name: "ادامه به نهایی‌سازی" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "بازگشت به اقامتگاه‌ها" }));
     expect(navigation.push).toHaveBeenCalledWith("/properties");
+  });
+
+  it.each(["saved", "missing", "invalid"])("waits for cart initialization before resolving a %s selection", async (selection) => {
+    if (selection === "saved") persistCart();
+    if (selection === "invalid") sessionStorage.setItem(bookingCartStorageKey, "{invalid");
+    const useCart = bookingCart.useBookingCart;
+    const delayedInitialization = vi.spyOn(bookingCart, "useBookingCart")
+      .mockImplementation(() => ({ ...useCart(), hydrated: false }));
+    try {
+      const view = render(<BookingCheckoutFlow />);
+      expect(screen.getByRole("status").textContent).toContain("در حال بازیابی انتخاب‌های رزرو شما");
+      expect(screen.queryByText("انتخاب رزروی پیدا نشد")).toBeNull();
+      expect(checkout.create).not.toHaveBeenCalled();
+      expect(navigation.push).not.toHaveBeenCalled();
+
+      delayedInitialization.mockRestore();
+      view.rerender(<BookingCheckoutFlow />);
+      if (selection === "saved") {
+        expect(await screen.findByText("اتاق شاه‌نشین")).toBeTruthy();
+        expect(screen.queryByText("انتخاب رزروی پیدا نشد")).toBeNull();
+        expect(JSON.parse(sessionStorage.getItem(bookingCartStorageKey)!).idempotencyKey).toBe("checkout-stable-key");
+      } else {
+        expect(await screen.findByText("انتخاب رزروی پیدا نشد")).toBeTruthy();
+        expect(screen.queryByRole("status")).toBeNull();
+        expect(screen.getByText(/سبد رزرو خالی یا منقضی شده است/)).toBeTruthy();
+      }
+    } finally {
+      delayedInitialization.mockRestore();
+    }
+  });
+
+  it("keeps a loading state after successful creation while navigation has not mounted the destination", async () => {
+    persistCart();
+    signIn();
+    navigation.step = "review";
+    let resolveCreation!: (value: { sessionCode: string }) => void;
+    checkout.create.mockImplementationOnce(() => new Promise(resolve => { resolveCreation = resolve; }));
+    render(<BookingCheckoutFlow />);
+    fireEvent.click(await screen.findByRole("button", { name: "ثبت رزرو و ادامه به پرداخت" }));
+    await waitFor(() => expect(checkout.create).toHaveBeenCalledOnce());
+    expect(screen.queryByText("انتخاب رزروی پیدا نشد")).toBeNull();
+    expect(sessionStorage.getItem(bookingCartStorageKey)).not.toBeNull();
+
+    await act(async () => resolveCreation({ sessionCode: "BS-100" }));
+    expect(navigation.push).toHaveBeenCalledWith("/account/booking-sessions/BS-100");
+    expect(sessionStorage.getItem(lastBookingSessionCodeKey)).toBe("BS-100");
+    expect(sessionStorage.getItem(bookingCartStorageKey)).toBeNull();
+    expect(screen.queryByText("انتخاب رزروی پیدا نشد")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("در حال انتقال به جزئیات رزرو");
+    expect(screen.getByRole("status").getAttribute("aria-busy")).toBe("true");
+    expect(checkout.create).toHaveBeenCalledOnce();
+    expect(checkout.revalidate).toHaveBeenCalledOnce();
+    expect(navigation.push).toHaveBeenCalledOnce();
   });
 
   it("does not call a booking API merely by entering Steps 2 and 3", async () => {

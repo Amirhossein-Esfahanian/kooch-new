@@ -84,6 +84,7 @@ export function BookingCheckoutContent({
   const confirmedSessionRef = useRef<{ userId: number; key: string; sessionCode: string; href: string } | null>(null);
   const linkedGuestInitializedRef = useRef(false);
   const [finalizing, setFinalizing] = useState(false);
+  const [navigatingUserId, setNavigatingUserId] = useState<number | null>(null);
   const [showExistingOrderRecovery, setShowExistingOrderRecovery] = useState(false);
   const [finalizationMessage, setFinalizationMessage] = useState<{
     tone: "error" | "info";
@@ -282,6 +283,8 @@ export function BookingCheckoutContent({
         ? `/book/${encodeURIComponent(directEntry.propertySlug)}/reservations/${encodeURIComponent(sessionCode)}`
         : `/account/booking-sessions/${encodeURIComponent(sessionCode)}`;
       confirmedSessionRef.current = { userId, key: cart.idempotencyKey!, sessionCode, href };
+      // Clearing a completed cart is not an empty selection while the route is loading.
+      setNavigatingUserId(userId);
       // Browser storage failure must not turn a confirmed server creation into a failed attempt.
       try {
         sessionStorage.setItem(lastBookingSessionCodeKey, sessionCode);
@@ -329,6 +332,7 @@ export function BookingCheckoutContent({
       complete(created.sessionCode);
     } catch (error) {
       if (!checkoutMountedRef.current) return;
+      setNavigatingUserId(null);
       if (isDialog && error instanceof DirectBookingCheckoutError && error.status === 409) {
         setShowExistingOrderRecovery(true);
       }
@@ -348,15 +352,17 @@ export function BookingCheckoutContent({
     }
   }, [auth, cart, isDialog, router, showInformation, stayDetailsDraft]);
 
-  if (!cart.hydrated) {
+  const navigatingToSession = navigatingUserId !== null && navigatingUserId === auth.user?.userId;
+  if (!cart.hydrated || navigatingToSession) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
         <div
           aria-live="polite"
+          aria-busy="true"
           className="rounded-lg border border-border bg-card p-6 text-sm font-bold text-muted-foreground"
           role="status"
         >
-          در حال بازیابی انتخاب‌های رزرو شما...
+          {navigatingToSession ? "در حال انتقال به جزئیات رزرو..." : "در حال بازیابی انتخاب‌های رزرو شما..."}
         </div>
       </div>
     );
