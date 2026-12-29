@@ -21,7 +21,12 @@ import { apiRequest } from "@/lib/owner-api";
 import { createUuid } from "@/lib/uuid";
 import styles from "./page.module.css";
 
-type Balance = { currency: string; balance: number; withdrawableBalance: number; nonWithdrawableBalance: number };
+type Balance = {
+  currency: string; balance: number; withdrawableBalance: number; nonWithdrawableBalance: number;
+  heldBalance?: number | null; reservedBalance?: number | null; totalUnexpiredBalance?: number | null;
+  expiredHeldBalance?: number | null; expiredReservedBalance?: number | null;
+};
+const knownAmount = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value);
 type WithdrawalStatus = "Pending" | "Approved" | "Paid" | "Rejected" | "Cancelled";
 type Withdrawal = { id: number; currency: string; amount: number; status: WithdrawalStatus; requestedAtUtc: string };
 type WalletTransaction = { id: number; amount: number; direction: "Credit" | "Debit"; currency: string; createdAtUtc: string };
@@ -44,7 +49,7 @@ function WalletSkeleton({ kind }: { kind: "balance" | "transactions" | "withdraw
     <span className="sr-only">{label}</span>
     {kind === "balance" ? <div className={styles.balanceCard} aria-hidden="true">
       <div className={styles.primaryBalance}><div className={styles.skeletonGroup}><AccountSkeleton className={styles.skeletonLabel} /><AccountSkeleton className={styles.skeletonAmount} /></div></div>
-      <div className={styles.secondaryBalances}>{[0, 1].map(index => <div className={styles.skeletonGroup} key={index}><AccountSkeleton className={styles.skeletonLabel} /><AccountSkeleton className={styles.skeletonValue} /></div>)}</div>
+      <div className={styles.secondaryBalances}>{[0, 1, 2, 3].map(index => <div className={styles.skeletonGroup} key={index}><AccountSkeleton className={styles.skeletonLabel} /><AccountSkeleton className={styles.skeletonValue} /></div>)}</div>
     </div> : <div className={styles.skeletonRows} aria-hidden="true">
       {[0, 1, 2].map(index => <div className={kind === "transactions" ? styles.transactionSkeletonRow : styles.withdrawalSkeletonRow} key={index}>
         {Array.from({ length: kind === "transactions" ? 3 : 4 }, (_, field) => <AccountSkeleton key={field} />)}
@@ -255,7 +260,11 @@ function AccountWalletContent({ userId, ready }: { userId: number; ready: boolea
     return <div role="status" className="grid min-h-[50vh] place-items-center px-5 text-sm font-semibold text-muted-foreground">در حال آماده‌سازی کیف پول...</div>;
   }
 
-  const money = (amount: number) => <>{formatCurrency(amount, { showCurrency: false })} <bdi dir="auto">{currencyLabel}</bdi></>;
+  const money = (amount: number | null | undefined) => knownAmount(amount)
+    ? <>{formatCurrency(amount, { showCurrency: false })} <bdi dir="auto">{currencyLabel}</bdi></> : "نامشخص";
+  const breakdownComplete = [balance?.balance, balance?.withdrawableBalance, balance?.nonWithdrawableBalance,
+    balance?.heldBalance, balance?.reservedBalance, balance?.totalUnexpiredBalance,
+    balance?.expiredHeldBalance, balance?.expiredReservedBalance].every(knownAmount);
   return <main className={styles.page} dir="rtl">
       <header className={styles.header}><h1>کیف پول من</h1>
         <p>موجودی‌های قابل استفاده و درخواست‌های برداشت خود را پیگیری کنید.</p>
@@ -275,9 +284,26 @@ function AccountWalletContent({ userId, ready }: { userId: number; ready: boolea
           {balance.withdrawableBalance > 0 && <KoochButton disabled={balanceLoading} onClick={openRequest}>درخواست برداشت</KoochButton>}
         </div>
         <div className={styles.secondaryBalances}>
-          <div><h3>قابل برداشت</h3><p>{money(balance.withdrawableBalance)}</p></div>
-          <div><h3>اعتبار غیرقابل برداشت</h3><p>{money(balance.nonWithdrawableBalance)}</p></div>
+          <div><h3>وجه نقد قابل برداشت</h3><p>{money(balance.withdrawableBalance)}</p></div>
+          <div><h3>اعتبار تبلیغاتی قابل استفاده</h3><p>{money(balance.nonWithdrawableBalance)}</p></div>
+          <div><h3>اعتبار مسدود برای پرداخت رزرو</h3><p>{money(balance.heldBalance)}</p>
+            {!knownAmount(balance.expiredHeldBalance) ? <small className={styles.balanceHelp}>سهم اعتبار منقضی‌شده: نامشخص</small> :
+              balance.expiredHeldBalance > 0 && <small className={styles.balanceHelp}>از این مبلغ، {money(balance.expiredHeldBalance)} از اعتبار منقضی‌شده است.</small>}
+          </div>
+          <div><h3>اعتبار رزروشده برای درخواست برداشت</h3><p>{money(balance.reservedBalance)}</p>
+            {!knownAmount(balance.expiredReservedBalance) ? <small className={styles.balanceHelp}>سهم اعتبار منقضی‌شده: نامشخص</small> :
+              balance.expiredReservedBalance > 0 && <small className={styles.balanceHelp}>از این مبلغ، {money(balance.expiredReservedBalance)} از اعتبار منقضی‌شده است.</small>}
+          </div>
         </div>
+        <p className={styles.balanceHelp}>اعتبار مسدود یا رزروشده موقتاً قابل استفاده نیست و لزوماً خرج نشده است.</p>
+        <div className={styles.totalBalance}>
+          <h3>کل اعتبار باقی‌ماندهٔ منقضی‌نشده</h3><p>{money(balance.totalUnexpiredBalance)}</p>
+        </div>
+        <p className={styles.balanceHelp}>این مجموع شامل سهم مسدود یا رزروشدهٔ اعتبارهای معتبر هم هست؛ آن را با مبالغ بالا جمع نکنید. سهم منقضی‌شده در این مجموع نیست و با رفع مسدودی دوباره قابل استفاده نمی‌شود.</p>
+        {!breakdownComplete && <KoochAlert variant="warning" role="status">
+          جزئیات کامل موجودی از سرویس دریافت نشده است؛ مقادیر نامشخص، صفر محسوب نمی‌شوند.{" "}
+          <KoochButton size="sm" variant="outline" disabled={balanceLoading} onClick={() => void loadBalance()}>دریافت دوباره جزئیات موجودی</KoochButton>
+        </KoochAlert>}
       </KoochCard>}
 
       <section aria-label="تراکنش‌های کیف پول" className={styles.section}>

@@ -148,11 +148,11 @@ describe("Guest account wallet", () => {
   it("shows three authoritative available balances separately and one currency", async () => {
     render(<Page />);
     expect(await screen.findByText("موجودی قابل استفاده")).not.toBeNull();
-    expect(screen.getByText("قابل برداشت")).not.toBeNull();
-    expect(screen.getByText("اعتبار غیرقابل برداشت")).not.toBeNull();
+    expect(screen.getByText("وجه نقد قابل برداشت")).not.toBeNull();
+    expect(screen.getByText("اعتبار تبلیغاتی قابل استفاده")).not.toBeNull();
     expect(screen.getByText(/۷٬۰۰۰٬۰۰۰/)).not.toBeNull();
     expect(screen.getByText(/۵٬۰۰۰٬۰۰۰/)).not.toBeNull();
-    expect(within(screen.getByText("اعتبار غیرقابل برداشت").parentElement as HTMLElement).getByText(/۲٬۰۰۰٬۰۰۰/)).not.toBeNull();
+    expect(within(screen.getByText("اعتبار تبلیغاتی قابل استفاده").parentElement as HTMLElement).getByText(/۲٬۰۰۰٬۰۰۰/)).not.toBeNull();
     expect(api).toHaveBeenCalledWith("/account/wallet?currency=IRR");
     expect(within(screen.getByRole("region", { name: "خلاصه کیف پول" })).getAllByText("تومان")).toHaveLength(3);
     expect(screen.queryByText(/IRR|EUR|USD/)).toBeNull();
@@ -161,7 +161,7 @@ describe("Guest account wallet", () => {
   it("hides withdrawal action when only nonwithdrawable funds are available", async () => {
     currentBalance = { currency: "IRR", balance: 2000000, withdrawableBalance: 0, nonWithdrawableBalance: 2000000 };
     render(<Page />);
-    await screen.findByText("اعتبار غیرقابل برداشت");
+    await screen.findByText("اعتبار تبلیغاتی قابل استفاده");
     expect(screen.queryByRole("button", { name: "درخواست برداشت" })).toBeNull();
   });
 
@@ -199,7 +199,7 @@ describe("Guest account wallet", () => {
     await waitFor(() => expect(api.mock.calls.filter(([path]) => path === "/account/wallet?currency=IRR")).toHaveLength(2));
     await waitFor(() => expect(api.mock.calls.filter(([path]) => path.startsWith("/account/wallet/withdrawals?"))).toHaveLength(2));
     expect(screen.getByText(/۴٬۰۰۰٬۰۰۰/)).not.toBeNull();
-    expect(within(screen.getByText("قابل برداشت").parentElement as HTMLElement).getByText(/۲٬۰۰۰٬۰۰۰/)).not.toBeNull();
+    expect(within(screen.getByText("وجه نقد قابل برداشت").parentElement as HTMLElement).getByText(/۲٬۰۰۰٬۰۰۰/)).not.toBeNull();
   });
 
   it("retries a timeout with the same key even after the reserved balance becomes zero", async () => {

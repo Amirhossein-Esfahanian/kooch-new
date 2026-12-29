@@ -9,9 +9,13 @@
 .mainAmount { margin-block-start: 0.25rem; font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 700; line-height: 1.6; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .balanceCard bdi { font-size: 0.75rem; font-weight: 400; color: var(--muted-foreground); }
 .secondaryBalances { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem; padding-block-start: 1rem; border-block-start: 1px solid var(--border); }
-.secondaryBalances > div { display: grid; gap: 0.25rem; min-width: 0; }
+.secondaryBalances > div { display: grid; align-content: start; gap: 0.25rem; min-width: 0; }
 .secondaryBalances h3 { color: var(--muted-foreground); font-size: 0.8125rem; font-weight: 500; line-height: 1.8; }
 .secondaryBalances p { font-size: 1.125rem; font-weight: 600; line-height: 1.8; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.balanceHelp { display: block; color: var(--muted-foreground); font-size: 0.8125rem; font-weight: 400; line-height: 1.8; overflow-wrap: anywhere; }
+.totalBalance { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; min-width: 0; padding-block-start: 1rem; border-block-start: 1px solid var(--border); }
+.totalBalance h3 { color: var(--muted-foreground); font-size: 0.8125rem; font-weight: 500; line-height: 1.8; }
+.totalBalance p { font-size: 1.125rem; font-weight: 600; line-height: 1.8; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .section { display: grid; gap: 0.75rem; min-width: 0; margin-block-start: 0.5rem; }
 .section > h2 { font-size: 1.0625rem; font-weight: 700; line-height: 1.8; }
 .section table { overflow-wrap: anywhere; }
@@ -29,7 +33,7 @@
 .transactionSkeletonRow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .withdrawalSkeletonRow { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .skeletonRows > div + div { border-block-start: 1px solid var(--border); }
-@media (min-width: 480px) { .secondaryBalances { grid-template-columns: repeat(2, minmax(0, 1fr)); } .secondaryBalances > div + div { padding-inline-start: 1rem; border-inline-start: 1px solid var(--border); } }
+@media (min-width: 480px) { .secondaryBalances { grid-template-columns: repeat(2, minmax(0, 1fr)); } .secondaryBalances > div:nth-child(even) { padding-inline-start: 1rem; border-inline-start: 1px solid var(--border); } }
 @media (min-width: 640px) { .page { padding-inline: 1.5rem; } }
 @media (min-width: 1024px) { .page { padding-block-start: 0; padding-inline-end: 0; } }
 @media (max-width: 479px) { .header, .balanceCard.balanceCard, .empty { padding: 1rem; } .primaryBalance > button { width: 100%; } }
