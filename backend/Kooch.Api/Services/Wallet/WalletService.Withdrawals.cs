@@ -63,19 +63,10 @@ public sealed partial class WalletService
         var now = timeProvider.GetUtcNow().UtcDateTime;
         foreach (var account in accounts)
         {
-            var available = await GetBalanceAsync(userId, account.Currency, cancellationToken);
-            var held = await context.WalletHoldAllocations.AsNoTracking()
-                .Where(allocation => allocation.WalletAccountId == account.Id &&
-                    allocation.WalletHold.Status == WalletHoldStatus.Active &&
-                    allocation.WalletHold.ExpiresAtUtc > now)
-                .SumAsync(allocation => (decimal?)allocation.Amount, cancellationToken) ?? 0m;
-            var reserved = await context.WalletWithdrawalAllocations.AsNoTracking()
-                .Where(allocation => allocation.WalletAccountId == account.Id &&
-                    (allocation.WalletWithdrawalRequest.Status == WalletWithdrawalStatus.Pending ||
-                     allocation.WalletWithdrawalRequest.Status == WalletWithdrawalStatus.Approved))
-                .SumAsync(allocation => (decimal?)allocation.Amount, cancellationToken) ?? 0m;
+            var available = await GetBalanceAtAsync(userId, account.Currency, now, cancellationToken);
             balances.Add(new(account.Currency, available.Balance, available.WithdrawableBalance,
-                available.NonWithdrawableBalance, held, reserved));
+                available.NonWithdrawableBalance, available.HeldBalance, available.ReservedBalance,
+                available.TotalUnexpiredBalance, available.ExpiredHeldBalance, available.ExpiredReservedBalance));
         }
         return balances;
     }

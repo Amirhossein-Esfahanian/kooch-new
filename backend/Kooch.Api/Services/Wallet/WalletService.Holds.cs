@@ -7,19 +7,22 @@ namespace Kooch.Api.Services.Wallet;
 public sealed partial class WalletService
 {
     private sealed record AvailableLot(int Id, bool IsWithdrawable, DateTime? ExpiresAtUtc,
-        DateTime CreatedAtUtc, decimal Available);
+        DateTime CreatedAtUtc, decimal Remaining, decimal Held, decimal Reserved)
+    {
+        public decimal Available => Remaining - Held - Reserved;
+    }
 
-    private IQueryable<AvailableLot> AvailableLots(int userId, string currency, DateTime now) =>
+    private IQueryable<AvailableLot> AvailableLots(int userId, string currency, DateTime now, bool includeExpired = false) =>
         context.WalletLots.AsNoTracking()
             .Where(lot => lot.WalletAccount.UserId == userId && lot.WalletAccount.Currency == currency &&
-                (!lot.ExpiresAtUtc.HasValue || lot.ExpiresAtUtc > now))
+                (includeExpired || !lot.ExpiresAtUtc.HasValue || lot.ExpiresAtUtc > now))
             .Select(lot => new AvailableLot(lot.Id, lot.IsWithdrawable, lot.ExpiresAtUtc, lot.CreatedAtUtc,
                 (context.WalletEntries.Where(entry => entry.WalletLotId == lot.Id)
-                    .Sum(entry => (decimal?)(entry.Direction == WalletEntryDirection.Credit ? entry.Amount : -entry.Amount)) ?? 0m)
-                - (context.WalletHoldAllocations.Where(allocation => allocation.WalletLotId == lot.Id &&
+                    .Sum(entry => (decimal?)(entry.Direction == WalletEntryDirection.Credit ? entry.Amount : -entry.Amount)) ?? 0m),
+                (context.WalletHoldAllocations.Where(allocation => allocation.WalletLotId == lot.Id &&
                         allocation.WalletHold.Status == WalletHoldStatus.Active && allocation.WalletHold.ExpiresAtUtc > now)
-                    .Sum(allocation => (decimal?)allocation.Amount) ?? 0m)
-                - (context.WalletWithdrawalAllocations.Where(allocation => allocation.WalletLotId == lot.Id &&
+                    .Sum(allocation => (decimal?)allocation.Amount) ?? 0m),
+                (context.WalletWithdrawalAllocations.Where(allocation => allocation.WalletLotId == lot.Id &&
                         (allocation.WalletWithdrawalRequest.Status == WalletWithdrawalStatus.Pending ||
                          allocation.WalletWithdrawalRequest.Status == WalletWithdrawalStatus.Approved))
                     .Sum(allocation => (decimal?)allocation.Amount) ?? 0m)));

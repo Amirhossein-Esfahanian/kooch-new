@@ -8,20 +8,35 @@ namespace Kooch.Api.Services.Wallet;
 
 public sealed partial class WalletService(KoochDbContext context, TimeProvider timeProvider)
 {
-    public async Task<WalletBalanceResponse> GetBalanceAsync(int userId, string currency,
-        CancellationToken cancellationToken = default)
+    public Task<WalletBalanceResponse> GetBalanceAsync(int userId, string currency,
+        CancellationToken cancellationToken = default) =>
+        GetBalanceAtAsync(userId, NormalizeCurrency(currency), timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
+
+    private async Task<WalletBalanceResponse> GetBalanceAtAsync(int userId, string currency, DateTime now,
+        CancellationToken cancellationToken)
     {
-        currency = NormalizeCurrency(currency);
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        var lots = await AvailableLots(userId, currency, now).ToListAsync(cancellationToken);
+        // A single scoped projection and reference time keep all breakdown fields aligned.
+        // Allocation callers retain the default unexpired-lots filter.
+        var lots = await AvailableLots(userId, currency, now, includeExpired: true).ToListAsync(cancellationToken);
         decimal withdrawable = 0m, nonWithdrawable = 0m;
+        decimal held = 0m, reserved = 0m, unexpired = 0m, expiredHeld = 0m, expiredReserved = 0m;
         foreach (var lot in lots)
         {
+            held += lot.Held;
+            reserved += lot.Reserved;
+            if (lot.ExpiresAtUtc <= now)
+            {
+                expiredHeld += lot.Held;
+                expiredReserved += lot.Reserved;
+                continue;
+            }
+            unexpired += lot.Remaining;
             var available = Math.Max(0m, lot.Available);
             if (lot.IsWithdrawable) withdrawable += available;
             else nonWithdrawable += available;
         }
-        return new(currency, withdrawable + nonWithdrawable, withdrawable, nonWithdrawable);
+        return new(currency, withdrawable + nonWithdrawable, withdrawable, nonWithdrawable,
+            held, reserved, unexpired, expiredHeld, expiredReserved);
     }
 
     public async Task<int> CreateCreditAsync(WalletCreditCommand command,

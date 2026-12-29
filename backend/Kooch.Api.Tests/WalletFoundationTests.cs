@@ -206,6 +206,180 @@ public sealed class WalletFoundationTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => controller.Get());
     }
 
+    [Fact]
+    public async Task BalanceBreakdownReconcilesCashPromotionsHoldsAndWithdrawalsWithoutDoubleCounting()
+    {
+        using var db = new Database();
+        await db.Service.CreateCreditAsync(Credit(100.01m));
+        await db.Service.CreateCreditAsync(Credit(40.34m) with { SourceType = WalletSourceType.PromotionalCredit });
+        await db.Service.CreateHoldAsync(1, "IRR", 25m, Now.AddMinutes(10));
+        await db.Service.CreateWithdrawalAsync(1, "IRR", 30m, Guid.NewGuid().ToString());
+        db.Context.ChangeTracker.Clear();
+        db.Failure.Enabled = true; // Any SaveChanges call would fail: balance reads must not write.
+        var balance = await db.Service.GetBalanceAsync(1, " irr ");
+        Assert.Equal(85.35m, balance.Balance);
+        Assert.Equal(70.01m, balance.WithdrawableBalance);
+        Assert.Equal(15.34m, balance.NonWithdrawableBalance);
+        Assert.Equal(25m, balance.HeldBalance);
+        Assert.Equal(30m, balance.ReservedBalance);
+        Assert.Equal(140.35m, balance.TotalUnexpiredBalance);
+        Assert.Equal(0m, balance.ExpiredHeldBalance);
+        Assert.Equal(0m, balance.ExpiredReservedBalance);
+        AssertBreakdownReconciles(balance);
+        var admin = Assert.Single(await db.Service.GetAdminUserBalancesAsync(1));
+        Assert.Equal(balance, new WalletBalanceResponse(admin.Currency, admin.Balance, admin.WithdrawableBalance,
+            admin.NonWithdrawableBalance, admin.HeldBalance, admin.ReservedBalance,
+            admin.TotalUnexpiredBalance, admin.ExpiredHeldBalance, admin.ExpiredReservedBalance));
+        Assert.Empty(db.Context.ChangeTracker.Entries());
+        Assert.Equal(2, await db.Context.WalletEntries.CountAsync());
+    }
+
+    [Theory]
+    [InlineData("active")]
+    [InlineData("released")]
+    [InlineData("consumed")]
+    public async Task BalanceBreakdownSeparatesProtectedHoldsOnExpiredLots(string state)
+    {
+        using var db = new Database();
+        await db.Service.CreateCreditAsync(Credit(40m) with
+        {
+            SourceType = WalletSourceType.PromotionalCredit, ExpiresAtUtc = Now.AddMinutes(1)
+        });
+        await db.Service.CreateCreditAsync(Credit(50m));
+        var hold = await db.Service.CreateHoldAsync(1, "IRR", 25m, Now.AddMinutes(10));
+        db.Clock.UtcNow = Now.AddMinutes(1); // The exact lot-expiry boundary, before hold expiry.
+        if (state == "released") await db.Service.ReleaseHoldAsync(1, "IRR", hold);
+        if (state == "consumed") await db.Service.ConsumeHoldAsync(1, "IRR", hold);
+        var balance = await db.Service.GetBalanceAsync(1, "IRR");
+        Assert.Equal(50m, balance.Balance);
+        Assert.Equal(50m, balance.WithdrawableBalance);
+        Assert.Equal(0m, balance.NonWithdrawableBalance);
+        Assert.Equal(50m, balance.TotalUnexpiredBalance);
+        Assert.Equal(state == "active" ? 25m : 0m, balance.HeldBalance);
+        Assert.Equal(balance.HeldBalance, balance.ExpiredHeldBalance);
+        AssertBreakdownReconciles(balance);
+        var admin = Assert.Single(await db.Service.GetAdminUserBalancesAsync(1));
+        Assert.Equal(balance.HeldBalance, admin.HeldBalance);
+        Assert.Equal(balance.ExpiredHeldBalance, admin.ExpiredHeldBalance);
+        Assert.Equal(balance.TotalUnexpiredBalance, admin.TotalUnexpiredBalance);
+        Assert.Equal(2, await db.Context.WalletLots.CountAsync());
+        Assert.Equal(state == "consumed" ? 3 : 2, await db.Context.WalletEntries.CountAsync());
+    }
+
+    [Theory]
+    [InlineData(WalletWithdrawalStatus.Pending)]
+    [InlineData(WalletWithdrawalStatus.Approved)]
+    [InlineData(WalletWithdrawalStatus.Rejected)]
+    [InlineData(WalletWithdrawalStatus.Paid)]
+    public async Task BalanceBreakdownSeparatesWithdrawalReservationsOnExpiredLots(WalletWithdrawalStatus state)
+    {
+        using var db = new Database();
+        await db.Service.CreateCreditAsync(Credit(100m) with { ExpiresAtUtc = Now.AddMinutes(1) });
+        await db.Service.CreateCreditAsync(Credit(50m));
+        var withdrawal = await db.Service.CreateWithdrawalAsync(1, "IRR", 30m, Guid.NewGuid().ToString());
+        if (state is WalletWithdrawalStatus.Approved or WalletWithdrawalStatus.Paid)
+            await db.Service.ApproveWithdrawalAsync(withdrawal.Id, 2);
+        if (state == WalletWithdrawalStatus.Rejected)
+            await db.Service.RejectWithdrawalAsync(withdrawal.Id, 2);
+        db.Clock.UtcNow = Now.AddMinutes(1);
+        if (state == WalletWithdrawalStatus.Paid)
+            await db.Service.PayWithdrawalAsync(withdrawal.Id, 2, new()
+            {
+                PayoutMethod = SettlementPaymentMethod.BankTransfer, ReferenceNumber = "breakdown-payout",
+                PaidAtUtc = new DateTimeOffset(db.Clock.UtcNow)
+            });
+        var balance = await db.Service.GetBalanceAsync(1, "IRR");
+        Assert.Equal(50m, balance.Balance);
+        Assert.Equal(50m, balance.TotalUnexpiredBalance);
+        Assert.Equal(state is WalletWithdrawalStatus.Pending or WalletWithdrawalStatus.Approved ? 30m : 0m, balance.ReservedBalance);
+        Assert.Equal(balance.ReservedBalance, balance.ExpiredReservedBalance);
+        AssertBreakdownReconciles(balance);
+        var admin = Assert.Single(await db.Service.GetAdminUserBalancesAsync(1));
+        Assert.Equal(balance.ReservedBalance, admin.ReservedBalance);
+        Assert.Equal(balance.ExpiredReservedBalance, admin.ExpiredReservedBalance);
+        Assert.Equal(balance.TotalUnexpiredBalance, admin.TotalUnexpiredBalance);
+    }
+
+    [Fact]
+    public async Task BalanceBreakdownIgnoresElapsedHoldsWithoutExpiringThemOrWriting()
+    {
+        using var db = new Database();
+        await db.Service.CreateCreditAsync(Credit(100m));
+        await db.Service.CreateHoldAsync(1, "IRR", 25m, Now.AddMinutes(1));
+        db.Clock.UtcNow = Now.AddMinutes(1);
+        db.Failure.Enabled = true;
+        var balance = await db.Service.GetBalanceAsync(1, "IRR");
+        Assert.Equal(100m, balance.Balance);
+        Assert.Equal(100m, balance.TotalUnexpiredBalance);
+        Assert.Equal(0m, balance.HeldBalance);
+        Assert.Equal(0m, balance.ExpiredHeldBalance);
+        Assert.Equal(WalletHoldStatus.Active, (await db.Context.WalletHolds.SingleAsync()).Status);
+        Assert.Single(await db.Context.WalletEntries.ToListAsync());
+        AssertBreakdownReconciles(balance);
+    }
+
+    [Fact]
+    public async Task BalanceBreakdownRemainsScopedToAuthenticatedUserAndCurrency()
+    {
+        using var db = new Database();
+        await db.Service.CreateCreditAsync(Credit(100m));
+        await db.Service.CreateHoldAsync(1, "IRR", 20m, Now.AddMinutes(10));
+        await db.Service.CreateWithdrawalAsync(1, "IRR", 10m, Guid.NewGuid().ToString());
+        await db.Service.CreateCreditAsync(Credit(999m) with { UserId = 2 });
+        await db.Service.CreateHoldAsync(2, "IRR", 111m, Now.AddMinutes(10));
+        await db.Service.CreateCreditAsync(Credit(50m) with { Currency = "USD" });
+        var http = new DefaultHttpContext();
+        http.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "1")], "test"));
+        http.Request.QueryString = new QueryString("?userId=2&walletAccountId=2");
+        var controller = new AccountWalletController(db.Service) { ControllerContext = new() { HttpContext = http } };
+        var balance = Assert.IsType<WalletBalanceResponse>(Assert.IsType<OkObjectResult>((await controller.Get("IRR")).Result).Value);
+        Assert.Equal(70m, balance.Balance);
+        Assert.Equal(100m, balance.TotalUnexpiredBalance);
+        Assert.Equal(20m, balance.HeldBalance);
+        Assert.Equal(10m, balance.ReservedBalance);
+        AssertBreakdownReconciles(balance);
+        var usd = await db.Service.GetBalanceAsync(1, "USD");
+        Assert.Equal(50m, usd.TotalUnexpiredBalance);
+        Assert.Equal(0m, usd.HeldBalance);
+        Assert.Equal(0m, usd.ReservedBalance);
+        Assert.Equal(new WalletBalanceResponse("USD", 0, 0, 0), await db.Service.GetBalanceAsync(2, "USD"));
+    }
+
+    private static void AssertBreakdownReconciles(WalletBalanceResponse balance)
+    {
+        Assert.Equal(balance.Balance, balance.WithdrawableBalance + balance.NonWithdrawableBalance);
+        Assert.Equal(balance.TotalUnexpiredBalance, balance.Balance + balance.HeldBalance - balance.ExpiredHeldBalance
+            + balance.ReservedBalance - balance.ExpiredReservedBalance);
+    }
+
+    [Fact]
+    public async Task BalanceBreakdownCountsConsumedFundingAndPaidWithdrawalsOnlyThroughLedgerDebits()
+    {
+        using var db = new Database();
+        await db.Service.CreateCreditAsync(Credit(100m));
+        await db.Service.CreateCreditAsync(Credit(40m) with { SourceType = WalletSourceType.PromotionalCredit });
+        var hold = await db.Service.CreateHoldAsync(1, "IRR", 60m, Now.AddMinutes(10));
+        await db.Service.ConsumeHoldAsync(1, "IRR", hold);
+        var afterConsumption = await db.Service.GetBalanceAsync(1, "IRR");
+        Assert.Equal(80m, afterConsumption.TotalUnexpiredBalance);
+        Assert.Equal(0m, afterConsumption.HeldBalance);
+        Assert.Equal(0m, afterConsumption.NonWithdrawableBalance);
+        AssertBreakdownReconciles(afterConsumption);
+        var withdrawal = await db.Service.CreateWithdrawalAsync(1, "IRR", 30m, Guid.NewGuid().ToString());
+        await db.Service.ApproveWithdrawalAsync(withdrawal.Id, 2);
+        await db.Service.PayWithdrawalAsync(withdrawal.Id, 2, new()
+        {
+            PayoutMethod = SettlementPaymentMethod.BankTransfer, ReferenceNumber = "breakdown-cash",
+            PaidAtUtc = new DateTimeOffset(Now)
+        });
+        var afterPayment = await db.Service.GetBalanceAsync(1, "IRR");
+        Assert.Equal(50m, afterPayment.TotalUnexpiredBalance);
+        Assert.Equal(50m, afterPayment.Balance);
+        Assert.Equal(0m, afterPayment.ReservedBalance);
+        AssertBreakdownReconciles(afterPayment);
+        Assert.Equal(5, await db.Context.WalletEntries.CountAsync()); // Two credits, two hold debits, one payout debit.
+    }
+
     [Theory]
     [InlineData("amount")]
     [InlineData("direction")]
@@ -489,6 +663,9 @@ public sealed class WalletFoundationTests
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
+            foreach (var property in builder.Model.GetEntityTypes().SelectMany(type => type.GetProperties())
+                         .Where(property => property.GetColumnType() == "nvarchar(max)"))
+                property.SetColumnType("TEXT");
             builder.Entity<WalletAccount>().Property(a => a.RowVersion).ValueGeneratedNever();
         }
     }
