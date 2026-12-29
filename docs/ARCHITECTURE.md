@@ -463,9 +463,11 @@ No broad refactor without a specific architecture decision.
 
 ## 12. Future architecture
 
+Wallet core is implemented (6F-20); see [canonical Wallet architecture](../gpt/Kooch_Architecture.md#wallet--معماری-فعلی) for ledger/lots, holds, funding, idempotency, reconciliation and read contracts. Verification evidence and limitations are recorded in [Current State](../gpt/%23%2005_Current_State.md). The repository currently ignores `gpt/`; these local source-of-truth documents must be retained separately unless tracking policy is explicitly changed.
+
 Potential future extensions:
 
-- wallet/coupons
+- guest Wallet top-up, administrative adjustments and coupons (not the implemented Wallet core)
 - notifications
 - refund/reversal/adjustment workflows
 - OTA / channel manager

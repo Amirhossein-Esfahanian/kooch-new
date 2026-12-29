@@ -79,7 +79,8 @@ These are planned candidates, not automatic commitments. Choose one explicitly b
 | GUEST-01 | P1 | 🚧 | Guest Workspace | Continue Guest workspace expansion |
 | REPORT-01 | P1 | ⏳ | Reports | Analytical reporting; keep separate from operational Finance |
 | PROMO-01 | P1 | 🚧 | Promotions | Promotion/rate-plan improvements as required |
-| WALLET-01 | P2 | ⏳ | Future | Wallet |
+| WALLET-01 | P2 | ✅ | Implemented scope | Wallet 6F-20 core and UI; [verification and limitations](../gpt/%23%2005_Current_State.md) |
+| WALLET-02 | P2 | ⏳ | Deferred | Guest top-up, administrative adjustments, provenance gaps and remaining SQL Server/browser verification; [canonical backlog](../gpt/06_Backlog.md) |
 | COUPON-01 | P2 | ⏳ | Future | Coupons |
 | OTA-01 | P2 | ⏳ | Future | OTA / Channel Manager |
 

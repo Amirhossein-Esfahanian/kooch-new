@@ -132,7 +132,7 @@ Not all long-term features are complete. The following remain candidates for fut
 - full refunds/reversals/adjustments workflow
 - settlement notifications and delivery tracking
 - broader accounting/reporting experiences
-- wallet/coupons
+- Wallet core is implemented through 6F-20; guest top-up and administrative adjustments remain deferred. Coupons are separate future work. See [current state and verification](../gpt/%23%2005_Current_State.md) and [Wallet architecture](../gpt/Kooch_Architecture.md#wallet--معماری-فعلی).
 - OTA / channel-manager integration
 - cloud/local synchronization
 
