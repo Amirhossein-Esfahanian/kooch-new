@@ -10,6 +10,7 @@ import { KoochCard } from "@/components/KoochCard";
 import { KoochConfirmDialog } from "@/components/KoochConfirmDialog";
 import { KoochDialog } from "@/components/KoochDialog";
 import { GuestCreateDialog } from "./GuestCreateDialog";
+import { GuestWalletReconciliation } from "./GuestWalletReconciliation";
 import { KoochDatePicker } from "@/components/KoochDatePicker";
 import { guestBirthDateOptions } from "./guest-birth-date";
 import {
@@ -31,6 +32,7 @@ import { apiRequest } from "@/lib/owner-api";
 import { validateIranianNationalCode } from "@/lib/iran-national-code";
 import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
 import { formatDateTime } from "@/lib/account-reservations";
+import { validWalletReconciliationScope } from "@/lib/wallet-reconciliation";
 
 export type GuestResponse = {
   id: number;
@@ -173,6 +175,8 @@ export function GuestManagement() {
   const router = useRouter();
   const session = useAuthSession();
   const canViewWallet = session.platformRole === "SuperAdmin" || session.platformPermissions.includes("ManagePayments");
+  const canReconcileWallet = session.platformRole === "SuperAdmin" ||
+    (session.platformRole === "AdminAssistant" && session.platformPermissions.includes("ManagePayments"));
   const [guests, setGuests] = useState<GuestResponse[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -184,6 +188,12 @@ export function GuestManagement() {
   const [nationalCodeError, setNationalCodeError] = useState("");
   const [walletGuest, setWalletGuest] = useState<GuestResponse | null>(null);
   const walletUserId = walletGuest?.userId ?? null;
+  const [reconciliation, setReconciliation] = useState<{ guestId: number; userId: number; currency: string; actorId: number | undefined } | null>(null);
+  const activeReconciliation = reconciliation && canReconcileWallet && walletGuest?.id === reconciliation.guestId &&
+    walletUserId === reconciliation.userId && session.user?.userId === reconciliation.actorId ? reconciliation : null;
+  useEffect(() => {
+    setReconciliation(null);
+  }, [walletGuest?.id, walletUserId, session.user?.userId, canReconcileWallet]);
   const [walletBalances, setWalletBalances] = useState<AdminWalletBalance[]>([]);
   const [walletLoading, setWalletLoading] = useState(false);
   const [walletError, setWalletError] = useState("");
@@ -548,7 +558,8 @@ export function GuestManagement() {
         </form>
       </KoochDialog>
 
-      <KoochDialog open={walletGuest !== null} onOpenChange={open => { if (!open) setWalletGuest(null); }} title="کیف پول مهمان" size="sm">
+      {/* Only one modal owns focus at a time; wallet state remains mounted in this page. */}
+      {!activeReconciliation && <KoochDialog open={walletGuest !== null} onOpenChange={open => { if (!open) { setWalletGuest(null); setReconciliation(null); } }} title="کیف پول مهمان" size="sm">
         {walletGuest && <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
             مهمان: <strong className="text-foreground">{walletGuest.fullName || `${walletGuest.firstName ?? ""} ${walletGuest.lastName ?? ""}`.trim() || "—"}</strong>
@@ -565,7 +576,14 @@ export function GuestManagement() {
               <div className="grid gap-3">
                 {walletBalances.map(wallet => (
                   <div key={wallet.currency} className="space-y-2 rounded-lg border border-border p-3 text-sm">
-                    <h4 className="font-semibold text-foreground">واحد پول: <span>{currencyLabel}</span></h4>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-semibold text-foreground">واحد پول: <span>{currencyLabel}</span></h4>
+                      {canReconcileWallet && walletUserId !== null && validWalletReconciliationScope(walletUserId, wallet.currency) &&
+                        <KoochButton type="button" size="sm" variant="outline" aria-label={`بررسی صحت کیف پول ${wallet.currency}`}
+                          onClick={() => setReconciliation({ guestId: walletGuest.id, userId: walletUserId, currency: wallet.currency, actorId: session.user?.userId })}>
+                          بررسی صحت کیف پول
+                        </KoochButton>}
+                    </div>
                     <dl className="grid gap-2">
                       {([
                         ["قابل استفاده", wallet.balance],
@@ -602,7 +620,11 @@ export function GuestManagement() {
               </div>}
           </section>
         </div>}
-      </KoochDialog>
+      </KoochDialog>}
+      {activeReconciliation && <GuestWalletReconciliation
+        key={`${activeReconciliation.guestId}:${activeReconciliation.userId}:${activeReconciliation.currency}:${activeReconciliation.actorId}`}
+        guestId={activeReconciliation.guestId} userId={activeReconciliation.userId} currency={activeReconciliation.currency}
+        guestName={walletGuest?.fullName || "مهمان"} onClose={() => setReconciliation(null)} />}
     </div>
   );
 }
