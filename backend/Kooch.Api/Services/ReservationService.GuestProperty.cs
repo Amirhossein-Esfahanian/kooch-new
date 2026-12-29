@@ -7,7 +7,7 @@ namespace Kooch.Api.Services;
 public partial class ReservationService
 {
     private IQueryable<PropertyImage> GuestPropertyImages() => dbContext.PropertyImages.AsNoTracking()
-        .Where(image => image.RoomTypeId == null && image.RoomId == null);
+        .ForPropertyCover();
 
     private async Task ApplyGuestPropertyImagesAsync(IReadOnlyList<ReservationListItemResponse> rows, CancellationToken ct)
     {
@@ -29,7 +29,6 @@ public partial class ReservationService
         // then configured ordering. Do not substitute room images or expose image metadata.
         response.PropertyCoverImageUrl = await GuestPropertyImages()
             .Where(image => image.PropertyId == reservation.PropertyId)
-            .OrderByDescending(image => image.IsCover).ThenBy(image => image.SortOrder)
             .Select(image => image.Url).FirstOrDefaultAsync(ct);
         response.PropertySlug = reservation.Property.Status == PropertyStatus.Approved
             ? reservation.Property.Slug : null;

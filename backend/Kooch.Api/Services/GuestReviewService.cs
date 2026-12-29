@@ -68,9 +68,12 @@ public sealed partial class GuestReviewService(KoochDbContext context, TimeProvi
                     v.ClientId == userId && v.PropertyId == r.PropertyId && v.RatingSum != null &&
                     (v.ModerationStatus == ReviewModerationStatus.PendingApproval || v.ModerationStatus == ReviewModerationStatus.Rejected)));
         var total = await query.CountAsync(ct);
+        var coverImages = context.PropertyImages.AsNoTracking().ForPropertyCover();
         var items = await query.OrderByDescending(r => r.CheckOutDate).ThenBy(r => r.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(r => new { r.Id, r.ReservationNumber, r.PropertyId, r.Property.Name, r.CheckOutDate,
+                PropertyCoverImageUrl = coverImages.Where(image => image.PropertyId == r.PropertyId)
+                    .Select(image => image.Url).FirstOrDefault(),
                 ReviewId = context.Reviews.Where(v => v.ReservationId == r.Id && v.ClientId == userId).Select(v => (int?)v.Id).FirstOrDefault(),
                 Revision = context.Reviews.Where(v => v.ReservationId == r.Id && v.ClientId == userId).Select(v => (int?)v.Revision).FirstOrDefault() })
             .ToListAsync(ct);
@@ -80,7 +83,7 @@ public sealed partial class GuestReviewService(KoochDbContext context, TimeProvi
             Page = page, PageSize = pageSize, TotalCount = total, TotalPages = (int)Math.Ceiling(total / (double)pageSize),
             Items = items.Select(r => new EligibleReviewReservationResponse(r.Id, r.ReservationNumber, r.PropertyId,
                 r.Name, r.CheckOutDate, r.CheckOutDate.AddDays(30), r.ReviewId, r.Revision,
-                preferences.Suppressed.Contains(r.Id), preferences.Available)).ToList()
+                preferences.Suppressed.Contains(r.Id), preferences.Available, r.PropertyCoverImageUrl)).ToList()
         };
     }
 

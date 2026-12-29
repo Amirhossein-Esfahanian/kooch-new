@@ -201,12 +201,19 @@ describe("single site-wide shared review invitation dialog", () => {
     await waitFor(() => expect(mocks.suppress).toHaveBeenCalledExactlyOnceWith(1, expect.any(AbortSignal)));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
-  it("reuses the provided cover with an 88px preview", async () => {
-    mocks.eligible.mockResolvedValue([{ ...stay, propertyCoverImageUrl: "/demo/stay.jpg" }]);
+  it.each(["/uploads/properties/stay.jpg", "https://media.example.com/stay.jpg"])("reuses the provided cover URL %s with an 88px preview", async url => {
+    mocks.eligible.mockResolvedValue([{ ...stay, propertyCoverImageUrl: url }]);
     render(<GuestReviewInvitation />);
     const image = await screen.findByRole("img", { name: "تصویر سرای اول" });
     expect(image.getAttribute("width")).toBe("88");
     expect(image.getAttribute("height")).toBe("88");
+    const renderedUrl = new URL(image.getAttribute("src")!, window.location.href);
+    if (url.startsWith("/")) {
+      expect(renderedUrl.pathname).toBe("/_next/image");
+      expect(renderedUrl.searchParams.get("url")).toBe(url);
+    } else {
+      expect(renderedUrl.href).toBe(url);
+    }
     fireEvent.error(image);
     expect(screen.getByText("تصویر در دسترس نیست")).toBeTruthy();
   });

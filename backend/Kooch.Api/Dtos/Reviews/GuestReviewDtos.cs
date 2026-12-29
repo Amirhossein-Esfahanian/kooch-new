@@ -26,7 +26,8 @@ public sealed record GuestReviewResponse(
 public sealed record EligibleReviewReservationResponse(
     int ReservationId, string? ReservationNumber, int PropertyId, string PropertyName,
     DateOnly CheckOutDate, DateOnly SubmissionDeadlineLocalDate, int? ReviewId, int? Revision,
-    bool InvitationSuppressed = false, bool InvitationPreferenceAvailable = false);
+    bool InvitationSuppressed = false, bool InvitationPreferenceAvailable = false,
+    string? PropertyCoverImageUrl = null);
 
 public sealed record ReviewInvitationPreferenceResponse(int ReservationId, bool InvitationSuppressed);
 

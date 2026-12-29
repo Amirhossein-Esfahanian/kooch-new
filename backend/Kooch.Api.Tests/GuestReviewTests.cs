@@ -337,6 +337,47 @@ public sealed class GuestReviewTests
         Assert.NotNull(typeof(AccountReviewsController).GetCustomAttributes(typeof(AuthorizeAttribute), true).SingleOrDefault());
     }
 
+    [Theory]
+    [InlineData(true, "/uploads/properties/cover.jpg")]
+    [InlineData(false, "/uploads/properties/first.jpg")]
+    public async Task InvitationUsesPropertyCoverOrderingAndExcludesRoomDeletedAndOtherPropertyImages(bool hasCover, string expected)
+    {
+        await using var db = Memory(); await Seed(db);
+        db.PropertyImages.AddRange(
+            new PropertyImage { PropertyId = 1, Url = "/uploads/properties/first.jpg", SortOrder = 1 },
+            new PropertyImage { PropertyId = 1, Url = "/uploads/properties/cover.jpg", IsCover = hasCover, SortOrder = 5 },
+            new PropertyImage { PropertyId = 1, Url = "/uploads/properties/later-cover.jpg", IsCover = hasCover, SortOrder = 9 },
+            new PropertyImage { PropertyId = 1, Url = "/uploads/room-type.jpg", IsCover = true, RoomTypeId = 1, SortOrder = -1 },
+            new PropertyImage { PropertyId = 1, Url = "/uploads/room.jpg", IsCover = true, RoomId = 1, SortOrder = -2 },
+            new PropertyImage { PropertyId = 1, Url = "/uploads/deleted.jpg", IsCover = true, IsDeleted = true, SortOrder = -3 },
+            new PropertyImage { PropertyId = 2, Url = "/uploads/other-property.jpg", IsCover = true, SortOrder = -4 });
+        await db.SaveChangesAsync(); db.ChangeTracker.Clear();
+        var result = Assert.Single((await Service(db).EligibleAsync(1)).Items);
+        Assert.Equal(expected, result.PropertyCoverImageUrl);
+        Assert.Empty((await Service(db).EligibleAsync(2)).Items);
+        Assert.Equal(expected, JsonSerializer.SerializeToElement(result, new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            .GetProperty("propertyCoverImageUrl").GetString());
+        Assert.Empty(db.AuditLogs);
+        Assert.Empty(db.ChangeTracker.Entries());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InvitationWithoutPropertyImageReturnsNullEvenWhenRoomImageExists(bool roomImage)
+    {
+        await using var db = Memory(); await Seed(db);
+        if (roomImage)
+        {
+            db.PropertyImages.Add(new PropertyImage { PropertyId = 1, RoomTypeId = 1, IsCover = true, Url = "/uploads/room.jpg" });
+            await db.SaveChangesAsync(); db.ChangeTracker.Clear();
+        }
+        var row = Assert.Single((await Service(db).EligibleAsync(1)).Items);
+        Assert.Null(row.PropertyCoverImageUrl);
+        Assert.Equal(JsonValueKind.Null, JsonSerializer.SerializeToElement(row, new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            .GetProperty("propertyCoverImageUrl").ValueKind);
+    }
+
     [Fact]
     public async Task ListReturnsOnlyAuthorsOwnedReviews_AndDoesNotWrite()
     {

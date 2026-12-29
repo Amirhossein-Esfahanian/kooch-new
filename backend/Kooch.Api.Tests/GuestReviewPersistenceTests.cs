@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Kooch.Api.Data;
 using Kooch.Api.Dtos.Reviews;
 using Kooch.Api.Entities;
@@ -16,6 +17,62 @@ namespace Kooch.Api.Tests;
 
 public sealed class GuestReviewPersistenceTests
 {
+    [Fact]
+    public async Task InvitationCoverIsProjectedInThePageQueryWithoutNPlusOneOrWrites()
+    {
+        await using var fixture = await Database.Create();
+        await using (var db = fixture.Context())
+        {
+            db.PropertyImages.AddRange(
+                new PropertyImage { PropertyId = 1, Url = "/uploads/fallback.jpg", SortOrder = 0 },
+                new PropertyImage { PropertyId = 1, Url = "/uploads/cover.jpg", IsCover = true, SortOrder = 5 },
+                new PropertyImage { PropertyId = 1, Url = "/uploads/room.jpg", IsCover = true, RoomTypeId = 1, SortOrder = -1 });
+            await db.SaveChangesAsync();
+        }
+        var guard = new InvitationReadGuard();
+        await using (var db = fixture.Context(guard))
+        {
+            var result = await new GuestReviewService(db, new Clock()).EligibleAsync(1);
+            Assert.Equal("/uploads/cover.jpg", Assert.Single(result.Items).PropertyCoverImageUrl);
+            Assert.Empty(db.ChangeTracker.Entries());
+        }
+        var readsForOne = guard.Commands.Count;
+        Assert.Single(guard.Commands, sql => sql.Contains("PropertyImages"));
+        await using (var db = fixture.Context())
+        {
+            for (var id = 2; id <= 10; id++)
+                db.Reservations.Add(new Reservation { Id = id, ClientId = 1, PropertyId = 1, RoomTypeId = 1,
+                    ReservationNumber = $"REVIEW-{id}", Status = ReservationStatus.Completed,
+                    CheckInDate = new DateOnly(2026, 11, 5), CheckOutDate = new DateOnly(2026, 11, 7) });
+            await db.SaveChangesAsync();
+        }
+        guard.Commands.Clear();
+        await using (var db = fixture.Context(guard))
+        {
+            var result = await new GuestReviewService(db, new Clock()).EligibleAsync(1, pageSize: 10);
+            Assert.Equal(10, result.Items.Count);
+            Assert.All(result.Items, row => Assert.Equal("/uploads/cover.jpg", row.PropertyCoverImageUrl));
+            Assert.Equal(readsForOne, guard.Commands.Count);
+            Assert.Single(guard.Commands, sql => sql.Contains("PropertyImages"));
+            Assert.Empty(db.ChangeTracker.Entries());
+        }
+    }
+
+    private sealed class InvitationReadGuard : DbCommandInterceptor
+    {
+        public List<string> Commands { get; } = [];
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Assert.StartsWith("SELECT", command.CommandText.TrimStart());
+            Commands.Add(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Invitation reads must not write.");
+    }
+
     [Fact]
     public void InvitationMigrationIsOneAdditiveTable_WithDurableUnfilteredUniqueness()
     {
@@ -211,7 +268,7 @@ public sealed class GuestReviewPersistenceTests
             await using var db = fixture.Context();
             // Only disposable test tables; mirror the actual mapped columns and Review constraints.
             // Other domain tables/SQL Server-only financial checks are deliberately outside this fixture.
-            Type[] tables = [typeof(User), typeof(Property), typeof(UserPropertyAccess), typeof(Guest), typeof(RoomType), typeof(Reservation), typeof(Review), typeof(ReviewOwnerReply), typeof(ReviewInvitationSuppression), typeof(AuditLog), typeof(CancellationFinancialResolution), typeof(RefundRecord)];
+            Type[] tables = [typeof(User), typeof(Property), typeof(PropertyImage), typeof(UserPropertyAccess), typeof(Guest), typeof(RoomType), typeof(Reservation), typeof(Review), typeof(ReviewOwnerReply), typeof(ReviewInvitationSuppression), typeof(AuditLog), typeof(CancellationFinancialResolution), typeof(RefundRecord)];
             var model = db.GetService<IDesignTimeModel>().Model;
             foreach (var type in tables)
             {
