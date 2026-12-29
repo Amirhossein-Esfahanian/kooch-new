@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Kooch.Api.Dtos.Payments;
 using Kooch.Api.Dtos.Reservations;
+using Kooch.Api.Dtos.Wallet;
 using Kooch.Api.Entities;
 using Kooch.Api.Services;
 using Microsoft.EntityFrameworkCore;
@@ -75,6 +76,12 @@ public sealed partial class ReservationWalletFundingTests
         var restoredEntry = await db.Context.WalletEntries.SingleAsync(e => e.Id == restoration.RestoreWalletEntryId);
         Assert.Equal(originalLot.Id, restoredEntry.WalletLotId);
         Assert.Equal(wallet / 3, restoredEntry.Amount);
+        var history = await db.Wallet.ListTransactionsAsync(1);
+        var transaction = Assert.Single(history.Items, item => item.Id == restoredEntry.Id);
+        Assert.Equal(WalletTransactionType.WalletRestoration, transaction.Context!.Type);
+        Assert.Equal(WalletTransactionContextStatus.Linked, transaction.Context.Status);
+        Assert.Equal(reservation.ReservationNumber, transaction.Context.ReservationNumber);
+        Assert.Equal(WalletCreditClassification.Promotional, transaction.Credit!.Classification);
     }
 
     [Theory]
