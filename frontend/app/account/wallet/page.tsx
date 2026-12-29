@@ -15,7 +15,7 @@ import { KoochDialog } from "@/components/KoochDialog";
 import { KoochField, KoochInput } from "@/components/KoochFormControls";
 import { KoochTable, KoochTableBody, KoochTableCell, KoochTableHead, KoochTableHeader, KoochTableRow } from "@/components/KoochTable";
 import { AccountSkeleton } from "@/components/account/AccountSkeleton";
-import { formatDateTime, formatNumber } from "@/lib/account-reservations";
+import { formatDate, formatDateTime, formatNumber } from "@/lib/account-reservations";
 import { formatCurrency, useSiteCurrencyLabel } from "@/lib/currency";
 import { apiRequest } from "@/lib/owner-api";
 import { createUuid } from "@/lib/uuid";
@@ -29,7 +29,41 @@ type Balance = {
 const knownAmount = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value);
 type WithdrawalStatus = "Pending" | "Approved" | "Paid" | "Rejected" | "Cancelled";
 type Withdrawal = { id: number; currency: string; amount: number; status: WithdrawalStatus; requestedAtUtc: string };
-type WalletTransaction = { id: number; amount: number; direction: "Credit" | "Debit"; currency: string; createdAtUtc: string };
+type TransactionType = "Credit" | "Debit" | "Withdrawal" | "WelcomeGift" | "Cashback" | "WalletRestoration";
+type WalletTransaction = {
+  id: number; amount: number; direction: "Credit" | "Debit"; currency: string; createdAtUtc: string;
+  credit?: { source: "CashReceived" | "PromotionalCredit"; classification: "Cash" | "Promotional" | "Unavailable"; expiresAtUtc?: string | null } | null;
+  context?: { type: TransactionType; status: "Linked" | "Unavailable" | "Ambiguous" | "Inconsistent";
+    reservationNumber?: string | null; withdrawalRequestId?: number | null; withdrawalReference?: string | null;
+    rewardGrantedAtUtc?: string | null } | null;
+};
+const transactionTitles: Record<TransactionType, string> = {
+  Credit: "افزایش موجودی", Debit: "کاهش موجودی", Withdrawal: "برداشت از کیف پول",
+  WelcomeGift: "هدیه خوشامدگویی", Cashback: "اعتبار بازگشت وجه (کش‌بک)", WalletRestoration: "بازپرداخت به کیف پول",
+};
+const hasDate = (value: string | null | undefined): value is string => typeof value === "string" && Number.isFinite(Date.parse(value));
+const hasReference = (value: string | null | undefined): value is string => typeof value === "string" && value.trim().length > 0;
+
+function transactionPresentation(item: WalletTransaction) {
+  const context = item.context;
+  const type = context?.type;
+  const knownType = typeof type === "string" && Object.hasOwn(transactionTitles, type);
+  const matchesDirection = item.direction === "Credit" ?
+    type === "Credit" || type === "WelcomeGift" || type === "Cashback" || type === "WalletRestoration" :
+    item.direction === "Debit" && (type === "Debit" || type === "Withdrawal");
+  const linked = context?.status === "Linked" && matchesDirection;
+  const inconsistent = context?.status === "Inconsistent" || (context?.status === "Linked" && knownType && !matchesDirection);
+  return {
+    title: linked ? transactionTitles[context.type] : item.direction === "Credit" ? "افزایش موجودی" : item.direction === "Debit" ? "کاهش موجودی" : "تراکنش کیف پول",
+    classification: item.credit?.classification === "Cash" ? "اعتبار نقدی" :
+      item.credit?.classification === "Promotional" ? "اعتبار تبلیغاتی" : "نوع اعتبار نامشخص",
+    reservation: linked && (type === "Cashback" || type === "WalletRestoration") && hasReference(context.reservationNumber) ? context.reservationNumber : null,
+    withdrawal: linked && type === "Withdrawal" && hasReference(context.withdrawalReference) ? context.withdrawalReference : null,
+    issue: linked ? null : inconsistent ? "اطلاعات مرتبط با این تراکنش ناسازگار است." :
+      context?.status === "Ambiguous" ? "اطلاعات مرتبط با این تراکنش قطعی نیست." : "جزئیات عملیات در دسترس نیست.",
+    inconsistent,
+  };
+}
 type Page<T> = { items: T[]; totalCount: number; page: number; pageSize: number; totalPages: number };
 type RequestForm = { amount: number };
 const pageSize = 10;
@@ -319,11 +353,28 @@ function AccountWalletContent({ userId, ready }: { userId: number; ready: boolea
           : <KoochTable className="!min-w-0">
           <KoochTableHeader><KoochTableRow><KoochTableHead>نوع</KoochTableHead><KoochTableHead>مبلغ</KoochTableHead><KoochTableHead>زمان</KoochTableHead></KoochTableRow></KoochTableHeader>
           <KoochTableBody>
-            {transactions.map(item => <KoochTableRow key={item.id}>
-                <KoochTableCell><KoochBadge variant={item.direction === "Credit" ? "success" : "destructive"}>{item.direction === "Credit" ? "افزایش موجودی" : "کاهش موجودی"}</KoochBadge></KoochTableCell>
-                <KoochTableCell className="tabular-nums">{money(item.amount)}</KoochTableCell>
-                <KoochTableCell><time dateTime={item.createdAtUtc}>{formatDateTime(item.createdAtUtc)}</time></KoochTableCell>
-              </KoochTableRow>)}
+            {transactions.map(item => {
+              const details = transactionPresentation(item);
+              const expiry = item.credit?.expiresAtUtc;
+              return <KoochTableRow key={item.id}>
+                <KoochTableCell><div className={styles.transactionDetails}>
+                  <KoochBadge variant={item.direction === "Credit" ? "success" : item.direction === "Debit" ? "destructive" : "muted"}>{details.title}</KoochBadge>
+                  <span className={styles.transactionMeta}>{details.classification}</span>
+                  {details.reservation && <span className={styles.transactionMeta}>شماره رزرو: <bdi dir="auto">{details.reservation}</bdi></span>}
+                  {details.withdrawal && <span className={styles.transactionMeta}>مرجع برداشت: <bdi dir="auto">{details.withdrawal}</bdi></span>}
+                  {details.issue && <span className={`${styles.transactionMeta} ${details.inconsistent ? styles.transactionIssue : ""}`}>{details.issue}</span>}
+                </div></KoochTableCell>
+                <KoochTableCell className="tabular-nums">
+                  {knownAmount(item.amount) && item.amount >= 0 && (item.direction === "Credit" || item.direction === "Debit") ?
+                    <><span className="sr-only">{item.direction === "Credit" ? "افزایش: " : "کاهش: "}</span><bdi dir="ltr">{item.direction === "Credit" ? "+" : "−"}{formatCurrency(item.amount, { showCurrency: false })}</bdi>{" "}<bdi dir="auto">{currencyLabel}</bdi></> : "نامشخص"}
+                </KoochTableCell>
+                <KoochTableCell><div className={styles.transactionDetails}>
+                  <time dateTime={item.createdAtUtc}>{formatDateTime(item.createdAtUtc)}</time>
+                  <span className={styles.transactionMeta}>{hasDate(expiry) ? <>انقضای اعتبار: <time dateTime={expiry}>{formatDate(expiry)}</time></> :
+                    item.credit && expiry === null ? "بدون تاریخ انقضا" : "انقضای اعتبار نامشخص"}</span>
+                </div></KoochTableCell>
+              </KoochTableRow>;
+            })}
           </KoochTableBody>
         </KoochTable>}
         {transactionPage > 0 && transactionPage < transactionTotalPages && <div className="flex justify-center">
