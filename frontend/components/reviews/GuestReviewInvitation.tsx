@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Toaster, toast } from "sonner";
 import { usePathname } from "next/navigation";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { KoochButton } from "@/components/KoochButton";
+import { KoochDialog } from "@/components/KoochDialog";
+import { PropertyPhoto } from "@/components/booking/PropertyPhoto";
 import { ReviewInvitationOptOut } from "@/components/reviews/ReviewInvitationOptOut";
 import { getAllReviewInvitationStays, guestReviewsChangedEvent, reviewDate, type EligibleReviewStay } from "@/lib/guest-reviews";
 import { dismissReviewInvitationForSession, isReviewInvitationDismissed } from "@/lib/review-invitation-session";
@@ -26,14 +27,21 @@ function InvitationContent({ userId, stays, dismiss, remove, navigate }: {
   if (!stays.length || !session.authenticated || session.loading || session.user?.userId !== userId || !reviewInvitationsAllowed(pathname ?? "")) return null;
   const single = stays.length === 1 ? stays[0] : null;
   const suppress = (id: number) => { if (stays.length > 1) action.current?.focus(); remove(id); };
-  return <section dir="rtl" aria-labelledby="global-review-invitation-title" className={styles.card}>
+  return <KoochDialog open onOpenChange={open => { if (!open) dismiss(); }} size="sm"
+    title={<span className="sr-only">دعوت به ثبت نظر</span>} showCloseButton={false}
+    dismissOnEscapeOrBackdrop={false} initialFocusRef={action}
+    className={styles.dialog} bodyClassName={styles.body} backdropClassName={styles.backdrop}>
+    <section dir="rtl" className={styles.card}>
     <div className={styles.header}>
       <h2 id="global-review-invitation-title">اقامتت چطور بود؟</h2>
       <KoochButton variant="ghost" size="icon" className={styles.close} aria-label="بستن دعوت‌نامه نظر برای این نشست" onClick={dismiss}>
         <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
       </KoochButton>
     </div>
-    <p className={styles.message}>تجربه‌ات در <strong>{stays[0].propertyName}</strong>{!single && ` و ${(stays.length - 1).toLocaleString("fa-IR")} اقامت دیگر`} رو با بقیه به اشتراک بذار.</p>
+    {stays[0].propertyCoverImageUrl?.trim() && <PropertyPhoto sources={[stays[0].propertyCoverImageUrl]}
+      width={88} height={88} alt={`تصویر ${stays[0].propertyName}`} className={styles.cover} />}
+    <p className={styles.propertyName}>{stays[0].propertyName}</p>
+    <p className={styles.message}>تجربه‌ات{!single && ` و ${(stays.length - 1).toLocaleString("fa-IR")} اقامت دیگر`} رو با بقیه به اشتراک بذار.</p>
     <div className={styles.actions}>
       <Link ref={action} className={styles.primary} onClick={navigate} href={single ? `/account/reviews?reservationId=${single.reservationId}&eligiblePage=${single.invitationPage ?? 1}` : "/account/reviews"}>ثبت نظر</Link>
       <KoochButton variant="ghost" size="sm" className={styles.secondary} onClick={dismiss}>فعلاً نه</KoochButton>
@@ -48,7 +56,7 @@ function InvitationContent({ userId, stays, dismiss, remove, navigate }: {
         </li>)}
       </ul>
     </details>}
-  </section>;
+  </section></KoochDialog>;
 }
 
 function AuthenticatedInvitation({ userId, allowed }: { userId: number; allowed: boolean }) {
@@ -87,20 +95,11 @@ function AuthenticatedInvitation({ userId, allowed }: { userId: number; allowed:
       window.removeEventListener("focus", focus); document.removeEventListener("visibilitychange", focus);
     };
   }, [userId, dismissed, allowed]);
-  const id = `guest-review-invitation-${userId}`;
-  useEffect(() => () => { toast.dismiss(id); }, [id]);
-  useEffect(() => {
-    if (!allowed || dismissed || !stays.length) { toast.dismiss(id); return; }
-    const dismiss = () => {
-      dismissReviewInvitationForSession(userId); setDismissed(true); toast.dismiss(id);
-    };
-    toast.custom(() => <InvitationContent userId={userId} stays={stays} dismiss={dismiss} navigate={() => { setStays([]); toast.dismiss(id); }}
-      remove={reservationId => setStays(current => current.filter(stay => stay.reservationId !== reservationId))} />,
-    { id, toasterId: "guest-reviews", duration: Infinity, dismissible: false, closeButton: false });
-  }, [allowed, dismissed, id, stays, userId]);
-  return allowed ? <Toaster id="guest-reviews" dir="rtl" position="top-right" className={styles.toaster} containerAriaLabel="یادآوری نظر اقامت"
-    offset={{ top: "var(--review-invitation-top)", right: "var(--review-invitation-right)" }}
-    mobileOffset={{ top: "var(--review-invitation-top)", left: "var(--review-invitation-left)", right: "var(--review-invitation-right)" }} /> : null;
+  if (!allowed || dismissed || !stays.length) return null;
+  return <InvitationContent userId={userId} stays={stays}
+    dismiss={() => { dismissReviewInvitationForSession(userId); setDismissed(true); }}
+    navigate={() => setStays([])}
+    remove={reservationId => setStays(current => current.filter(stay => stay.reservationId !== reservationId))} />;
 }
 
 export function GuestReviewInvitation() {

@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
 });
 
-describe("single site-wide Sonner review invitation", () => {
+describe("single site-wide shared review invitation dialog", () => {
   it.each(["/account/reviews", "/account/reviews/", "/account/reviews?reservationId=1&eligiblePage=3", "/account/reviews/new", "/account/reviews/new?reservationId=1", "/book/stay", "/booking/sessions/code/success"])("does not render or fetch on excluded route %s", path => {
     mocks.path = path; mocks.eligible.mockResolvedValue([stay]);
     render(<GuestReviewInvitation />);
@@ -65,7 +65,7 @@ describe("single site-wide Sonner review invitation", () => {
     mocks.eligible.mockResolvedValue([{ ...stay, reservationId: 99, propertyName: "اقامت آینده" }]);
     fireEvent(window, new Event(guestReviewsChangedEvent));
     await screen.findByText("اقامت آینده");
-    expect(screen.getByRole("link", { name: "ثبت نظر" }).getAttribute("href")).toContain("reservationId=99");
+    expect((await screen.findByRole("link", { name: "ثبت نظر" })).getAttribute("href")).toContain("reservationId=99");
     expect(mocks.suppress).toHaveBeenCalledOnce();
   });
   it.each(["anonymous", "loading"])("does not fetch or display for %s auth", async mode => {
@@ -78,21 +78,19 @@ describe("single site-wide Sonner review invitation", () => {
     await waitFor(() => expect(mocks.eligible).toHaveBeenCalledOnce());
     expect(screen.queryByText("اقامتت چطور بود؟")).toBeNull(); expect(screen.queryByRole("alert")).toBeNull();
   });
-  it("has a persistent top-right RTL toast, later-page form link and shared header offsets", async () => {
+  it("uses a centered shared dialog and preserves the later-page form link", async () => {
     mocks.eligible.mockResolvedValue([{ ...stay, invitationPage: 3 }]); render(<GuestReviewInvitation />);
     const title = await screen.findByText("اقامتت چطور بود؟");
+    await screen.findByRole("dialog");
     expect(title.closest("section")?.getAttribute("dir")).toBe("rtl");
-    expect(screen.getByText("سرای اول").closest("p")?.textContent).toBe("تجربه‌ات در سرای اول رو با بقیه به اشتراک بذار.");
+    expect(screen.getByText("سرای اول").closest("p")?.textContent).toBe("سرای اول");
     expect(screen.getByRole("link", { name: "ثبت نظر" }).getAttribute("href")).toBe("/account/reviews?reservationId=1&eligiblePage=3");
-    const active = toast.getToasts().find(t => t.id === `guest-review-invitation-${user}`);
-    expect(active && "duration" in active ? active.duration : undefined).toBe(Infinity);
-    expect(active && "dismissible" in active ? active.dismissible : undefined).toBe(false);
-    const toaster = document.querySelector('[data-sonner-toaster]')!;
-    expect(toaster.getAttribute("data-x-position")).toBe("right"); expect(toaster.getAttribute("data-y-position")).toBe("top");
-    expect(toaster.getAttribute("style")).toContain("--offset-top: var(--review-invitation-top)");
-    expect(toaster.getAttribute("style")).toContain("--mobile-offset-top: var(--review-invitation-top)");
-    expect(toaster.getAttribute("style")).toContain("--mobile-offset-right: var(--review-invitation-right)");
-    expect(screen.queryByRole("dialog")).toBeNull();
+    const dialog = await screen.findByRole("dialog", { name: "دعوت به ثبت نظر" });
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(dialog.closest('[data-slot="dialog-root"]')?.className).toContain("place-items-center");
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "بستن دیالوگ" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
   it("keeps one toast across route navigation without fetching on every route", async () => {
     mocks.eligible.mockResolvedValue([stay]); const view = render(<GuestReviewInvitation />);
@@ -129,6 +127,7 @@ describe("single site-wide Sonner review invitation", () => {
   it("groups multiple stays and suppresses only the explicitly chosen reservation", async () => {
     mocks.eligible.mockResolvedValue([stay, { ...stay, reservationId: 2, reservationNumber: "R-2", propertyName: "سرای دوم" }]);
     render(<GuestReviewInvitation />); await screen.findByText(/۱ اقامت دیگر/);
+    await screen.findByRole("dialog");
     expect(screen.getAllByText("اقامتت چطور بود؟")).toHaveLength(1);
     expect(screen.getByRole("link", { name: "ثبت نظر" }).getAttribute("href")).toBe("/account/reviews");
     fireEvent.click(screen.getByText("تنظیم یادآوری برای هر اقامت"));
@@ -146,21 +145,35 @@ describe("single site-wide Sonner review invitation", () => {
     primary.focus(); expect(document.activeElement).toBe(primary);
     expect(within(card).getByRole("button", { name: "فعلاً نه" })).toBeTruthy();
     const css = readFileSync(resolve("components/reviews/GuestReviewInvitation.module.css"), "utf8");
-    expect(css).toContain("var(--card)"); expect(css).toContain("var(--border)"); expect(css).toContain(":focus-visible");
+    expect(css).toContain("var(--card-foreground)"); expect(css).toContain("var(--border)"); expect(css).toContain(":focus-visible");
     expect(css).toContain("@media (pointer: coarse)"); expect(css).toContain("min-height: 2.75rem");
-    expect(css).toContain("overflow-wrap: anywhere"); expect(css).toContain("100dvh - var(--review-invitation-top)"); expect(css).not.toContain(":global");
+    expect(css).toContain("overflow-wrap: anywhere"); expect(css).toContain("prefers-reduced-motion"); expect(css).not.toContain(":global");
   });
-  it("uses the live header token and viewport-safe fixed width without changing card or eligibility behavior", async () => {
+  it("scopes responsive width, no-blur backdrop, close position and vertical actions locally", async () => {
     mocks.eligible.mockResolvedValue([stay]); render(<GuestReviewInvitation />);
     await screen.findByRole("heading", { name: "اقامتت چطور بود؟" });
     const css = readFileSync(resolve("components/reviews/GuestReviewInvitation.module.css"), "utf8");
-    expect(css).toContain("var(--header-height, 65px)"); expect(css).toContain("position: fixed");
-    expect(css).toContain("width: min(22rem, calc(100vw - var(--review-invitation-right) - var(--review-invitation-left)))");
-    expect(css).toContain(".toaster.toaster[data-sonner-toaster]");
-    expect(css).toContain(".toaster[data-sonner-toaster] [data-sonner-toast] { width: 100%; left: 0; right: 0; transform: none; }");
-    expect(css).toContain("@media (max-width: 600px)");
-    ["top", "right", "left", "bottom"].forEach(edge => expect(css).toContain(`env(safe-area-inset-${edge}, 0px)`));
+    expect(css).toContain("width: min(25rem, calc(100vw - 2rem))");
+    expect(css).toContain("border-radius: 0.75rem");
+    expect(css).toContain("backdrop-filter: none");
+    expect(css).toContain("left: 0.375rem");
+    expect(css).toContain(".actions { display: grid");
     expect(mocks.eligible).toHaveBeenCalledOnce(); expect(mocks.suppress).not.toHaveBeenCalled();
+  });
+  it("omits unavailable cover metadata without fetching another resource", async () => {
+    mocks.eligible.mockResolvedValue([stay]); render(<GuestReviewInvitation />);
+    await screen.findByRole("dialog");
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(mocks.eligible).toHaveBeenCalledOnce();
+  });
+  it("reuses the provided cover with an 88px preview", async () => {
+    mocks.eligible.mockResolvedValue([{ ...stay, propertyCoverImageUrl: "/demo/stay.jpg" }]);
+    render(<GuestReviewInvitation />);
+    const image = await screen.findByRole("img", { name: "تصویر سرای اول" });
+    expect(image.getAttribute("width")).toBe("88");
+    expect(image.getAttribute("height")).toBe("88");
+    fireEvent.error(image);
+    expect(screen.getByText("تصویر در دسترس نیست")).toBeTruthy();
   });
 });
 

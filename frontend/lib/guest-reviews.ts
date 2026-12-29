@@ -31,6 +31,8 @@ export interface EligibleReviewStay {
   reservationNumber: string | null;
   propertyId: number;
   propertyName: string;
+  /** Optional cover metadata; invitation loading never requests an image separately. */
+  propertyCoverImageUrl?: string | null;
   checkOutDate: string;
   submissionDeadlineLocalDate: string;
   reviewId: number | null;
