@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Kooch.Api.Tests;
 
-public sealed class WalletReconciliationTests
+public sealed partial class WalletReconciliationTests
 {
     private static readonly DateTime Now = new(2036, 1, 1, 12, 0, 0, DateTimeKind.Utc);
 
@@ -313,7 +313,7 @@ public sealed class WalletReconciliationTests
         public override DateTimeOffset GetUtcNow() { Reads++; return new(UtcNow); }
     }
 
-    private sealed class ReadGuard : DbCommandInterceptor
+    internal sealed class ReadGuard : DbCommandInterceptor
     {
         public bool Armed { get; set; }
         public int Reads { get; private set; }
@@ -361,7 +361,7 @@ public sealed class WalletReconciliationTests
         }
     }
 
-    private sealed class NoSave(ReadGuard guard) : SaveChangesInterceptor
+    internal sealed class NoSave(ReadGuard guard) : SaveChangesInterceptor
     {
         public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result) =>
             guard.Armed ? throw new InvalidOperationException("Reconciliation attempted SaveChanges.") : result;
