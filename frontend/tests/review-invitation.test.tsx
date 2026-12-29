@@ -166,6 +166,41 @@ describe("single site-wide shared review invitation dialog", () => {
     expect(screen.queryByRole("img")).toBeNull();
     expect(mocks.eligible).toHaveBeenCalledOnce();
   });
+  it("keeps the review action full-width and not-now content-width with a coarse-pointer touch target", async () => {
+    mocks.eligible.mockResolvedValue([stay]); render(<GuestReviewInvitation />);
+    const dialog = await screen.findByRole("dialog");
+    const secondary = within(dialog).getByRole("button", { name: "فعلاً نه" });
+    expect(secondary.getAttribute("type")).toBe("button");
+    const css = readFileSync(resolve("components/reviews/GuestReviewInvitation.module.css"), "utf8");
+    const primaryRule = css.match(/\.primary \{([^}]+)\}/)?.[1];
+    const secondaryRule = css.match(/\.secondary\.secondary \{([^}]+)\}/)?.[1];
+    expect(primaryRule).toContain("width: 100%");
+    expect(secondaryRule).toContain("justify-self: center");
+    expect(secondaryRule).toContain("width: fit-content");
+    expect(secondaryRule).toContain("background: transparent");
+    expect(css).toMatch(/@media \(pointer: coarse\)[\s\S]*\.secondary\.secondary[^}]*min-height: 2\.75rem/);
+    secondary.focus(); expect(document.activeElement).toBe(secondary);
+    fireEvent.click(secondary);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.suppress).not.toHaveBeenCalled();
+  });
+  it("styles permanent dismissal as an underlined text action and refines only local typography", async () => {
+    mocks.eligible.mockResolvedValue([stay]); render(<GuestReviewInvitation />);
+    const dialog = await screen.findByRole("dialog");
+    const optOut = within(dialog).getByRole("button", { name: /دیگر برای این اقامت نمایش نده/ });
+    const css = readFileSync(resolve("components/reviews/GuestReviewInvitation.module.css"), "utf8");
+    const rule = css.match(/\.optOut button \{([^}]+)\}/)?.[1];
+    expect(rule).toContain("text-decoration: underline");
+    expect(rule).toContain("background: transparent");
+    expect(rule).toContain("width: fit-content");
+    expect(css).toMatch(/\.optOut button:hover, \.optOut button:active \{ background: transparent/);
+    expect(css).toMatch(/\.header h2 \{[^}]*font-size: 1\.25rem/);
+    expect(css).toMatch(/\.propertyName \{[^}]*font-weight: 500/);
+    optOut.focus(); expect(document.activeElement).toBe(optOut);
+    fireEvent.click(optOut);
+    await waitFor(() => expect(mocks.suppress).toHaveBeenCalledExactlyOnceWith(1, expect.any(AbortSignal)));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
   it("reuses the provided cover with an 88px preview", async () => {
     mocks.eligible.mockResolvedValue([{ ...stay, propertyCoverImageUrl: "/demo/stay.jpg" }]);
     render(<GuestReviewInvitation />);

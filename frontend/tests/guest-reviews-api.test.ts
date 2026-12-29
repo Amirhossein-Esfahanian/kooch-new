@@ -32,3 +32,11 @@ it("sends no user/property identity on opt-out and refreshes invitation state af
   expect(request).toHaveBeenCalledWith("/account/reviews/reservations/7/invitation-suppression", { method: "PUT", signal: undefined });
   expect(changed).toHaveBeenCalledOnce(); window.removeEventListener(guestReviewsChangedEvent, changed);
 });
+it("preserves a supplied property cover URL without inventing one or requesting property details", async () => {
+  const stay = { reservationId: 7, propertyId: 2, propertyName: "Stay", checkOutDate: "2026-11-07", reviewId: null };
+  request.mockResolvedValueOnce({ items: [stay, { ...stay, reservationId: 8, propertyCoverImageUrl: "/uploads/properties/cover.jpg" }], totalPages: 1 });
+  const result = await getAllReviewInvitationStays();
+  expect(result.find(item => item.reservationId === 7)?.propertyCoverImageUrl).toBeUndefined();
+  expect(result.find(item => item.reservationId === 8)?.propertyCoverImageUrl).toBe("/uploads/properties/cover.jpg");
+  expect(request).toHaveBeenCalledExactlyOnceWith("/account/reviews/eligible-reservations?page=1&pageSize=20", { signal: undefined, cache: "no-store" });
+});
