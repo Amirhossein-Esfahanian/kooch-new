@@ -14,7 +14,10 @@ public sealed record WalletReconciliationFinding(
 public sealed record WalletReconciliationCoverage(
     bool FoundationComplete, string Isolation, int MaxRowsPerSet, bool FindingsTruncated,
     IReadOnlyList<string> TruncatedSets, IReadOnlyList<string> CheckedAreas,
-    IReadOnlyList<string> ExcludedAreas);
+    IReadOnlyList<string> ExcludedAreas)
+{
+    public IReadOnlyList<string> Limitations { get; init; } = [];
+}
 
 public sealed record WalletReconciliationLot(
     int LotId, decimal? RawBalance, decimal ActiveHoldAmount, decimal ReservedWithdrawalAmount, bool Expired);

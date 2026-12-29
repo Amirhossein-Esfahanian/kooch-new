@@ -299,11 +299,11 @@ public sealed class WalletReconciliationTests
         Assert.Equal(before, db.Context.ChangeTracker.Entries().Count());
         Assert.Equal("Unsaved draft", user.FirstName);
         Assert.Equal(EntityState.Modified, db.Context.Entry(user).State);
-        Assert.Equal(9, db.Guard.Reads);
+        Assert.Equal(28, db.Guard.Reads);
         Assert.Single(db.Guard.Transactions.Distinct());
         Assert.All(db.Guard.Isolations, isolation => Assert.Equal(IsolationLevel.Serializable, isolation));
         Assert.Contains("PerHoldDebitAttribution", result.Coverage.ExcludedAreas);
-        Assert.Contains("Refunds", result.Coverage.ExcludedAreas);
+        Assert.Contains("LegacyV1RefundSemantics", result.Coverage.ExcludedAreas);
     }
 
     private sealed class Clock : TimeProvider

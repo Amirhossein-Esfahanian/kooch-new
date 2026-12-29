@@ -30,6 +30,7 @@ public sealed partial class WalletService
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var findings = new List<WalletReconciliationFinding>();
         var truncated = new List<string>();
+        var limitations = new List<string>();
         var findingCount = 0;
         var balancesInterpretable = true;
         void Find(string code, string expected, string actual, params WalletRecordReference[] records)
@@ -40,21 +41,22 @@ public sealed partial class WalletService
         }
         async Task<List<T>> Read<T>(IQueryable<T> query, string set)
         {
-            var rows = await query.Take(options.MaxRowsPerSet + 1).ToListAsync(cancellationToken);
-            if (rows.Count > options.MaxRowsPerSet) { truncated.Add(set); rows.RemoveAt(rows.Count - 1); }
-            return rows;
+            return await ReadReconciliationSetAsync(query, set, options, truncated, cancellationToken);
         }
         WalletReconciliationResponse Result(int? accountId, decimal? raw, IReadOnlyList<WalletReconciliationLot> lots)
         {
-            var complete = truncated.Count == 0 && findingCount <= options.MaxFindings && balancesInterpretable;
+            var complete = truncated.Count == 0 && limitations.Count == 0 && findingCount <= options.MaxFindings && balancesInterpretable;
             return new(userId, currency, accountId, now,
                 !complete ? WalletReconciliationOutcome.Incomplete : findingCount > 0
                     ? WalletReconciliationOutcome.Findings : WalletReconciliationOutcome.NoFindingsInCoveredScope,
                 raw, lots, findings, findingCount,
                 new(complete, "Serializable", options.MaxRowsPerSet, findingCount > options.MaxFindings, truncated,
                     ["RawBalances", "LedgerValidity", "AccountAndLotOwnership", "HoldAllocations", "WithdrawalAllocations",
-                     "ActiveReservations", "PaidWithdrawalDebits"],
-                    ["InitialCreditProvenance", "PerHoldDebitAttribution", "ReservationFunding", "Refunds", "ExternalPayoutVerification"]));
+                     "ActiveReservations", "PaidWithdrawalDebits", "ReservationFunding", "ConsumedFundingProvenance",
+                     "V2Refunds", "WalletRestoration", "WelcomeGiftCredits", "CashbackCredits"],
+                    ["InitialCreditProvenance", "PerHoldDebitAttribution", "LegacyV1RefundSemantics",
+                     "ReservationsWithoutFinancialSnapshot", "ExternalPayoutVerification"])
+                { Limitations = limitations });
         }
 
         if (!await context.Users.IgnoreQueryFilters().AsNoTracking().AnyAsync(u => u.Id == userId, cancellationToken))
@@ -65,6 +67,7 @@ public sealed partial class WalletService
             .Take(2).ToListAsync(cancellationToken);
         if (accounts.Count == 0)
         {
+            await CheckReconciliationFundingAsync(userId, currency, null, options, truncated, limitations, Find, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Result(null, 0, []);
         }
@@ -140,8 +143,17 @@ public sealed partial class WalletService
         if (rawAccount < 0) Find("NegativeRawAccountBalance", ">= 0", ReconciliationNumber(rawAccount.Value), new WalletRecordReference("WalletAccount", accountId));
         var lotBalances = CheckReconciliationBalances(accountId, now, lots, holds, withdrawals, holdAllocations,
             withdrawalAllocations, groups, truncated, Find);
+        await CheckReconciliationFundingAsync(userId, currency, accountId, options, truncated, limitations, Find, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Result(accountId, rawAccount, lotBalances);
+    }
+
+    private static async Task<List<T>> ReadReconciliationSetAsync<T>(IQueryable<T> query, string set,
+        WalletReconciliationOptions options, List<string> truncated, CancellationToken ct)
+    {
+        var rows = await query.Take(options.MaxRowsPerSet + 1).ToListAsync(ct);
+        if (rows.Count > options.MaxRowsPerSet) { truncated.Add(set); rows.RemoveAt(rows.Count - 1); }
+        return rows;
     }
 
     private sealed record ReconciliationLot(int Id, WalletSourceType Source, bool Withdrawable, DateTime? Expiry, bool Deleted);

@@ -565,6 +565,7 @@ public sealed partial class ReservationWalletFundingTests
         private readonly SqliteConnection connection;
         public TestContext Context { get; }
         public FailAfterFinalSave Failure { get; } = new();
+        public ReconciliationCommandGuard ReconciliationCommands { get; } = new();
         public WalletService Wallet => new(Context, TimeProvider.System);
         public Database()
         {
@@ -572,7 +573,7 @@ public sealed partial class ReservationWalletFundingTests
             SqliteTestFunctions.RegisterLen(connection);
             connection.Open();
             Context = new TestContext(new DbContextOptionsBuilder<KoochDbContext>().UseSqlite(connection)
-                .AddInterceptors(Failure).Options);
+                .AddInterceptors(Failure, ReconciliationCommands).Options);
             Context.Database.EnsureCreated();
             Context.Users.AddRange(new User { Id = 1, FirstName = "Wallet", LastName = "Guest" }, new User { Id = 2 });
             Context.Destinations.Add(new Destination { Id = 1, Name = "City", Slug = "city" });
