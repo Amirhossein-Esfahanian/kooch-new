@@ -329,7 +329,9 @@ public sealed class WalletFoundationTests
         await db.Service.CreateHoldAsync(2, "IRR", 111m, Now.AddMinutes(10));
         await db.Service.CreateCreditAsync(Credit(50m) with { Currency = "USD" });
         var http = new DefaultHttpContext();
-        http.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "1")], "test"));
+        http.User = new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(ClaimTypes.NameIdentifier, "1"), new Claim(ClaimTypes.Role, UserRole.Client.ToString())
+        ], "test"));
         http.Request.QueryString = new QueryString("?userId=2&walletAccountId=2");
         var controller = new AccountWalletController(db.Service) { ControllerContext = new() { HttpContext = http } };
         var balance = Assert.IsType<WalletBalanceResponse>(Assert.IsType<OkObjectResult>((await controller.Get("IRR")).Result).Value);
