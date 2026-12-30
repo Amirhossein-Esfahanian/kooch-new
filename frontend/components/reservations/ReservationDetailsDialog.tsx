@@ -759,12 +759,16 @@ function ReservationCancellationDialog({
   onConfirm,
   reservation,
   financial,
+  mode,
 }: {
   onClose: () => void;
   onConfirm: (cancellation: ReservationCancellationPayload) => Promise<void>;
   reservation: ReservationTableItem;
   financial?: ReservationCancellationFinancialState | null;
+  mode: "direct" | "guestRequest";
 }) {
+  const reviewingGuestRequest = mode === "guestRequest";
+  const guestRequest = reviewingGuestRequest ? reservation.cancellationRequest : null;
   const currencyLabel = useSiteCurrencyLabel(reservation.currencyLabel);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const reviewRef = useRef<HTMLButtonElement>(null);
@@ -776,7 +780,7 @@ function ReservationCancellationDialog({
   const previousView = useRef("form");
   const financialSnapshot = useRef<ReturnType<typeof financialValues> | null>(null);
   const [serverError, setServerError] = useState("");
-  const [reason, setReason] = useState<ReservationCancellationReason | "">("");
+  const [reason, setReason] = useState<ReservationCancellationReason | "">(reviewingGuestRequest ? "GuestRequest" : "");
   const [explanation, setExplanation] = useState("");
   const [reasonError, setReasonError] = useState("");
   const [explanationError, setExplanationError] = useState("");
@@ -1096,7 +1100,7 @@ function ReservationCancellationDialog({
   </section>;
 
   return (
-    <KoochDialog open title={editingFinancial ? "ویرایش مبالغ لغو رزرو" : confirmationReady ? "تأیید نهایی لغو رزرو" : <>لغو رزرو <span className={cancellationStyles.reference}>{reservation.reservationNumber}</span></>}
+    <KoochDialog open title={editingFinancial ? "ویرایش مبالغ لغو رزرو" : reviewingGuestRequest ? "بررسی درخواست لغو" : confirmationReady ? "تأیید نهایی لغو رزرو" : <>لغو رزرو <span className={cancellationStyles.reference}>{reservation.reservationNumber}</span></>}
       size="sm" className={cancellationStyles.dialog} bodyClassName={cancellationStyles.dialogBody}
       closeDisabled={submitting} initialFocusRef={cancelRef}
       onOpenChange={(open) => {
@@ -1115,10 +1119,18 @@ function ReservationCancellationDialog({
           onClick={() => {
             if (confirmationReady) void confirmCancellation();
             else if (validateCancellation()) setConfirmationReady(true);
-          }}>{confirmationReady ? "لغو قطعی رزرو" : "تأیید و لغو رزرو"}</KoochButton>
+          }}>{reviewingGuestRequest ? "تأیید درخواست و لغو رزرو" : confirmationReady ? "لغو قطعی رزرو" : "تأیید و لغو رزرو"}</KoochButton>
         <KoochButton ref={cancelRef} type="button" variant="outline" disabled={submitting}
           onClick={() => confirmationReady ? setConfirmationReady(false) : onClose()}>{confirmationReady ? "بازگشت به فرم" : "انصراف"}</KoochButton>
       </>}>
+      {guestRequest && !editingFinancial && <section aria-label="درخواست اصلی مهمان" className="mb-3 grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
+        <dl className="grid gap-2">
+          <div><dt className="text-xs text-muted-foreground">دلیل درخواست مهمان</dt>
+            <dd className="mt-1 break-words text-foreground">{guestRequest.reason === "PaymentExpired" ? "پایان مهلت پرداخت" : cancellationReasonLabels[guestRequest.reason] ?? guestRequest.reason}</dd></div>
+          <div><dt className="text-xs text-muted-foreground">توضیحات مهمان</dt>
+            <dd className="mt-1 whitespace-pre-wrap break-words text-foreground">{guestRequest.guestMessage?.trim() ? guestRequest.guestMessage : "توضیحی از طرف مهمان ثبت نشده است."}</dd></div>
+        </dl>
+      </section>}
       {confirmationReady ? <div className={cancellationStyles.body}>
         {summary}
         <KoochAlert variant="destructive" title="لغو رزرو قابل بازگشت نیست">
@@ -1139,8 +1151,10 @@ function ReservationCancellationDialog({
           <KoochField error={reasonError} label="دلیل لغو" required>
             <KoochSelect
               required
+              disabled={reviewingGuestRequest}
               error={reasonError}
               onChange={(event) => {
+                if (reviewingGuestRequest) return;
                 invalidateOperation();
                 const nextReason = event.target.value as
                   | ReservationCancellationReason
@@ -1159,7 +1173,7 @@ function ReservationCancellationDialog({
             </KoochSelect>
           </KoochField>
 
-          <KoochField error={explanationError} label="توضیحات لغو" required>
+          <KoochField error={explanationError} label={reviewingGuestRequest ? "توضیحات لغو توسط مدیر" : "توضیحات لغو"} required>
             <KoochTextarea
               required
               error={explanationError}
@@ -1691,7 +1705,8 @@ export function ReservationDetailsDialog({
               ]
             : []),
         ];
-  const [cancellationOpen, setCancellationOpen] = useState(false);
+  const [cancellationMode, setCancellationMode] = useState<"direct" | "guestRequest" | null>(null);
+  const cancellationOpen = cancellationMode !== null;
   const cancellationTriggerRef = useRef<HTMLButtonElement>(null);
   const moreActionsRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -1746,7 +1761,7 @@ export function ReservationDetailsDialog({
     isUnpaidReservation(reservation);
 
   function closeCancellation() {
-    setCancellationOpen(false);
+    setCancellationMode(null);
   }
 
   useEffect(() => {
@@ -1762,7 +1777,7 @@ export function ReservationDetailsDialog({
 
   useEffect(() => {
     if (!open) {
-      setCancellationOpen(false);
+      setCancellationMode(null);
       setSupportRequestOpen(false);
       setRejectRequestOpen(false);
       setRejectRequestNote("");
@@ -1905,7 +1920,7 @@ export function ReservationDetailsDialog({
         ? "primary" : text.variant === "destructive" ? "destructive" : "outline"}>{text.label}</KoochButton>} />;
   }
   const cancelAction = reservation && canCancel && (presentation === "page" || !pendingCancellationRequest) &&
-    <KoochButton ref={cancellationTriggerRef} onClick={() => setCancellationOpen(true)} variant={presentation === "page" ? "ghost" : "destructive"} className={presentation === "page" ? detailsStyles.destructiveMenuRow : undefined}>لغو رزرو</KoochButton>;
+    <KoochButton ref={cancellationTriggerRef} onClick={() => setCancellationMode("direct")} variant={presentation === "page" ? "ghost" : "destructive"} className={presentation === "page" ? detailsStyles.destructiveMenuRow : undefined}>لغو رزرو</KoochButton>;
   const requestAction = reservation && canCreateCancellationRequest &&
     (presentation === "page" || !reservation.cancellationRequest) &&
     <KoochButton onClick={() => setSupportRequestOpen(true)} variant={presentation === "page" ? "ghost" : "outline"} className={presentation === "page" ? detailsStyles.destructiveMenuRow : undefined}>ثبت درخواست لغو از طرف مهمان</KoochButton>;
@@ -1972,7 +1987,7 @@ export function ReservationDetailsDialog({
                       </KoochButton>
                     )}
                     {canCancel && (
-                      <KoochButton ref={cancellationTriggerRef} onClick={() => setCancellationOpen(true)} variant="destructive">
+                      <KoochButton ref={cancellationTriggerRef} onClick={() => setCancellationMode("guestRequest")} variant="destructive">
                         بررسی و انجام لغو
                       </KoochButton>
                     )}
@@ -2408,11 +2423,11 @@ export function ReservationDetailsDialog({
             {statusActions.filter(status => status !== "Cancelled").map(transitionAction)}
           </ReservationActionGroup>
           <ReservationActionGroup kind="cancellation" presentation={presentation}>{cancelAction}{requestAction}{refundAction}</ReservationActionGroup>
-          <KoochButton onClick={() => { setCancellationOpen(false); onOpenChange(false); }} variant="outline">بستن</KoochButton>
+          <KoochButton onClick={() => { setCancellationMode(null); onOpenChange(false); }} variant="outline">بستن</KoochButton>
         </> : undefined}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) {
-            setCancellationOpen(false);
+            setCancellationMode(null);
           }
           onOpenChange(nextOpen);
         }}
@@ -2436,9 +2451,10 @@ export function ReservationDetailsDialog({
               </p>
             )}
 
-            {cancellationOpen && canCancel && (
+            {cancellationMode && canCancel && (
                 <ReservationCancellationDialog
-                  key={reservation.reservationNumber}
+                  key={`${reservation.reservationNumber}:${cancellationMode}`}
+                  mode={cancellationMode}
                   financial={reservation.cancellationFinancial}
                   onClose={closeCancellation}
                   onConfirm={async (cancellation) => {

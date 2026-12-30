@@ -880,6 +880,55 @@ describe("Admin guest cancellation request in reservation details", () => {
     }
   });
 
+  it("keeps direct cancellation independent of a pending request and resets review mode after closing", async () => {
+    const onCancel = vi.fn().mockResolvedValue(undefined);
+    renderDialog({ presentation: "page", onCancel, reservation: reservation({
+      paidAmount: 0, cancellationFinancial: { ...financial, paidCancellation: false, grossPaidAmount: 0 }, cancellationRequest: pendingRequest,
+    }) });
+    fireEvent.click(screen.getByRole("button", { name: "بررسی و انجام لغو" }));
+    const review = await screen.findByRole("dialog", { name: "بررسی درخواست لغو" });
+    fireEvent.change(within(review).getByLabelText(/توضیحات لغو توسط مدیر/), { target: { value: "یادداشت بررسی" } });
+    fireEvent.click(within(review).getByRole("button", { name: "انصراف" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "بررسی درخواست لغو" })).toBeNull());
+    await openCancellation();
+    const direct = screen.getByRole("dialog", { name: "لغو رزرو R-123456" });
+    expect(within(direct).queryByRole("region", { name: "درخواست اصلی مهمان" })).toBeNull();
+    expect(within(direct).getByLabelText(/دلیل لغو/)).toHaveProperty("disabled", false);
+    expect(within(direct).getByLabelText(/دلیل لغو/)).toHaveProperty("value", "");
+    expect(within(direct).getByLabelText(/توضیحات لغو/)).toHaveProperty("value", "");
+    fireEvent.change(within(direct).getByLabelText(/دلیل لغو/), { target: { value: "Other" } });
+    fireEvent.change(within(direct).getByLabelText(/توضیحات لغو/), { target: { value: "لغو مستقیم مدیر" } });
+    confirmCancellation();
+    await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
+    expect(onCancel.mock.calls[0][1]).toEqual(expect.objectContaining({ reason: "Other", explanation: "لغو مستقیم مدیر" }));
+  });
+
+  it.each([null, "", "   "])("handles empty guest message %j without filling or bypassing the required Admin note", async guestMessage => {
+    const onCancel = vi.fn().mockResolvedValue(undefined);
+    renderDialog({ onCancel, reservation: reservation({ paidAmount: 0,
+      cancellationFinancial: { ...financial, paidCancellation: false, grossPaidAmount: 0 }, cancellationRequest: { ...pendingRequest, reason: "NonPayment", guestMessage },
+    }) });
+    fireEvent.click(await screen.findByRole("button", { name: "بررسی و انجام لغو" }));
+    const dialog = await screen.findByRole("dialog", { name: "بررسی درخواست لغو" });
+    const original = within(dialog).getByRole("region", { name: "درخواست اصلی مهمان" });
+    expect(within(original).getByText("عدم پرداخت")).toBeTruthy();
+    expect(within(original).getByText("توضیحی از طرف مهمان ثبت نشده است.")).toBeTruthy();
+    const note = within(dialog).getByLabelText(/توضیحات لغو توسط مدیر/);
+    expect(note).toHaveProperty("required", true); expect(note).toHaveProperty("value", "");
+    fireEvent.click(within(dialog).getByRole("button", { name: "تأیید درخواست و لغو رزرو" }));
+    expect(within(dialog).getByText("توضیحات لغو را وارد کنید.")).toBeTruthy();
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.change(note, { target: { value: "  تصمیم مستقل مدیر  " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "تأیید درخواست و لغو رزرو" }));
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole("button", { name: "بازگشت به فرم" })).toBeTruthy();
+    expect(within(dialog).getByRole("region", { name: "درخواست اصلی مهمان" })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "تأیید درخواست و لغو رزرو" }));
+    await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
+    expect(onCancel.mock.calls[0][1]).toEqual(expect.objectContaining({ reason: "GuestRequest", explanation: "تصمیم مستقل مدیر" }));
+    expect(onCancel.mock.calls[0][1]).not.toHaveProperty("financialResolution");
+  });
+
   it("confirms rejection with an optional note and does not submit on cancel", async () => {
     const onRejectCancellationRequest = vi.fn().mockResolvedValue(undefined);
     renderDialog({ reservation: reservation({ cancellationRequest: pendingRequest }),
@@ -918,11 +967,18 @@ describe("Admin guest cancellation request in reservation details", () => {
     expect(await screen.findByRole("alertdialog", { name: "رد درخواست لغو" })).toBeTruthy();
   });
 
-  it.each(["dialog", "page"] as const)("opens the existing cancellation review without a default decision in %s presentation", async (presentation) => {
+  it.each(["dialog", "page"] as const)("opens explicit guest-request review with a locked reason and separate Admin note in %s presentation", async (presentation) => {
     renderDialog({ presentation, reservation: reservation({ cancellationRequest: pendingRequest }), onCancel: vi.fn() });
     fireEvent.click(await screen.findByRole("button", { name: "بررسی و انجام لغو" }));
-    await screen.findByRole("dialog", { name: "لغو رزرو R-123456" });
-    expect(screen.getByLabelText(/دلیل لغو/)).toHaveProperty("value", "");
+    const dialog = await screen.findByRole("dialog", { name: "بررسی درخواست لغو" });
+    const reason = within(dialog).getByLabelText(/دلیل لغو/);
+    expect(reason).toHaveProperty("value", "GuestRequest");
+    expect(reason).toHaveProperty("disabled", true);
+    fireEvent.change(reason, { target: { value: "Other" } });
+    expect(reason).toHaveProperty("value", "GuestRequest");
+    const original = within(dialog).getByRole("region", { name: "درخواست اصلی مهمان" });
+    expect(within(original).getByText(pendingRequest.guestMessage)).toBeTruthy();
+    expect(within(original).queryByRole("textbox")).toBeNull();
     expect(screen.getByLabelText(/توضیحات لغو/)).toHaveProperty("value", "");
     expect(screen.getByRole("region", { name: "تسویه مالی لغو رزرو" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "ویرایش مبالغ" })).toBeTruthy();
@@ -957,14 +1013,14 @@ describe("Admin guest cancellation request in reservation details", () => {
     renderDialog({ presentation: "page", onCancel,
       reservation: reservation({ cancellationRequest: pendingRequest, cancellationFinancial: { ...financial, funding } }) });
     fireEvent.click(screen.getByRole("button", { name: "بررسی و انجام لغو" }));
-    await screen.findByRole("dialog", { name: "لغو رزرو R-123456" });
+    await screen.findByRole("dialog", { name: "بررسی درخواست لغو" });
     fillCancellation();
-    expect((screen.getByRole("button", { name: "تأیید و لغو رزرو" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "تأیید درخواست و لغو رزرو" }) as HTMLButtonElement).disabled).toBe(true);
     fillFundingSplit();
     fireEvent.click(screen.getByRole("button", { name: "اعمال مبالغ" }));
-    fireEvent.click(screen.getByRole("button", { name: "تأیید و لغو رزرو" }));
+    fireEvent.click(screen.getByRole("button", { name: "تأیید درخواست و لغو رزرو" }));
     expect(onCancel).not.toHaveBeenCalled();
-    fireEvent.click(within(screen.getByRole("dialog", { name: "تأیید نهایی لغو رزرو" })).getByRole("button", { name: "لغو قطعی رزرو" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "بررسی درخواست لغو" })).getByRole("button", { name: "تأیید درخواست و لغو رزرو" }));
     await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
     expect(onCancel.mock.calls[0][1]).toEqual(expect.objectContaining({ reason: "GuestRequest", explanation: "درخواست مهمان",
       financialResolution: { mode: "ManualFundingV2", finalPropertyShare: 100, finalKoochShare: 100, forfeitedAmount: 100,
