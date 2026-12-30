@@ -54,6 +54,58 @@ describe("account navigation", () => {
 });
 
 describe("six-category form", () => {
+  it("groups existing cover and reservation metadata without fetching property data", async () => {
+    render(<GuestReviewForm stay={{ ...stay, propertyCoverImageUrl: "/uploads/properties/cover.jpg" }} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const dialog = await screen.findByRole("dialog", { name: `ثبت نظر — ${stay.propertyName}` });
+    const header = within(dialog).getByRole("region", { name: "اطلاعات اقامت" });
+    const image = within(header).getByRole("img", { name: `تصویر ${stay.propertyName}` });
+    expect(new URL(image.getAttribute("src")!, window.location.href).searchParams.get("url")).toBe("/uploads/properties/cover.jpg");
+    expect(image.getAttribute("width")).toBe("72"); expect(image.getAttribute("height")).toBe("72");
+    expect(within(header).getAllByText(stay.propertyName)).toHaveLength(1);
+    expect(within(header).getByText("شماره رزرو").nextElementSibling?.textContent).toBe("R-1");
+    expect(header.querySelectorAll("time").length).toBe(2);
+    expect(header.querySelectorAll("time")[0].dateTime).toBe(stay.checkOutDate);
+    expect(header.querySelectorAll("time")[1].dateTime).toBe(stay.submissionDeadlineLocalDate);
+    expect(within(header).getByRole("link", { name: "مشاهده رزرو" }).getAttribute("href")).toBe("/account/reservations/R-1");
+    expect(dialog.getAttribute("aria-describedby")).toBeTruthy();
+    expect(mocks.get).not.toHaveBeenCalled(); expect(mocks.eligible).not.toHaveBeenCalled(); expect(mocks.list).not.toHaveBeenCalled();
+    fireEvent.error(image); expect(within(header).getByText("تصویر در دسترس نیست")).toBeTruthy();
+  });
+  it("omits missing covers and reservation references gracefully during editing", async () => {
+    render(<GuestReviewForm stay={{ ...stay, reviewId: 4, reservationNumber: null }} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const dialog = await screen.findByRole("dialog", { name: `ویرایش نظر — ${stay.propertyName}` });
+    const header = within(dialog).getByRole("region", { name: "اطلاعات اقامت" });
+    expect(within(header).queryByRole("img")).toBeNull();
+    expect(within(header).queryByText("شماره رزرو")).toBeNull();
+    expect(within(header).queryByRole("link")).toBeNull();
+    await screen.findByText("۶ از ۶ بخش امتیازدهی شده");
+    expect(mocks.get).toHaveBeenCalledOnce(); expect(mocks.save).not.toHaveBeenCalled();
+  });
+  it("shows completion counts without averaging partial ratings or replacing the sliding capsules", async () => {
+    render(<GuestReviewForm stay={stay} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await screen.findByRole("dialog");
+    const output = screen.getByLabelText("میانگین امتیاز");
+    expect(output.textContent).toContain("۰ از ۶ بخش امتیازدهی شده");
+    const group = screen.getByRole("radiogroup", { name: "نظافت" });
+    fireEvent.click(within(group).getByRole("radio", { name: "۲ از ۱۰" }));
+    const indicator = group.querySelector<HTMLElement>('[style*="translateX"]')!;
+    expect(indicator.style.transform).toBe("translateX(100%)");
+    fireEvent.click(within(group).getByRole("radio", { name: "۸ از ۱۰" }));
+    expect(group.querySelector('[style*="translateX"]')).toBe(indicator);
+    expect(indicator.style.transform).toBe("translateX(700%)");
+    expect(output.textContent).toContain("۱ از ۶ بخش امتیازدهی شده");
+    expect(output.querySelector("strong")).toBeNull();
+    expect(screen.getAllByRole("radio")).toHaveLength(60);
+    fill(); expect(output.textContent).toContain("۶ از ۶ بخش امتیازدهی شده");
+    expect(output.querySelector("strong")?.textContent).toBe("۸٫۰");
+    nextStep(); expect(screen.getByLabelText("میانگین امتیاز").textContent).toContain("۶ از ۶ بخش امتیازدهی شده");
+    fireEvent.click(screen.getByRole("button", { name: "بازگشت به امتیازها" }));
+    expect(screen.getAllByRole("radio", { checked: true })).toHaveLength(6);
+    expect(mocks.save).not.toHaveBeenCalled();
+    const css = readFileSync(resolve("components/reviews/GuestReviewForm.module.css"), "utf8");
+    expect(css).toContain(".steps.steps"); expect(css).toContain("var(--primary)"); expect(css).toContain("var(--card)");
+    expect(css).not.toMatch(/\.selection|\.track|\.option|\.control/);
+  });
   it.each(["create", "edit", "resubmit"])("enforces an explicit final-action boundary for %s, including Enter, Back and native submit events", async flow => {
     const edit = flow !== "create";
     mocks.get.mockResolvedValue({ ...review, moderationStatus: flow === "resubmit" ? "Rejected" : "PendingApproval" });
@@ -130,7 +182,7 @@ describe("six-category form", () => {
   it("keeps real stay context and reservation link in the header with only the correct action pair in each step", async () => {
     const onClose = vi.fn(); render(<GuestReviewForm stay={stay} onClose={onClose} onSaved={vi.fn()} />);
     const dialog = await screen.findByRole("dialog");
-    const header = dialog.querySelector('[data-slot="dialog-header"]')!;
+    const header = within(dialog).getByRole("region", { name: "اطلاعات اقامت" });
     const footer = dialog.querySelector('[data-slot="dialog-footer"]')!;
     expect(within(header as HTMLElement).getByText("R-1")).toBeTruthy();
     expect(header.querySelector("time")?.getAttribute("datetime")).toBe(stay.checkOutDate);
