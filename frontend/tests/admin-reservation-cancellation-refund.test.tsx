@@ -245,6 +245,8 @@ function confirmCancellation() {
 
 function setManualSplit(guest: string, property: string, kooch: string) {
   openFinancialEditor();
+  const manual = screen.queryByRole("button", { name: "تعیین دستی مبالغ" });
+  if (manual) fireEvent.click(manual);
   fireEvent.change(screen.getByLabelText(/مبلغ بازپرداخت به مهمان/), { target: { value: guest } });
   fireEvent.change(screen.getByLabelText(/سهم نهایی اقامتگاه/), { target: { value: property } });
   fireEvent.change(screen.getByLabelText(/سهم نهایی کوچ/), { target: { value: kooch } });
@@ -256,6 +258,81 @@ describe("Admin reservation cancellation financial UI", () => {
     vi.stubGlobal("crypto", { randomUUID: () => `operation-${++key}` });
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps external automatic mode when opening and applying the editor and shows the numerical server-default summary", async () => {
+    const onCancel = vi.fn().mockResolvedValue(undefined);
+    renderDialog({ onCancel });
+    await openCancellation(); fillCancellation(); openFinancialEditor();
+    expect(screen.getByRole("button", { name: "تعیین دستی مبالغ" })).toBeTruthy();
+    expect(screen.queryByLabelText(/مبلغ بازپرداخت به مهمان/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "اعمال مبالغ" }));
+    expect(screen.getByTestId("cancellation-refund-amount").textContent).toBe("نامشخص");
+    fireEvent.click(screen.getByRole("button", { name: "تأیید و لغو رزرو" }));
+    const summary = screen.getByRole("region", { name: "خلاصه عددی تخصیص مالی" });
+    expect(within(summary).getByText("بازپرداخت نقدی").nextElementSibling?.textContent).toBe("۱۰۰۰ واحد");
+    expect(within(summary).getByText("سهم نهایی اقامتگاه").nextElementSibling?.textContent).toBe("۰ واحد");
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "لغو قطعی رزرو" }));
+    await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
+    expect(onCancel.mock.calls[0][1].financialResolution).toEqual({ mode: "AutomaticFullRefundV1" });
+  });
+
+  it("distinguishes loading and missing financial data and enables confirmation only when financial facts arrive", async () => {
+    const onCancel = vi.fn();
+    const missing = reservation({ cancellationFinancial: null });
+    const view = renderDialog({ onCancel, loading: true, reservation: missing });
+    await openCancellation(); fillCancellation();
+    let action = screen.getByRole("button", { name: "تأیید و لغو رزرو" }) as HTMLButtonElement;
+    expect(action.disabled).toBe(true);
+    expect(document.getElementById(action.getAttribute("aria-describedby")!)?.textContent).toContain("در حال دریافت اطلاعات مالی");
+    expect(screen.queryByText(/این رزرو پرداخت‌شده نیست/)).toBeNull();
+    view.rerender(<ReservationDetailsDialog open onOpenChange={vi.fn()} onCancel={onCancel} loading={false} reservation={missing} />);
+    action = screen.getByRole("button", { name: "تأیید و لغو رزرو" }) as HTMLButtonElement;
+    expect(action.disabled).toBe(true);
+    expect(document.getElementById(action.getAttribute("aria-describedby")!)?.textContent).toContain("نبود اطلاعات به معنی پرداخت‌نشده بودن رزرو نیست");
+    fireEvent.click(action);
+    expect(onCancel).not.toHaveBeenCalled();
+    view.rerender(<ReservationDetailsDialog open onOpenChange={vi.fn()} onCancel={onCancel} reservation={reservation()} />);
+    expect((screen.getByRole("button", { name: "تأیید و لغو رزرو" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByLabelText(/توضیحات لغو/)).toHaveProperty("value", "درخواست مهمان");
+  });
+
+  it("rechecks financial readiness on final confirmation while preserving the entered decision", async () => {
+    const onCancel = vi.fn();
+    const view = renderDialog({ onCancel });
+    await openCancellation(); fillCancellation();
+    fireEvent.click(screen.getByRole("button", { name: "تأیید و لغو رزرو" }));
+    view.rerender(<ReservationDetailsDialog open onOpenChange={vi.fn()} onCancel={onCancel} loading reservation={reservation()} />);
+    const action = screen.getByRole("button", { name: "لغو قطعی رزرو" }) as HTMLButtonElement;
+    expect(action.disabled).toBe(true);
+    fireEvent.click(action);
+    expect(onCancel).not.toHaveBeenCalled();
+    view.rerender(<ReservationDetailsDialog open onOpenChange={vi.fn()} onCancel={onCancel} reservation={reservation()} />);
+    expect((screen.getByRole("button", { name: "لغو قطعی رزرو" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("explains missing funding fields, channel limits and exact per-source differences", async () => {
+    renderDialog({ onCancel: vi.fn(), reservation: reservation({ cancellationFinancial: { ...financial, funding } }) });
+    await openCancellation();
+    const action = screen.getByRole("button", { name: "تأیید و لغو رزرو" }) as HTMLButtonElement;
+    expect(action.disabled).toBe(true);
+    expect(document.getElementById(action.getAttribute("aria-describedby")!)?.textContent).toContain("مبلغ را وارد کنید");
+    expect(screen.getByText(/برای ادامه، «ویرایش مبالغ»/)).toBeTruthy();
+    openFinancialEditor();
+    const groups = within(screen.getByRole("region", { name: "تسویه مالی لغو رزرو" })).getAllByRole("group");
+    const source = within(groups[0]);
+    const cash = source.getByLabelText(/بازپرداخت نقدی/);
+    expect(cash.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(cash, { target: { value: "401" } });
+    fireEvent.change(source.getByLabelText(/بازگردانده نمی‌شود/), { target: { value: "0" } });
+    expect(source.getByText("سقف مجاز ۴۰۰ واحد است.")).toBeTruthy();
+    expect(source.getByText("جمع تخصیص این منبع ۱ واحد بیشتر از مبلغ پرداخت‌شده است.")).toBeTruthy();
+    fireEvent.change(cash, { target: { value: "300" } });
+    expect(source.queryByText("سقف مجاز ۴۰۰ واحد است.")).toBeNull();
+    expect(source.getByText("جمع تخصیص این منبع ۱۰۰ واحد کمتر از مبلغ پرداخت‌شده است.")).toBeTruthy();
+    fireEvent.change(within(groups[1]).getByLabelText(/بازگردانی به منبع اصلی کیف پول/), { target: { value: "301" } });
+    expect(within(groups[1]).getByText("سقف مجاز ۳۰۰ واحد است.")).toBeTruthy();
+  });
 
   it.each([
     { guestName: "نام مهمان", guestFullName: "نام قدیمی", expected: "نام مهمان" },
@@ -540,7 +617,7 @@ describe("Admin reservation cancellation financial UI", () => {
   it("validates required fields, exposes server validation and preserves the decision for retry", async () => {
     const onCancel = vi.fn().mockRejectedValue(new ApiRequestError("Validation failed", 400,
       { errors: { Explanation: ["توضیح دقیق‌تری برای لغو وارد کنید."] } }));
-    renderDialog({ presentation: "page", onCancel, reservation: reservation({ cancellationFinancial: null }) });
+    renderDialog({ presentation: "page", onCancel, reservation: reservation({ paidAmount: 0, cancellationFinancial: null }) });
     await openCancellation();
     fireEvent.click(screen.getByRole("button", { name: "تأیید و لغو رزرو" }));
     expect(onCancel).not.toHaveBeenCalled();
@@ -584,9 +661,9 @@ describe("Admin reservation cancellation financial UI", () => {
   });
 
   it.each([null, undefined, { ...financial, paidCancellation: false }])(
-    "keeps the unpaid/unknown cancellation form without financial inference: %s", async (cancellationFinancial) => {
+    "preserves unpaid cancellation without inventing financial allocations: %s", async (cancellationFinancial) => {
       const onCancel = vi.fn().mockResolvedValue(undefined);
-      renderDialog({ onCancel, reservation: reservation({ cancellationFinancial }) });
+      renderDialog({ onCancel, reservation: reservation({ paidAmount: 0, cancellationFinancial }) });
       await openCancellation();
       expect(screen.queryByRole("checkbox", { name: "می‌خواهم مبالغ را دستی تعیین کنم" })).toBeNull();
       expect(screen.queryByText(/مبلغ پرداخت‌شده:/)).toBeNull();
@@ -1006,6 +1083,35 @@ describe("Admin guest cancellation request in reservation details", () => {
       reservation: reservation({ cancellationRequest: pendingRequest, allowedStatusTransitions: [] }) });
     expect(screen.getByRole("region", { name: "درخواست لغو مهمان" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "بررسی و انجام لغو" })).toBeNull();
+  });
+
+  it.each(["direct", "guestRequest"] as const)("shows and applies the same numerical V2 decision in %s cancellation", async mode => {
+    const onCancel = vi.fn().mockResolvedValue(undefined);
+    renderDialog({ presentation: "page", onCancel, reservation: reservation({ cancellationRequest: pendingRequest,
+      cancellationFinancial: { ...financial, funding } }) });
+    const label = mode === "guestRequest" ? "تأیید درخواست و لغو رزرو" : "تأیید و لغو رزرو";
+    if (mode === "direct") await openCancellation();
+    else {
+      fireEvent.click(screen.getByRole("button", { name: "بررسی و انجام لغو" }));
+      await screen.findByRole("dialog", { name: "بررسی درخواست لغو" });
+    }
+    expect((screen.getByRole("button", { name: label }) as HTMLButtonElement).disabled).toBe(true);
+    if (mode === "direct") fillCancellation();
+    else fireEvent.change(screen.getByLabelText(/توضیحات لغو توسط مدیر/), { target: { value: "بررسی و تأیید مدیر" } });
+    fillFundingSplit();
+    fireEvent.click(screen.getByRole("button", { name: "اعمال مبالغ" }));
+    expect((screen.getByRole("button", { name: label }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    const summary = screen.getByRole("region", { name: "خلاصه عددی تخصیص مالی" });
+    expect(within(summary).getByText("بازپرداخت نقدی").nextElementSibling?.textContent).toBe("۴۰۰ واحد");
+    expect(within(summary).getByText("بازگردانی به منابع اصلی کیف پول").nextElementSibling?.textContent).toBe("۳۰۰ واحد");
+    expect(within(summary).getByText("سهم نهایی اقامتگاه").nextElementSibling?.textContent).toBe("۱۰۰ واحد");
+    expect(within(summary).getByText("سهم نهایی کوچ").nextElementSibling?.textContent).toBe("۱۰۰ واحد");
+    expect(within(summary).getByText("اعتبار/مبلغ سوخت‌شده").nextElementSibling?.textContent).toBe("۱۰۰ واحد");
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: mode === "guestRequest" ? label : "لغو قطعی رزرو" }));
+    await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
+    expect(onCancel.mock.calls[0][1].financialResolution.mode).toBe("ManualFundingV2");
   });
 
   it("reviews a pending mixed-funded request through the existing V2 source allocation and final confirmation", async () => {

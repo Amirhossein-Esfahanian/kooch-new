@@ -759,12 +759,14 @@ function ReservationCancellationDialog({
   onConfirm,
   reservation,
   financial,
+  financialLoading,
   mode,
 }: {
   onClose: () => void;
   onConfirm: (cancellation: ReservationCancellationPayload) => Promise<void>;
   reservation: ReservationTableItem;
   financial?: ReservationCancellationFinancialState | null;
+  financialLoading: boolean;
   mode: "direct" | "guestRequest";
 }) {
   const reviewingGuestRequest = mode === "guestRequest";
@@ -777,6 +779,7 @@ function ReservationCancellationDialog({
   const [editingFinancial, setEditingFinancial] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsId = useId();
+  const blockingReasonId = useId();
   const previousView = useRef("form");
   const financialSnapshot = useRef<ReturnType<typeof financialValues> | null>(null);
   const [serverError, setServerError] = useState("");
@@ -848,7 +851,6 @@ function ReservationCancellationDialog({
 
   function editFinancial() {
     financialSnapshot.current = financialValues();
-    setManual(true);
     setFinancialNoteOpen(Boolean(financialNote.trim()));
     setValidationAttempted(false);
     setEditingFinancial(true);
@@ -869,7 +871,7 @@ function ReservationCancellationDialog({
 
   function applyFinancial() {
     setValidationAttempted(true);
-    if (grossCents === null || (manual || fundingManual) && !validSplit) return;
+    if (financialDataIssue || grossCents === null || (manual || fundingManual) && !validSplit) return;
     if (JSON.stringify(financialValues()) !== JSON.stringify(financialSnapshot.current)) {
       operationKeyRef.current = null;
       setServerError("");
@@ -894,6 +896,59 @@ function ReservationCancellationDialog({
   const assignedCents = fundingManual ? fundingAmountsKnown ? fundingTotal : null : splitCents;
   const displayedAssignedCents = manual || fundingManual ? assignedCents : null;
 
+  const financialDataIssue = financialLoading
+    ? "در حال دریافت اطلاعات مالی رزرو؛ تا پایان بارگذاری امکان تأیید وجود ندارد."
+    // An explicit zero paid balance also supports unpaid cancellation without ManagePayments.
+    : !financial && reservation.paidAmount !== 0
+      ? "اطلاعات مالی لغو در دسترس نیست؛ دیالوگ را ببندید و جزئیات رزرو را دوباره دریافت کنید. نبود اطلاعات به معنی پرداخت‌نشده بودن رزرو نیست."
+      : paid && grossCents === null
+        ? "مبلغ پرداخت‌شده در دسترس نیست؛ دیالوگ را ببندید و جزئیات رزرو را دوباره دریافت کنید."
+        : "";
+  const amountIssue = (value: string, cents: number | null, limit?: number) => cents === null
+    ? value.trim() ? "مبلغ نامنفی با حداکثر دو رقم اعشار وارد کنید." : "مبلغ را وارد کنید؛ اگر سهمی ندارد، صفر وارد کنید."
+    : limit !== undefined && cents > (moneyCents(String(limit)) ?? 0) ? `سقف مجاز ${displayMoney(limit)} است.` : "";
+  const differenceMessage = (difference: number, subject: string) =>
+    `${subject} ${displayMoney(Math.abs(difference) / 100)} ${difference > 0 ? "کمتر" : "بیشتر"} از مبلغ پرداخت‌شده است.`;
+  function sourceIssues({ source, values, cash, wallet, retained }: (typeof sourceRows)[number]) {
+    const issues: string[] = [];
+    const channels: Array<[string, string, number | null, number | null]> = [
+      ...(source.maxCashRefundAmount > 0 ? [["بازپرداخت نقدی", values.cash, cash, source.maxCashRefundAmount] as [string, string, number | null, number]] : []),
+      ...(source.maxWalletRestoreAmount > 0 ? [["بازگردانی به کیف پول", values.wallet, wallet, source.maxWalletRestoreAmount] as [string, string, number | null, number]] : []),
+      ["بازگردانده نمی‌شود", values.retained, retained, null],
+    ];
+    for (const [label, value, cents, limit] of channels) {
+      const error = amountIssue(value, cents, limit ?? undefined);
+      if (error) issues.push(`${label}: ${error}`);
+    }
+    if (cash !== null && wallet !== null && retained !== null) {
+      const difference = (moneyCents(String(source.fundedAmount)) ?? 0) - cash - wallet - retained;
+      if (difference !== 0) issues.push(differenceMessage(difference, "جمع تخصیص این منبع"));
+    }
+    return issues;
+  }
+  const allocationIssues: string[] = [];
+  if (paid && (manual || fundingManual) && !validSplit) {
+    if (fundingManual) {
+      if (!sourceRows.length) allocationIssues.push("جزئیات منابع پرداخت موجود نیست؛ جزئیات رزرو را دوباره دریافت کنید.");
+      sourceRows.forEach((row, index) => sourceIssues(row).forEach(issue =>
+        allocationIssues.push(`${fundingSourceLabel(row.source)} (${toPersianDigits(String(index + 1))}): ${issue}`)));
+    } else {
+      const error = amountIssue(guestRefund, guestCents);
+      if (error) allocationIssues.push(`مبلغ بازپرداخت به مهمان: ${error}`);
+    }
+    for (const [label, value, cents] of [
+      ["سهم نهایی اقامتگاه", propertyShare, propertyCents], ["سهم نهایی کوچ", koochShare, koochCents],
+      ...(fundingManual ? [["اعتبار/مبلغ سوخت‌شده", forfeited, forfeitedCents] as const] : []),
+    ] as const) {
+      const error = amountIssue(value, cents);
+      if (error) allocationIssues.push(`${label}: ${error}`);
+    }
+    if (grossCents !== null && displayedAssignedCents !== null && grossCents !== displayedAssignedCents)
+      allocationIssues.push(differenceMessage(grossCents - displayedAssignedCents, "جمع کل تخصیص"));
+  }
+  const blockingReasons = submitting ? ["در حال ثبت لغو رزرو؛ لطفاً منتظر بمانید."] :
+    financialDataIssue ? [financialDataIssue] : allocationIssues;
+
   useEffect(() => {
     const view = editingFinancial ? "editor" : confirmationReady ? "confirmation" : "form";
     const previous = previousView.current;
@@ -915,7 +970,7 @@ function ReservationCancellationDialog({
     setReasonError(nextReasonError);
     setExplanationError(nextExplanationError);
     setValidationAttempted(true);
-    if (nextReasonError || nextExplanationError || !reason || paid && (manual || fundingManual) && !validSplit ||
+    if (financialDataIssue || nextReasonError || nextExplanationError || !reason || paid && (manual || fundingManual) && !validSplit ||
         paid && grossCents === null) return false;
     return true;
   }
@@ -995,7 +1050,7 @@ function ReservationCancellationDialog({
   const financialEditor = <section className={cancellationStyles.body} aria-label="تسویه مالی لغو رزرو">
     <p className="text-sm text-muted-foreground">این ویرایش فقط تخصیص محلی مبالغ است؛ لغو یا بازپرداختی انجام نمی‌شود.</p>
     {grossCents === null && <KoochAlert variant="warning" title="اطلاعات مالی کامل نیست">مبلغ پرداخت‌شده در دسترس نیست؛ جزئیات رزرو را دوباره دریافت کنید.</KoochAlert>}
-    {!requiresManual && <KoochButton type="button" size="sm" variant="outline" className="justify-self-start"
+    {!requiresManual && <KoochButton type="button" size="sm" variant="outline" className="justify-self-start" disabled={Boolean(financialDataIssue)}
       onClick={() => setManual(current => !current)}>{manual ? "بازگردانی پیش‌فرض سرور" : "تعیین دستی مبالغ"}</KoochButton>}
     {!manual && !fundingManual && <p className="text-sm">تخصیص پیش‌فرض سرور اعمال خواهد شد؛ نتیجهٔ نهایی پس از ثبت مشخص می‌شود.</p>}
               {manual && !fundingManual && (
@@ -1030,7 +1085,10 @@ function ReservationCancellationDialog({
                   <section className={cancellationStyles.editorSection} aria-label="تخصیص منابع پرداخت">
                   <h3>تخصیص منابع پرداخت</h3>
                   <p className="text-sm text-muted-foreground">برای هر منبع، همه مبالغ را مشخص کنید؛ برای گزینه‌های بدون سهم، صفر وارد کنید.</p>
-                  {sourceRows.map(({ source, values, valid }) => (
+                  {sourceRows.map((row) => {
+                    const { source, values, cash, wallet, retained } = row;
+                    const issues = sourceIssues(row);
+                    return (
                     <fieldset key={source.sourceToken} className="grid gap-3 border-t border-border pt-3">
                       <legend className="font-medium text-foreground">
                         {fundingSourceLabel(source)}
@@ -1047,7 +1105,9 @@ function ReservationCancellationDialog({
                           ...(source.maxWalletRestoreAmount > 0 ? [["wallet", "بازگردانی به منبع اصلی کیف پول"] as const] : []),
                           ["retained", "بازگردانده نمی‌شود"] as const,
                         ]).map(([key, label]) => (
-                          <KoochField key={key} label={label} required error={(validationAttempted || values[key]) && moneyCents(values[key]) === null ? "مبلغ نامنفی با حداکثر دو رقم اعشار وارد کنید." : undefined}>
+                          <KoochField key={key} label={label} required error={
+                            amountIssue(values[key], key === "cash" ? cash : key === "wallet" ? wallet : retained,
+                              key === "cash" ? source.maxCashRefundAmount : key === "wallet" ? source.maxWalletRestoreAmount : undefined) || undefined}>
                             <KoochAmountInput currencyLabel={currencyLabel} value={values[key]}
                               onValueChange={(value) => { invalidateOperation(); setSourceValues((current) => ({
                                 ...current, [source.sourceToken]: { ...values, [key]: value },
@@ -1055,19 +1115,22 @@ function ReservationCancellationDialog({
                           </KoochField>
                         ))}
                       </div>
-                      {!valid && (validationAttempted || Object.values(values).some(Boolean)) && <p role="status" className="text-sm text-destructive">مبالغ باید در محدودهٔ مجاز باشند و جمع این منبع دقیقاً برابر {displayMoney(source.fundedAmount)} باشد.</p>}
+                      {issues.length > 0 && <ul aria-label="خطاهای تخصیص این منبع" className="grid gap-1 text-sm text-destructive" aria-live="polite">
+                        {issues.map(issue => <li key={issue}>{issue}</li>)}
+                      </ul>}
                     </fieldset>
-                  ))}
+                  ); })}
                   </section>
                   <section className={cancellationStyles.editorSection} aria-label="سهم‌های نهایی">
                   <h3>سهم‌های نهایی</h3>
+                  <p className="text-sm text-muted-foreground">جمع مبالغ «بازگردانده نمی‌شود» باید بین سهم اقامتگاه، سهم کوچ و مبلغ سوخت‌شده تخصیص یابد.</p>
                   <div className="grid gap-3 sm:grid-cols-3">
                     {([
                       ["سهم نهایی اقامتگاه", propertyShare, setPropertyShare],
                       ["سهم نهایی کوچ", koochShare, setKoochShare],
                       ["اعتبار/مبلغ سوخت‌شده", forfeited, setForfeited],
                     ] as const).map(([label, value, setValue]) => (
-                      <KoochField key={label} label={label} required error={(validationAttempted || value) && moneyCents(value) === null ? "مبلغ نامنفی با حداکثر دو رقم اعشار وارد کنید." : undefined}>
+                      <KoochField key={label} label={label} required error={amountIssue(value, moneyCents(value)) || undefined}>
                         <KoochAmountInput currencyLabel={currencyLabel} value={value}
                           onValueChange={(value) => { invalidateOperation(); setValue(value); }} />
                       </KoochField>
@@ -1110,19 +1173,25 @@ function ReservationCancellationDialog({
           else onClose();
         }
       }}
-      footer={editingFinancial ? <>
-        <KoochButton key="apply" type="button" onClick={applyFinancial}>اعمال مبالغ</KoochButton>
+      footer={<>
+        {blockingReasons.length > 0 && <div id={blockingReasonId} role="status" className="max-h-28 basis-full overflow-y-auto text-sm text-muted-foreground">
+          {!editingFinancial && !financialDataIssue && !submitting && <p>برای ادامه، «ویرایش مبالغ» را باز کنید و تخصیص مالی را تکمیل کنید.</p>}
+          <ul className="grid gap-1">{blockingReasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+        </div>}
+        {editingFinancial ? <>
+        <KoochButton key="apply" type="button" disabled={Boolean(financialDataIssue)} aria-describedby={blockingReasons.length ? blockingReasonId : undefined} onClick={applyFinancial}>اعمال مبالغ</KoochButton>
         <KoochButton ref={cancelRef} type="button" variant="outline" onClick={discardFinancial}>بازگشت</KoochButton>
       </> : <>
         <KoochButton key={confirmationReady ? "confirm" : "review"} ref={reviewRef} type="button" variant="destructive" loading={submitting}
-          disabled={fundingManual && !validSplit || paid && grossCents === null}
+          disabled={Boolean(financialDataIssue) || paid && (manual || fundingManual) && !validSplit}
+          aria-describedby={blockingReasons.length ? blockingReasonId : undefined}
           onClick={() => {
             if (confirmationReady) void confirmCancellation();
             else if (validateCancellation()) setConfirmationReady(true);
           }}>{reviewingGuestRequest ? "تأیید درخواست و لغو رزرو" : confirmationReady ? "لغو قطعی رزرو" : "تأیید و لغو رزرو"}</KoochButton>
         <KoochButton ref={cancelRef} type="button" variant="outline" disabled={submitting}
           onClick={() => confirmationReady ? setConfirmationReady(false) : onClose()}>{confirmationReady ? "بازگشت به فرم" : "انصراف"}</KoochButton>
-      </>}>
+      </>}</>}>
       {guestRequest && !editingFinancial && <section aria-label="درخواست اصلی مهمان" className="mb-3 grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
         <dl className="grid gap-2">
           <div><dt className="text-xs text-muted-foreground">دلیل درخواست مهمان</dt>
@@ -1141,7 +1210,27 @@ function ReservationCancellationDialog({
           <div><dt className="text-muted-foreground">توضیحات لغو</dt><dd className="whitespace-pre-wrap break-words">{explanation.trim()}</dd></div>
           {paid && <div><dt className="text-muted-foreground">تخصیص مالی درخواستی</dt><dd>{manual || fundingManual ? "تخصیص دستی واردشده" : "پیش‌فرض سرور"}</dd></div>}
         </dl>
-        {paid && <p className="text-sm text-muted-foreground">نتیجهٔ مالی پس از ثبت از پاسخ سرور نمایش داده می‌شود. لغو، به معنی انجام بازپرداخت نقدی نیست.</p>}
+        {paid && <>
+          <section aria-label="خلاصه عددی تخصیص مالی" className="grid gap-2 text-sm">
+            <dl className={cancellationStyles.finalShares}>
+              {([
+                ["مبلغ پرداخت‌شده", financial.grossPaidAmount],
+                ["بازپرداخت نقدی", fundingManual ? cashTotal / 100 : manual ? guestCents! / 100 : financial.grossPaidAmount],
+                ["بازگردانی به منابع اصلی کیف پول", fundingManual ? walletTotal / 100 : 0],
+                ["سهم نهایی اقامتگاه", manual || fundingManual ? allocatedProperty : 0],
+                ["سهم نهایی کوچ", manual || fundingManual ? allocatedKooch : 0],
+                ...(fundingManual ? [["اعتبار/مبلغ سوخت‌شده", allocatedForfeit]] : []),
+              ] as Array<[string, number | null | undefined]>).map(([label, amount]) =>
+                <div key={label}><dt>{label}</dt><dd>{financialMoney(amount)}</dd></div>)}
+            </dl>
+            {!manual && !fundingManual && <p className="text-muted-foreground">حالت پیش‌فرض سرور: بازپرداخت کامل وجه پرداخت‌شده (بدون محاسبهٔ جریمه در این فرم).</p>}
+            {fundingManual && sourceRows.map(row => <dl key={row.source.sourceToken} className="grid gap-1 border-t border-border pt-2">
+              <dt>{fundingSourceLabel(row.source)} — {displayMoney(row.source.fundedAmount)}</dt>
+              <dd>نقدی: {financialMoney(row.cash! / 100)}؛ کیف پول: {financialMoney(row.wallet! / 100)}؛ بازگردانده نمی‌شود: {financialMoney(row.retained! / 100)}</dd>
+            </dl>)}
+          </section>
+          <p className="text-sm text-muted-foreground">نتیجهٔ مالی پس از ثبت از پاسخ سرور نمایش داده می‌شود. لغو، به معنی انجام بازپرداخت نقدی نیست.</p>
+        </>}
       </div> : editingFinancial ? financialEditor :
       <fieldset aria-label="اطلاعات لغو رزرو" disabled={submitting} className={cancellationStyles.fields}>
         <div className={cancellationStyles.body}>
@@ -1238,7 +1327,7 @@ function ReservationCancellationDialog({
           <section className={cancellationStyles.consequences} aria-label="پیامدهای لغو">
             <h3 className="font-semibold">پیامدهای لغو</h3>
             <p>پس از تأیید، این رزرو لغو و فقط قابل مشاهده خواهد بود. سایر رزروهای سفارش با این اقدام لغو نمی‌شوند.</p>
-            {!paid && <p>در این فرم مبلغی برای استرداد تعیین نمی‌شود؛ وضعیت مالی را سرور بررسی می‌کند.</p>}
+            {!paid && !financialDataIssue && <p>این رزرو پرداخت‌شده نیست؛ در این فرم مبلغی برای استرداد تعیین نمی‌شود.</p>}
             {paid && <>
               <p>مبالغ تخصیص‌یافته برای بازپرداخت، با بازپرداخت انجام‌شده متفاوت‌اند. پرداخت نقدی در فرایند جداگانه ثبت می‌شود.</p>
             </>}
@@ -2456,6 +2545,7 @@ export function ReservationDetailsDialog({
                   key={`${reservation.reservationNumber}:${cancellationMode}`}
                   mode={cancellationMode}
                   financial={reservation.cancellationFinancial}
+                  financialLoading={loading}
                   onClose={closeCancellation}
                   onConfirm={async (cancellation) => {
                     if (onCancel) await onCancel(reservation, cancellation);
