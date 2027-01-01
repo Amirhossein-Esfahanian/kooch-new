@@ -104,6 +104,8 @@ builder.Services.AddScoped<IPropertySettingService, PropertySettingService>();
 builder.Services.AddScoped<INearbyPlaceService, NearbyPlaceService>();
 builder.Services.AddScoped<IRoomTypeService, RoomTypeService>();
 builder.Services.AddScoped<IRatePlanService, RatePlanService>();
+builder.Services.AddScoped<ICancellationPolicyResolver, CancellationPolicyResolver>();
+builder.Services.AddScoped<CancellationPolicyConfigurationService>();
 builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services.AddScoped<IAvailabilityService, AvailabilityService>();
 builder.Services.AddScoped<IRoomDailyPriceService, RoomDailyPriceService>();

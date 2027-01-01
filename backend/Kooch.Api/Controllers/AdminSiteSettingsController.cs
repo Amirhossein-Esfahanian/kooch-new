@@ -26,6 +26,7 @@ public class AdminSiteSettingsController(
     };
     private static readonly HashSet<string> SpecializedSettingKeys = new(StringComparer.Ordinal)
     {
+        CancellationPolicyResolver.GlobalDefaultSettingKey,
         ChildPricingRuleResolver.FreeChildMaxAgeKey,
         ChildPricingRuleResolver.HalfPriceChildMinAgeKey,
         ChildPricingRuleResolver.HalfPriceChildMaxAgeKey,
@@ -63,7 +64,9 @@ public class AdminSiteSettingsController(
 
         if (SpecializedSettingKeys.Contains(key))
         {
-            var managementEndpoint = key is PricingBoundsService.MinimumPriceKey or PricingBoundsService.MaximumPriceKey
+            var managementEndpoint = key == CancellationPolicyResolver.GlobalDefaultSettingKey
+                ? "cancellation policy configuration service"
+                : key is PricingBoundsService.MinimumPriceKey or PricingBoundsService.MaximumPriceKey
                 ? "pricing bounds endpoint"
                 : "reservation settings endpoint";
             throw new InvalidOperationException(

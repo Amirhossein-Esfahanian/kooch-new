@@ -3,6 +3,8 @@ namespace Kooch.Api.Entities;
 public class Property : BaseEntity
 {
     public int OwnerId { get; set; }
+    public int? DefaultCancellationPolicyId { get; set; }
+    public CancellationPolicy? DefaultCancellationPolicy { get; set; }
     public int DestinationId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? EnglishName { get; set; }

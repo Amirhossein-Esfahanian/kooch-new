@@ -1180,7 +1180,7 @@ namespace Kooch.Api.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
-                    b.Property<int>("PropertyId")
+                    b.Property<int?>("PropertyId")
                         .HasColumnType("int");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
@@ -3047,6 +3047,9 @@ namespace Kooch.Api.Migrations
                     b.Property<int?>("CreatedByUserId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("DefaultCancellationPolicyId")
+                        .HasColumnType("int");
+
                     b.Property<int?>("DefaultMealPlanId")
                         .HasColumnType("int");
 
@@ -3180,6 +3183,8 @@ namespace Kooch.Api.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DefaultCancellationPolicyId");
 
                     b.HasIndex("DefaultMealPlanId");
 
@@ -3883,6 +3888,9 @@ namespace Kooch.Api.Migrations
                     b.Property<int?>("CancellationPolicyId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("CancellationPolicySelection")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -3936,7 +3944,10 @@ namespace Kooch.Api.Migrations
 
                     b.HasIndex("RoomTypeId");
 
-                    b.ToTable("RatePlans");
+                    b.ToTable("RatePlans", t =>
+                        {
+                            t.HasCheckConstraint("CK_RatePlans_CancellationPolicySelection", "[CancellationPolicySelection] IS NULL OR ([CancellationPolicySelection] = 1 AND [CancellationPolicyId] IS NULL) OR ([CancellationPolicySelection] = 2 AND [CancellationPolicyId] IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Kooch.Api.Entities.RefundRecord", b =>
@@ -7372,8 +7383,7 @@ namespace Kooch.Api.Migrations
                     b.HasOne("Kooch.Api.Entities.Property", "Property")
                         .WithMany("CancellationPolicies")
                         .HasForeignKey("PropertyId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.Navigation("Property");
                 });
@@ -7737,6 +7747,11 @@ namespace Kooch.Api.Migrations
 
             modelBuilder.Entity("Kooch.Api.Entities.Property", b =>
                 {
+                    b.HasOne("Kooch.Api.Entities.CancellationPolicy", "DefaultCancellationPolicy")
+                        .WithMany()
+                        .HasForeignKey("DefaultCancellationPolicyId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("Kooch.Api.Entities.MealPlan", "DefaultMealPlan")
                         .WithMany("DefaultProperties")
                         .HasForeignKey("DefaultMealPlanId")
@@ -7753,6 +7768,8 @@ namespace Kooch.Api.Migrations
                         .HasForeignKey("OwnerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("DefaultCancellationPolicy");
 
                     b.Navigation("DefaultMealPlan");
 

@@ -176,6 +176,7 @@ public class KoochDbContext(DbContextOptions<KoochDbContext> options) : DbContex
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        EnsureCancellationPolicyConfiguration();
         EnsureFinancialHistoryIsAppendOnly();
         EnsureReservationActivitiesAreAppendOnly();
         EnsureAuditLogsAreAppendOnly();
@@ -214,6 +215,7 @@ public class KoochDbContext(DbContextOptions<KoochDbContext> options) : DbContex
 
     public override int SaveChanges()
     {
+        EnsureCancellationPolicyConfiguration();
         EnsureFinancialHistoryIsAppendOnly();
         EnsureReservationActivitiesAreAppendOnly();
         EnsureAuditLogsAreAppendOnly();
@@ -227,6 +229,7 @@ public class KoochDbContext(DbContextOptions<KoochDbContext> options) : DbContex
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
+        EnsureCancellationPolicyConfiguration();
         EnsureFinancialHistoryIsAppendOnly();
         EnsureReservationActivitiesAreAppendOnly();
         EnsureAuditLogsAreAppendOnly();
@@ -242,6 +245,7 @@ public class KoochDbContext(DbContextOptions<KoochDbContext> options) : DbContex
         bool acceptAllChangesOnSuccess,
         CancellationToken cancellationToken = default)
     {
+        EnsureCancellationPolicyConfiguration();
         EnsureFinancialHistoryIsAppendOnly();
         EnsureReservationActivitiesAreAppendOnly();
         EnsureAuditLogsAreAppendOnly();
@@ -251,6 +255,17 @@ public class KoochDbContext(DbContextOptions<KoochDbContext> options) : DbContex
         EnsureNotificationInboxHistory();
         EnsureWelcomeGiftGrantHistory();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void EnsureCancellationPolicyConfiguration()
+    {
+        foreach (var entry in ChangeTracker.Entries<CancellationPolicy>())
+            if (entry.State == EntityState.Added || entry.State == EntityState.Modified &&
+                (entry.Property(p => p.FreeCancellationDays).IsModified || entry.Property(p => p.PenaltyPercentage).IsModified))
+                Kooch.Api.Services.ReservationCancellationPolicy.ValidateParameters(entry.Entity.FreeCancellationDays, entry.Entity.PenaltyPercentage);
+        foreach (var entry in ChangeTracker.Entries<RatePlan>())
+            if (entry.State is EntityState.Added or EntityState.Modified)
+                Kooch.Api.Services.ReservationCancellationPolicy.ValidateSelection(entry.Entity.CancellationPolicySelection, entry.Entity.CancellationPolicyId);
     }
 
     private void EnsureNotificationInboxHistory()
@@ -2488,6 +2503,8 @@ public class KoochDbContext(DbContextOptions<KoochDbContext> options) : DbContex
 
     private static void ConfigurePoliciesAndPricing(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<Property>().HasOne(p => p.DefaultCancellationPolicy).WithMany()
+            .HasForeignKey(p => p.DefaultCancellationPolicyId).OnDelete(DeleteBehavior.NoAction);
         modelBuilder.Entity<CancellationPolicy>(entity =>
         {
             entity.Property(policy => policy.Name).HasMaxLength(150).IsRequired();
@@ -2536,6 +2553,10 @@ public class KoochDbContext(DbContextOptions<KoochDbContext> options) : DbContex
 
         modelBuilder.Entity<RatePlan>(entity =>
         {
+            entity.ToTable(table => table.HasCheckConstraint("CK_RatePlans_CancellationPolicySelection",
+                "[CancellationPolicySelection] IS NULL OR " +
+                "([CancellationPolicySelection] = 1 AND [CancellationPolicyId] IS NULL) OR " +
+                "([CancellationPolicySelection] = 2 AND [CancellationPolicyId] IS NOT NULL)"));
             entity.Property(plan => plan.Name).HasMaxLength(150).IsRequired();
             entity.Property(plan => plan.PriceModifierValue).HasPrecision(18, 2);
             entity.HasOne(plan => plan.RoomType).WithMany(roomType => roomType.RatePlans)

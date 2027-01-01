@@ -489,3 +489,95 @@ Typing uses the independent read-only lookup path, not the reservation list/deta
 - Completion requires a connected browser and non-operational test accounts/data after the backend restart: verify all four result groups, AdminAssistant restrictions, two-property Owner isolation, exact/fallback deep-links, network debounce/abort/stale responses, explicit reservation navigation, and unaffected Guest/Public. Runtime absence of expiration/audit/notifications while typing requires authorized observability in that test environment; source and earlier test evidence must not be presented as live observation.
 
 E4 remains **pending real-browser/runtime completion**, not a fully passed end-to-end verification. No application code changed in this verification pass.
+
+## 14. Cancellation policy model and resolver foundation — 2027-01-01
+
+Status: **model/configuration/resolver implemented; not integrated with active booking or cancellation**.
+
+The approved precedence for the new resolver is **RatePlan > Property default > Global default**.
+This is additive groundwork, not a change to existing financial execution or reservation agreements.
+
+### Model and selection contract
+
+| Field/state | Meaning |
+| --- | --- |
+| `CancellationPolicy.PropertyId` has a value | Property-owned policy; only that property's defaults and rate plans may explicitly select it. |
+| `CancellationPolicy.PropertyId == null` | Global policy, managed with Admin `ManageSettings`. No global policy is seeded or hardcoded. |
+| `Property.DefaultCancellationPolicyId` | Explicit property default; null lets the new resolver consult the runtime global default. |
+| `RatePlan.CancellationPolicySelection == Inherit` | Explicit opt-in to property/global resolution; `CancellationPolicyId` must be null. |
+| `RatePlan.CancellationPolicySelection == ExplicitPolicy` | `CancellationPolicyId` is required and must belong to the same property. |
+| Legacy null selection + existing policy ID | Preserve the existing explicit RatePlan policy. |
+| Legacy null selection + null policy ID | `LegacyNoPolicy`; do not silently reinterpret old nulls as inheritance or free cancellation. |
+| A selected policy with `PenaltyPercentage == 0` | Explicit zero-penalty terms, distinct from missing configuration and inheritance. |
+
+Percentages must be within 0–100, with at most two decimal places; free-cancellation days cannot be negative.
+Nullable parameters in existing policy metadata remain nullable, not defaulted to zero. `Resolved` means
+selection succeeded; it does **not** mean incomplete terms can already produce a financial estimate.
+Validation applies to newly inserted/edited rule parameters without backfilling or rewriting historical rows.
+
+`CancellationPolicyResolver` implements `ICancellationPolicyResolver.ResolveAsync(propertyId, ratePlanId?, ct)`.
+It uses bounded `AsNoTracking` reads, validates property/RatePlan ownership and selected policy scope,
+and returns `Resolved`, `Unconfigured`, or `LegacyNoPolicy`, with source, policy ID and captured-shaped terms.
+A deleted, invalid or cross-property explicit reference fails closed; it is not replaced by a lower-priority policy.
+This internal application service is not a public authorization boundary: future HTTP callers must first authorize
+the property/reservation using existing authentication, membership and permission services.
+
+The global reference uses the existing `SiteSettings` infrastructure under
+`reservation.defaultCancellationPolicyId`. Missing, blank or inactive means `Unconfigured`, never zero penalty;
+malformed or wrong-scope values are rejected. The generic settings write endpoint cannot bypass the specialized
+configuration validation. No setting row is created by migration or startup.
+
+`CancellationPolicyConfigurationService` supplies authorized application-service methods, **not new endpoints**:
+
+- `SavePolicyAsync(actor, propertyId?, policyId?, terms, ct)` creates/updates same-scope metadata.
+- `SetPropertyDefaultAsync(actor, propertyId, policyId?, ct)` uses existing property-management permission.
+- `SetRatePlanSelectionAsync(actor, propertyId, roomTypeId, ratePlanId, selection, policyId?, ct)` uses existing room-management permission.
+- `SetGlobalDefaultAsync(actor, policyId?, ct)` requires Admin workspace role and `ManageSettings`; null unsets the default.
+
+Actors must be supplied from authenticated server context when endpoints are added. The services reuse
+`IPropertyAccessService` and `IPermissionService`; platform roles do not replace property membership.
+Changing policy scope is not supported through metadata updates.
+
+### Compatibility and migration
+
+`20270101082355_AddCancellationPolicyResolverFoundation` adds two nullable selection/default columns,
+widens the existing policy scope FK to nullable, and adds a non-cascading default FK/index and selection check.
+It does not seed data, backfill nulls, modify reservation snapshots or execute refunds. It was generated for review,
+**not applied**. Down refuses to fabricate a property ID for existing global policies; global rows must be handled
+explicitly before rollback. SQL Server application/rollback remains unverified against a database.
+
+Existing `ReservationCancellationPolicy.Capture/Read/ValidateReview`, booking quote/creation paths,
+manual policy selection and V2 financial execution are unchanged. The new resolver is registered for reuse but
+has no active booking/cancellation consumer. Even explicitly configured inheritance is not activated there yet.
+Historical `CapturedAtUtc == null` remains unknown; timestamp + null policy remains captured absence.
+Future activation must preserve these distinctions and existing review-hash confirmation contracts.
+
+### Approved future financial direction — not implemented
+
+1. One authoritative, read-only policy-based estimate shared by Guest and Admin workflows, using the
+   reservation's historical policy and financial snapshots rather than today's mutable settings.
+2. Historical commission applied to the **penalty amount**, not the original reservation gross.
+3. Refunds allocated proportionally across the original funding sources.
+4. Promotional credit restored to its original lots, preserving provenance, withdrawability and expiration.
+5. The external-payment refund portion credited to withdrawable wallet balance.
+6. Optional, explicitly requested, linked withdrawal for cash reimbursement; not an automatic second refund.
+7. Admin overrides continue through the existing V2 engine and its authorization, locking, idempotency and audit rules.
+
+No part of this future direction is enabled by the model/resolver migration. Deadline/time-zone semantics,
+effective cancellation time, penalty basis for partial funding, rounding/remainders, and unavailable historical
+terms still require explicit contracts before estimates or execution are connected.
+
+### Verification boundaries
+
+Focused foundation tests cover precedence, legacy nulls, explicit zero, missing/invalid runtime settings,
+property/room scope, real authorization selectors, parameter validation, no-tracking reads, snapshot preservation
+and migration operations, plus prevention of generic-settings validation bypass: **23 passed, 0 failed, 0 skipped**. The selected existing regression run had
+**21 passed, 5 failed, 0 skipped**: two manual snapshot creation cases, two reviewed online snapshot creation cases,
+and the no-selected-plan snapshot case fail at availability because their fixtures do not configure the required
+daily inventory. Those fixtures and production availability rules were not changed; no separate pre-change
+baseline execution was performed. An additional new manual-booking regression with explicitly configured
+daily inventory passed and confirms that the existing workflow does not consume the new resolver/default.
+
+API compilation succeeded with existing ImageSharp license, old migration naming, nullable and test-analyzer
+warnings. EF reports no pending model changes; the SQL Server migration script was generated and reviewed
+without connecting/applying it. These are isolated tests and model/script checks, not live SQL Server or browser verification.

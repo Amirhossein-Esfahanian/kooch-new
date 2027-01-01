@@ -4,6 +4,8 @@ public class RatePlan : BaseEntity
 {
     public int RoomTypeId { get; set; }
     public int? CancellationPolicyId { get; set; }
+    // Null preserves legacy selection semantics, including an explicitly absent policy.
+    public CancellationPolicySelectionMode? CancellationPolicySelection { get; set; }
     public int? MealPlanId { get; set; }
     public string Name { get; set; } = string.Empty;
     public PriceModifierType PriceModifierType { get; set; }

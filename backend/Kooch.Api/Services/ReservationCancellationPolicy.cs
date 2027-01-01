@@ -8,6 +8,22 @@ namespace Kooch.Api.Services;
 internal static class ReservationCancellationPolicy
 {
     internal const string ChangedMessage = "شرایط لغو تغییر کرده است؛ شرایط به‌روز را بررسی و دوباره ثبت کنید.";
+    internal static void ValidateParameters(int? freeDays, decimal? penaltyPercentage)
+    {
+        if (freeDays is < 0)
+            throw new ArgumentException("تعداد روزهای لغو رایگان نباید منفی باشد.");
+        if (penaltyPercentage is < 0 or > 100 ||
+            penaltyPercentage.HasValue && decimal.Round(penaltyPercentage.Value, 2) != penaltyPercentage.Value)
+            throw new ArgumentException("درصد جریمه باید بین ۰ تا ۱۰۰ و دارای حداکثر دو رقم اعشار باشد.");
+    }
+
+    internal static void ValidateSelection(CancellationPolicySelectionMode? selection, int? policyId)
+    {
+        if (selection.HasValue && (!Enum.IsDefined(selection.Value) ||
+            selection == CancellationPolicySelectionMode.Inherit && policyId.HasValue ||
+            selection == CancellationPolicySelectionMode.ExplicitPolicy && policyId is not > 0))
+            throw new ArgumentException("انتخاب سیاست لغو معتبر نیست؛ ارث‌بری بدون شناسه و انتخاب صریح با شناسهٔ سیاست انجام می‌شود.");
+    }
     internal static CancellationPolicyTerms? Terms(CancellationPolicy? policy) => policy is null ? null :
         new(policy.Name, policy.Description, policy.FreeCancellationDays, policy.PenaltyPercentage);
     internal static string Hash(CancellationPolicy? policy) => Convert.ToHexString(
